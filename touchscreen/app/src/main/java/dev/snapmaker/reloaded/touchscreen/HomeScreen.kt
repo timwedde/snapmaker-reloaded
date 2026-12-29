@@ -34,6 +34,7 @@ import dev.snapmaker.reloaded.jobs.WorkType
 import dev.snapmaker.reloaded.job.JobState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.snapmaker.reloaded.touchscreen.jobs.PrintActionDialogs
+import dev.snapmaker.reloaded.touchscreen.jobs.HomeInterruption
 import dev.snapmaker.reloaded.touchscreen.jobs.PrintOwner
 import dev.snapmaker.reloaded.touchscreen.machining.cncHeads
 import dev.snapmaker.reloaded.job.JobPhase
@@ -41,10 +42,14 @@ import dev.snapmaker.reloaded.job.JobPhase
 data class HomeJob(val owner: PrintOwner, val state: JobState)
 
 @Composable
-fun HomeScreen(machineName: String, luban: LubanOwner?, files: List<StoredJob>, headId: Int?, control: () -> Unit, calibration: () -> Unit,
+fun HomeScreen(machineName: String, luban: LubanOwner?, files: List<StoredJob>, headId: Int?,
+    job: HomeJob?, dialogsAllowed: Boolean, control: () -> Unit, calibration: () -> Unit,
     settings: () -> Unit, about: () -> Unit, start: () -> Unit, assistance: () -> Unit) {
-    val job = rememberHomeJob()
-    if (job != null) HomeRecovery(job.owner, start)
+    if (job != null && dialogsAllowed) {
+        val recovery by job.owner.recoveryAvailable.collectAsStateWithLifecycle()
+        if (recovery && !job.state.recoveryRefused) HomeRecovery(job.owner, start)
+        else HomeInterruption(job.owner, job.state, start)
+    }
     Box(Modifier.fillMaxSize()) {
         AmbientBackground()
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp)) {
@@ -80,7 +85,7 @@ fun HomeScreen(machineName: String, luban: LubanOwner?, files: List<StoredJob>, 
                 Surface(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(24.dp),
                     color = Color(0x1AE9EBF7), border = BorderStroke(2.dp, Color(0x1ACCD5DF))) {
                     if (job?.state?.identity != null) {
-                        PrintingHome(job, files.firstOrNull { it.identity == job.state.identity }, start)
+                        PrintingHome(job, files.firstOrNull { it.identity == job.state.identity }, dialogsAllowed, start)
                     } else Box(Modifier.fillMaxSize()) {
                         val artwork = when (headId) {
                             1, 15 -> R.drawable.ic_a400_home_cnc_pic
@@ -139,11 +144,11 @@ private fun wifiLinked(): Boolean {
 }
 
 @Composable
-private fun PrintingHome(job: HomeJob, file: StoredJob?, view: () -> Unit) {
+private fun PrintingHome(job: HomeJob, file: StoredJob?, dialogsAllowed: Boolean, view: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             if (file != null) JobThumbnail(file, 352.dp)
-            if (job.state.connected) {
+            if (dialogsAllowed && job.state.connected) {
                 Row(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 48.dp),
                     horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     HomePrintControls(job, view)

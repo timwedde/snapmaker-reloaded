@@ -62,7 +62,9 @@ class MainActivity : ComponentActivity() {
                 var page by rememberSaveable { mutableStateOf(AppPage.HOME) }
                 val welcome = remember { getSharedPreferences("welcome", MODE_PRIVATE) }
                 var firstUse by remember { mutableStateOf(!Connections.simulated && !welcome.getBoolean("complete", false)) }
-                var guideFromWelcome by rememberSaveable { mutableStateOf(false) }
+                var guideFromHome by rememberSaveable { mutableStateOf(false) }
+                var offered by rememberSaveable { mutableStateOf<String?>(null) }
+                val target = model.state.collectProjectedWithLifecycle { it.idleGuide() }.value
                 val pages = rememberSaveableStateHolder()
                 var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.WIFI) }
                 var assistanceRoute by rememberSaveable { mutableStateOf("hotendReplacement") }
@@ -76,6 +78,20 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(emergency.request) {
                     if (emergency.request != 0L) { importing = false; assistanceRoute = "emergency"; page = AppPage.ASSISTANCE }
                 }
+                val homeAllowed = page == AppPage.HOME && !importing && emergency.observation == null && emergency.request == 0L
+                val homeJob = if (page == AppPage.HOME) rememberHomeJob() else null
+                val remote = luban?.server?.state?.collectAsStateWithLifecycle()?.value?.client
+                val approval = luban?.server?.approvals?.request?.collectAsStateWithLifecycle()?.value
+                val idleHome = homeAllowed && remote == null && approval == null && homeJob?.availableForSetup() == true
+                val offerSetup = !Connections.simulated && idleHome && !firstUse && target != null && target.key != offered
+                fun openGuide(guide: HomeGuide) {
+                    if (model.state.value.idleGuide()?.key != guide.key || homeJob == null ||
+                        homeJob.owner.busy.value || homeJob.owner.hasRecord.value || homeJob.owner.recoveryMode.value) return
+                    offered = guide.key
+                    guideFromHome = true
+                    assistanceRoute = guide.route
+                    page = AppPage.ASSISTANCE
+                }
                 Surface(color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f)) {
@@ -83,7 +99,7 @@ class MainActivity : ComponentActivity() {
                                 when (page) {
                                     AppPage.HOME -> if (firstUse) {
                                         // Restored and remote jobs take precedence over first-use guidance.
-                                        val job = rememberHomeJob()
+                                        val job = homeJob
                                         val busy = job?.owner?.busy?.collectAsStateWithLifecycle()?.value
                                         val retained = job?.owner?.hasRecord?.collectAsStateWithLifecycle()?.value
                                         when {
@@ -91,17 +107,14 @@ class MainActivity : ComponentActivity() {
                                             busy == false -> ArtisanWelcome(settingsOwner) { guide ->
                                                 welcome.edit { putBoolean("complete", true) }
                                                 firstUse = false
-                                                if (guide && (headId == 13 || headId in machiningHeads)) {
-                                                    guideFromWelcome = true
-                                                    assistanceRoute = if (headId == 13) "setup" else "machiningSetup"
-                                                    page = AppPage.ASSISTANCE
-                                                }
+                                                offered = target?.key
+                                                if (guide && target != null && idleHome) openGuide(target)
                                             }
                                             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                                 CircularProgressIndicator()
                                             }
                                         }
-                                    } else HomeScreen(settingsOwner.state.collectAsStateWithLifecycle().value.machineName, luban, libraryState.jobs, headId,
+                                    } else HomeScreen(settingsOwner.state.collectAsStateWithLifecycle().value.machineName, luban, libraryState.jobs, headId, homeJob, homeAllowed,
                                         control = { page = AppPage.CONTROL },
                                         calibration = { page = AppPage.CALIBRATION }, settings = { settingsSection = SettingsSection.WIFI; page = AppPage.SETTINGS },
                                         about = { settingsSection = SettingsSection.ABOUT; page = AppPage.SETTINGS },
@@ -120,10 +133,10 @@ class MainActivity : ComponentActivity() {
                                         import = { importing = true }, beforeSimulation = model::disconnectAndWait,
                                         remove = files::remove, cancel = files::cancel, rename = files::rename, removeAll = files::removeAll,
                                         back = {
-                                            page = if (page == AppPage.ASSISTANCE && !guideFromWelcome) AppPage.SETTINGS else AppPage.HOME
-                                            guideFromWelcome = false
+                                            page = if (page == AppPage.ASSISTANCE && !guideFromHome) AppPage.SETTINGS else AppPage.HOME
+                                            guideFromHome = false
                                         },
-                                        home = { guideFromWelcome = false; page = AppPage.HOME }, requestedRoute = if (page == AppPage.ASSISTANCE) assistanceRoute else null,
+                                        home = { guideFromHome = false; page = AppPage.HOME }, requestedRoute = if (page == AppPage.ASSISTANCE) assistanceRoute else null,
                                         section = when (page) {
                                             AppPage.CONTROL -> WorkspaceSection.CONTROL
                                             AppPage.CALIBRATION -> WorkspaceSection.CALIBRATION
@@ -137,8 +150,10 @@ class MainActivity : ComponentActivity() {
                 }
                 luban?.let { LubanDialogs(it,
                     showDialogs = emergency.observation == null && emergency.request == 0L && !importing) }
-                LaserUnlockPrompt(model, allowed = page == AppPage.HOME && !firstUse && !importing &&
-                    emergency.observation == null && emergency.request == 0L)
+                if (offerSetup && target != null) key(target.key) {
+                    HomeGuidePrompt(target, dismiss = { offered = target.key }, open = { openGuide(target) })
+                }
+                LaserUnlockPrompt(model, allowed = idleHome && !firstUse && !offerSetup)
                 EmergencyStopAlarm(emergency.observation?.pressed == true)
                 if (emergency.observation != null && emergency.request == 0L) {
                     EmergencyNoticeDialog(emergency.observation?.pressed, emergencyPresentation::requestRecovery)

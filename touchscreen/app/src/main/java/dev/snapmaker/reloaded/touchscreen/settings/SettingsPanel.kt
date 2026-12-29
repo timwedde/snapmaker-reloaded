@@ -42,6 +42,7 @@ import dev.snapmaker.reloaded.touchscreen.jobs.LocalWorkType
 import dev.snapmaker.reloaded.touchscreen.R
 import dev.snapmaker.reloaded.touchscreen.StockSectionLayout
 import dev.snapmaker.reloaded.touchscreen.ModuleAssistantContent
+import dev.snapmaker.reloaded.touchscreen.idleGuide
 import dev.snapmaker.reloaded.touchscreen.collectProjectedWithLifecycle
 import dev.snapmaker.reloaded.touchscreen.connectedModuleNames
 import dev.snapmaker.reloaded.touchscreen.remote.LubanOwner
@@ -97,8 +98,7 @@ internal fun SettingsPanel(owner: AndroidSettingsOwner, luban: LubanOwner?, back
                         if (type == WorkType.LASER)
                             MaintenanceRow(stringResource(R.string.machining_laser_parameters)) { tools("laserParameters") }
                         MaintenanceRow(stringResource(R.string.machine_information_title)) { tools("machineInformation") }
-                        if (type == WorkType.FDM)
-                            MaintenanceRow(stringResource(R.string.settings_action_reset)) { actions.dialog = SettingsAction.RESET }
+                        MaintenanceRow(stringResource(R.string.settings_action_reset)) { actions.dialog = SettingsAction.RESET }
                     }
                     SettingsSection.ABOUT -> {
                         val product = rememberSettingsProduct(model, luban)
@@ -168,7 +168,9 @@ private fun SettingsModulesTab(model: DashboardViewModel, tools: (String) -> Uni
     val modules by model.state.collectProjectedWithLifecycle { it.snapshot?.modules.orEmpty() }
     val canReplaceHotend = dev.snapmaker.reloaded.touchscreen.Connections.simulated ||
         modules.any { it.deviceId == 13 && it.status == 2 }
+    val setup by model.state.collectProjectedWithLifecycle { it.idleGuide() }
     ModuleAssistantContent(connectedModuleNames(modules), hotendEnabled = true,
+        guide = setup?.let { guide -> { tools(guide.route) } },
         openHotend = { tools("hotendReplacement") }, canReplaceHotend = type == WorkType.FDM && canReplaceHotend,
         replaceModule = if (dev.snapmaker.reloaded.touchscreen.Connections.simulated) null else ({ tools("moduleReplacement") }))
 }

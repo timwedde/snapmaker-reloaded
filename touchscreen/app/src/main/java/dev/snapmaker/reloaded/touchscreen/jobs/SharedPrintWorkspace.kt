@@ -260,8 +260,9 @@ private val LIVE_Z_STEPS = listOf(20, 50, 100)
 private val LIVE_Z_DIRECTIONS = listOf(1, -1)
 
 @Composable
-private fun PrintAdjustments(values: PrintTuningState?, busy: Boolean, allowed: Boolean, error: String?,
-    model: PrintOwner, refillFixtures: @Composable (FilamentRefillGuidance, Boolean, Boolean) -> Unit, tab: Int, selectTab: (Int) -> Unit, close: () -> Unit) {
+internal fun PrintAdjustments(values: PrintTuningState?, busy: Boolean, allowed: Boolean, error: String?,
+    model: PrintOwner, refillFixtures: @Composable (FilamentRefillGuidance, Boolean, Boolean) -> Unit, tab: Int, selectTab: (Int) -> Unit, close: () -> Unit,
+    reviewStart: () -> Unit = { model.reviewStart() }) {
     val accessory by model.accessories.collectAsStateWithLifecycle()
     val job by model.state.collectProjectedWithLifecycle { it.copy(servedThroughLine = null) }
     val filamentRefill by model.filamentRefill.collectAsStateWithLifecycle()
@@ -301,7 +302,7 @@ private fun PrintAdjustments(values: PrintTuningState?, busy: Boolean, allowed: 
                     close()
                     when {
                         job.recoveryRefused -> model.recover()
-                        job.startRunout -> model.reviewStart()
+                        job.startRunout -> reviewStart()
                         else -> model.resume()
                     }
                 }, enabled = enabled && filamentRefill?.canLoad == true) {

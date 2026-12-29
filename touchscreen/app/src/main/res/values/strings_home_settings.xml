@@ -28,11 +28,11 @@
     <string name="stock_enclosure_fdm_job">3D printing</string>
     <string name="stock_enclosure_cnc_job">CNC carving</string>
     <string name="stock_purifier">Air Purifier</string>
-    <string name="settings_action_reset">Restore FDM controller defaults</string>
-    <string name="reset_confirm">Reset controller</string>
-    <string name="reset_warning">Restore controller settings and nozzle offsets to factory defaults? This cannot be undone. Recalibrate before printing. Touchscreen settings, Wi-Fi and local files will stay unchanged.</string>
-    <string name="reset_blocked">Reset unavailable. Connect an idle Artisan FDM machine, turn off heaters, disconnect Luban and resolve any workflows, recovery or faults. Reset is unavailable in the simulator.</string>
-    <string name="reset_uncertain">Reset may be incomplete. Check controller settings and recalibrate before printing.</string>
+    <string name="settings_action_reset">Factory reset</string>
+    <string name="reset_confirm">Reset and restart</string>
+    <string name="reset_warning">Reset controller calibration and Reloaded settings, clear setup progress and diagnostics, forget trusted clients and all saved Wi-Fi networks, then restart the touchscreen? Files and recovery records stay. This cannot be undone. Recalibrate before use.</string>
+    <string name="reset_blocked">Connect an idle Artisan with one supported toolhead. Turn off heaters and tools, disconnect remote clients and resolve any workflows, recovery or faults. Reset is unavailable in the simulator.</string>
+    <string name="reset_uncertain">Controller reset unconfirmed. Check settings and recalibrate before use. Do not retry automatically.</string>
     <string name="settings_firmware">Firmware Update</string>
     <string name="fw_version">Firmware Version %1$s</string>
     <string name="fw_details">Component versions</string>
@@ -113,8 +113,8 @@
     <string name="settings_action_export_ok">Saved to USB as %1$s</string>
     <string name="settings_action_failed">Operation failed. Check storage access and available space.</string>
     <string name="settings_action_clear">Clear Cache</string>
-    <string name="settings_action_clear_help">Remove temporary log archives? Jobs, recovery records, uploads and original logs will be kept.</string>
-    <string name="settings_action_cleared">Temporary archives removed: %1$d</string>
+    <string name="settings_action_clear_help">Delete cached screen and controller diagnostics and temporary log archives? Jobs, recovery records, uploads and USB copies stay.</string>
+    <string name="settings_action_cleared">Cached files removed: %1$d</string>
     <string name="settings_action_busy">Wait until the machine is connected and idle.</string>
     <string name="settings_action_dev_on">Enable developer overlay?</string>
     <string name="settings_action_dev_off">Disable developer overlay?</string>

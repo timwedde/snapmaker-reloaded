@@ -19,11 +19,12 @@ import dev.snapmaker.reloaded.touchscreen.stockClick
 /** Stop opens the existing confirmation. Only an eligible FDM interruption can route to refill. */
 @Composable
 internal fun JobIssueNotice(job: JobState, tuning: PrintTuningState?, available: Boolean,
-    refill: () -> Unit, stop: (() -> Unit)? = null) {
+    refill: () -> Unit, stop: (() -> Unit)? = null, dialogOnly: Boolean = false) {
     val notice = job.interruption() ?: return
     val title = stringResource(notice.title)
     val detail = stringResource(notice.detail)
     var dismissed by remember(job.identity, job.phase, notice) { mutableStateOf(false) }
+    if (dialogOnly && (!available || dismissed || job.phase == JobPhase.STOPPING)) return
     if (job.phase == JobPhase.STOPPING) {
         Text(title, color = MaterialTheme.colorScheme.error)
         Text(detail)

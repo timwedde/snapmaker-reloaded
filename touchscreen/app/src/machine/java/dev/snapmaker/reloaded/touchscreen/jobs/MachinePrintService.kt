@@ -243,11 +243,12 @@ open class MachinePrintService : BasePrintService() {
 
     internal suspend fun factoryReset(expected: ControllerSession): Int =
         withContext(Dispatchers.Main.immediate) {
-            routing.withLock {
+            if (!routing.tryLock()) return@withContext R.string.reset_blocked
+            try {
                 dev.snapmaker.reloaded.touchscreen.settings.performFactoryReset(this@MachinePrintService, expected) {
-                    lease == null && !destroying && recoveryProbe?.isActive != true
+                    lease == null && !destroying && recoveryProbe?.isActive != true && !updating && !updates.blocksConnection
                 }
-            }
+            } finally { routing.unlock() }
         }
 
     fun reportError(message: String) { mutableRouteError.value = message }

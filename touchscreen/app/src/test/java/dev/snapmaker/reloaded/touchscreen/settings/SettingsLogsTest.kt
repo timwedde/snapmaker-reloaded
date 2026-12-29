@@ -24,6 +24,27 @@ class SettingsLogsTest {
         listOf(job, upload, other, link).forEach { assertTrue(Files.exists(it)) }
     }
 
+    @Test fun boundedHistorySurvivesReopeningAndIsClearedWithoutChangingUsb() {
+        val cache = folder.newFolder().toPath()
+        val usb = folder.newFolder().toPath()
+        val logs = SettingsLogs(cache)
+        val block = "x".repeat(16000)
+        repeat(70) { logs.record("screen-$it $block", "controller-$it $block") }
+        val reopened = SettingsLogs(cache)
+        val archive = usb.resolve(reopened.export(usb, "now", "idle"))
+        assertEquals(4, reopened.clear())
+        ZipFile(archive.toFile()).use { zip ->
+            for ((stream, prefix) in listOf("SC" to "screen", "FW" to "controller")) {
+                fun read(suffix: String) = zip.getInputStream(zip.getEntry("history/$stream.log$suffix")).bufferedReader().use { it.readText() }
+                val older = read(".1")
+                assertFalse(older.contains("$prefix-0 "))
+                assertTrue(older.contains("$prefix-50 "))
+                assertTrue(read("").contains("$prefix-69 "))
+            }
+        }
+        assertEquals(0, reopened.clear())
+    }
+
     @Test fun exportsSeparateLogsAndRemovesTemporaryCopiesEvenWhenUsbFails() {
         val cache = folder.newFolder().toPath()
         val usb = folder.newFolder().toPath()

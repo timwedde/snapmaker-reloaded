@@ -28,7 +28,7 @@ internal enum class SettingsAction { USB, LUBAN, CLEAR, RESET, DEVELOPER, WORKIN
 
 internal class SettingsActions(application: Application) : AndroidViewModel(application) {
     private val app = application
-    private val logs = SettingsLogs(app.cacheDir.toPath())
+    private val logs = (app as ArtisanApplication).settingsLogs
     var dialog by mutableStateOf<SettingsAction?>(null)
     var message by mutableIntStateOf(R.string.settings_action_failed)
     var argument by mutableStateOf<Any>("")
@@ -77,14 +77,7 @@ internal class SettingsActions(application: Application) : AndroidViewModel(appl
                             if (root == null) R.string.settings_action_no_usb to ""
                             else {
                                 val screen = "App $version\n${state.connection}\n${state.diagnostics}\n" + latencyLog()
-                                val controller = buildString {
-                                    appendLine(state.controllerState)
-                                    appendLine(state.snapshot?.product?.firmwareVersion)
-                                    state.snapshot?.modules?.forEach { appendLine("Module ${it.deviceId}: ${it.status}") }
-                                    appendLine(state.snapshot?.fdm)
-                                    appendLine(state.snapshot?.beds)
-                                    appendLine(state.faults)
-                                }
+                                val controller = state.controllerDiagnostics()
                                 R.string.settings_action_export_ok to logs.export(root, screen, controller)
                             }
                         }

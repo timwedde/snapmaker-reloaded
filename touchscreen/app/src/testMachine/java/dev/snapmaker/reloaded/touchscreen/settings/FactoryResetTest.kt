@@ -7,18 +7,50 @@ import dev.snapmaker.reloaded.protocol.*
 import dev.snapmaker.reloaded.simulator.Scenario
 import dev.snapmaker.reloaded.simulator.SimulatedController
 import dev.snapmaker.reloaded.touchscreen.R
+import dev.snapmaker.reloaded.remote.FileRemoteTrustStore
+import dev.snapmaker.reloaded.remote.RemoteSettings
+import dev.snapmaker.reloaded.remote.RemoteSettingsStore
+import java.nio.file.Files
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 
 class FactoryResetTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test fun clearingTrustPreservesUserFilesAndRecoveryJournals() {
+        val files = folder.root.toPath()
+        val remote = files.resolve("remote")
+        val trust = FileRemoteTrustStore(remote.resolve("trusted-clients"))
+        trust.remember("client")
+        val settings = RemoteSettingsStore(remote.resolve("settings"))
+        settings.write(RemoteSettings(enabled = false))
+        val kept = listOf("jobs", "session", "databases").map {
+            Files.write(Files.createDirectory(files.resolve(it)).resolve("record"), byteArrayOf(42))
+        }
+        resetRemoteSettings(files)
+        assertFalse(trust.contains("client"))
+        assertEquals(RemoteSettings(), settings.read())
+        kept.forEach { assertArrayEquals(byteArrayOf(42), Files.readAllBytes(it)) }
+    }
+
     @Test fun resetUsesOneStockRequestAndNeverRetriesUncertainReplies() {
         for (ack in listOf(byteArrayOf(0), byteArrayOf(6), byteArrayOf(0, 0))) {
             val peer = ResetPeer(ack = ack)
             val result = runReset(peer)
             assertEquals(if (ack.contentEquals(byteArrayOf(0))) R.string.reset_ack else R.string.reset_uncertain, result)
+            assertArrayEquals(byteArrayOf(0), peer.resets.single().payload)
+        }
+    }
+
+    @Test fun idleLaserAndCncUseTheSameSingleRequestWithoutAnFdmBed() {
+        for (scenario in listOf(Scenario.LASER, Scenario.CNC)) {
+            val peer = ResetPeer(scenario = scenario)
+            assertEquals(R.string.reset_ack, runReset(peer))
             assertArrayEquals(byteArrayOf(0), peer.resets.single().payload)
         }
     }
@@ -31,7 +63,8 @@ class FactoryResetTest {
 
     @Test fun noWriteWithRecoveryUnknownHeadActiveHeatersMotionOrAnotherOwner() {
         for (peer in listOf(ResetPeer(recovery = JobWire.recoveryInfoResponse(0, "a".repeat(32), "job")),
-            ResetPeer(recovery = byteArrayOf(6)), ResetPeer(scenario = Scenario.LASER),
+            ResetPeer(recovery = byteArrayOf(6)), ResetPeer(scenario = Scenario.LASER, active = true),
+            ResetPeer(scenario = Scenario.CNC, active = true), ResetPeer(scenario = Scenario.OFFLINE_MODULE),
             ResetPeer(scenario = Scenario.UNKNOWN_MODULE), ResetPeer(hot = true),
             ResetPeer(motionAfterProbe = true), ResetPeer(occupied = true), ResetPeer(revokeAfterProbe = true))) {
             assertEquals(R.string.reset_blocked, runReset(peer))
@@ -47,7 +80,7 @@ class FactoryResetTest {
             withTimeout(2000) { wire.nextControllerState() }
             val other = ControllerSession.Events()
             if (peer.occupied) wire.attach(other)
-            val result = resetFdm(wire, modules) { !peer.revoked }
+            val result = resetController(wire, modules) { !peer.revoked }
             if (wire.connected) {
                 if (!peer.occupied) wire.attach(other)
                 wire.detach(other)
@@ -58,7 +91,7 @@ class FactoryResetTest {
 
     /** Real SACP correlation, synthetic periodic state reports and scripted recovery/reset ACKs. */
     private class ResetPeer(val ack: ByteArray = byteArrayOf(0), scenario: Scenario = Scenario.DUAL_EXTRUDER,
-        hot: Boolean = false, val recovery: ByteArray = byteArrayOf(208.toByte()), val occupied: Boolean = false,
+        hot: Boolean = false, val active: Boolean = false, val recovery: ByteArray = byteArrayOf(208.toByte()), val occupied: Boolean = false,
         val dropReply: Boolean = false, val motionAfterProbe: Boolean = false, val revokeAfterProbe: Boolean = false) : ByteTransport {
         private val queries = SimulatedController(scenario, coldBootAmbientCelsius = if (hot) null else 22.0)
         private val input = LinkedBlockingQueue<ByteArray>()
@@ -93,6 +126,9 @@ class FactoryResetTest {
                         val fragment = buffer.copyOf(queries.read(buffer))
                         response = decoder.feed(fragment).singleOrNull()
                     } while (response == null)
+                    // Inject a running spindle or nonzero laser output in the status reply.
+                    if (active && frame.commandSet == 0x11) response.payload[4] = 1
+                    if (active && frame.commandSet == 0x12) response.payload[15] = 1
                     input.add(SacpCodec.encode(response))
                     return
                 }

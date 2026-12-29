@@ -34,6 +34,16 @@ class JobInterruptionTest {
         assertNull(job.copy(phase = JobPhase.COMPLETED, resultCode = 227).interruption())
     }
 
+    @Test fun rejectedPauseAndResumeRemainVisibleAfterTheControllerRestoresThePreviousPhase() {
+        val working = job.copy(phase = JobPhase.WORKING, issueCode = null)
+        assertEquals(9, working.copy(resultCode = 9).interruption()?.result)
+        assertEquals(R.string.issue_pause_failed, working.copy(issueCode = 15).interruption()?.title)
+        val rejected = checkNotNull(job.copy(resultCode = 9).interruption())
+        assertFalse(rejected.refill)
+        assertEquals(9, rejected.result)
+        assertTrue(checkNotNull(job.copy(resultCode = 222).interruption()).refill)
+    }
+
     @Test fun laserActionAndCncStopUseTheCorrectHeadSpecificGuidance() {
         val laser = job.copy(identity = job.identity!!.copy(workType = WorkType.LASER), issueCode = 16)
         assertEquals(R.string.a400_error_tool_head_laser_slanting_toolhead_title,

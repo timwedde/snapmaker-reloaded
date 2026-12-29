@@ -120,17 +120,15 @@ object JobMetadataReader {
                 return count > 0
             }
 
-            // Skip a non-comment line immediately without entering DeclaredToolheadReader or allocating strings.
-            fun skipNonCommentLine() {
-                while (true) {
-                    while (pos < count) {
-                        if (buf[pos] == '\n'.code.toByte()) {
-                            pos++; fileOffset++; return
-                        }
-                        pos++; fileOffset++
-                    }
-                    if (!ensureData()) return
+            val retracts = RetractionReader()
+            fun readMotionLine() {
+                while (ensureData()) {
+                    val byte = buf[pos++]
+                    fileOffset++
+                    if (byte == '\n'.code.toByte()) break
+                    retracts.accept(byte)
                 }
+                retracts.finish()
             }
 
             fun nextCommentByte(): Int {
@@ -171,7 +169,7 @@ object JobMetadataReader {
                 val first = buf[pos].toInt() and 0xFF
                 if (first != ';'.code) {
                     if (first == '\n'.code) { pos++; fileOffset++ }
-                    else skipNonCommentLine()
+                    else readMotionLine()
                     continue
                 }
                 pos++; fileOffset++
@@ -283,7 +281,8 @@ object JobMetadataReader {
             text("total layer number", "layer_count")?.toLongOrNull()?.takeIf { it >= 0 },
             positive("layer_height", "layer_height(mm)"), positive("total filament used [g]", "material_weight(g)") ?: filamentTotal("g"), thumbnail,
             positive("Extruder 0 Nozzle Size"), positive("Extruder 1 Nozzle Size"),
-            positive("Extruder 0 Retraction Distance"), positive("Extruder 1 Retraction Distance"), identity.toolheadId,
+            positive("Extruder 0 Retraction Distance") ?: retracts.distance(0),
+            positive("Extruder 1 Retraction Distance") ?: retracts.distance(1), identity.toolheadId,
             text("Lines", "file_total_lines")?.toIntOrNull()?.takeIf { it > 0 }?.toLong(),
             text("Extruder 0 Material"), text("Extruder 1 Material"),
             positive("Extruder 0 Print Temperature", "nozzle_temperature(°C)"),

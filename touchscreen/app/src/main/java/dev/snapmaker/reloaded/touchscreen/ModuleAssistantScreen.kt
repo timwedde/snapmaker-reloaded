@@ -29,9 +29,11 @@ import dev.snapmaker.reloaded.touchscreen.settings.StockSettingsHeader
 /** Stock settings content from fragment_a400_settings_module_assist.xml. */
 @Composable
 fun ModuleAssistantContent(moduleNames: List<String>, hotendEnabled: Boolean, openHotend: () -> Unit,
-    canReplaceHotend: Boolean = true, replaceModule: (() -> Unit)? = null) {
+    canReplaceHotend: Boolean = true, replaceModule: (() -> Unit)? = null, guide: (() -> Unit)? = null) {
     Column(Modifier.fillMaxSize()) {
-        StockSettingsHeader(stringResource(R.string.stock_module_assistant))
+        StockSettingsHeader(stringResource(R.string.stock_module_assistant)) {
+            if (guide != null) StockSecondaryButton(guide) { Text(stringResource(R.string.home_guide)) }
+        }
         Row(Modifier.weight(1f).padding(start = 48.dp, top = 32.dp, bottom = 48.dp),
             horizontalArrangement = Arrangement.spacedBy(21.dp)) {
             Column(Modifier.width(532.dp).fillMaxHeight().background(Color(0xFF090909), RoundedCornerShape(24.dp))

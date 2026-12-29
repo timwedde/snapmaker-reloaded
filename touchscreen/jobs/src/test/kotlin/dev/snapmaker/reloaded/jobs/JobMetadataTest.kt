@@ -208,6 +208,16 @@ class JobMetadataTest {
             "\n;Version: " + "0".repeat(100_000) + "\n;tool_head: dualExtruderToolheadForSM2\n").declaredToolheadId)
     }
 
+    @Test fun infersMissingRetractionsAcrossModesResetsAndToolChanges() {
+        val moves = "G92 E25.1\nG1 X5 E23.1 ; E-5\nG92 E20\nT1\nG1E16\nG1E15\nM83\nG0E-8\nN31 g1x5e-2.6*00\nG90\nG92 E8\nG1 E7"
+        val inferred = readMetadata(moves)
+        assertEquals(2.0, inferred.extruder0RetractionMm)
+        assertEquals(2.6, inferred.extruder1RetractionMm)
+        val declared = readMetadata("; Extruder 1 Retraction Distance: 0\n" + moves)
+        assertEquals(0.0, declared.extruder1RetractionMm)
+        assertEquals(2.0, declared.extruder0RetractionMm)
+    }
+
     private fun readMetadata(contents: String): JobMetadata {
         val path = Files.createTempFile("artisan-header-identity", ".gcode")
         return try {

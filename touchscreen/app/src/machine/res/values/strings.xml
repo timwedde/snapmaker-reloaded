@@ -4,6 +4,8 @@
     <string name="camera_enable">Enable Bluetooth to use the camera.</string>
     <string name="camera_timeout">The camera did not respond in time.</string>
     <string name="connection_retry">Retry</string>
+    <string name="reset_partial">Controller reset acknowledged. Touchscreen reset incomplete. Check saved networks and settings, restart manually and recalibrate before use.</string>
+    <string name="reset_restart_failed">Reset complete. Restart the touchscreen manually and recalibrate before use.</string>
     <string name="reset_ack">Controller acknowledged the reset. Check settings and recalibrate before printing.</string>
     <string name="swap_unload">Before replacing the 3D printing module, make sure you have unloaded the filament from the module first.</string>
     <string name="swap_unloaded">Unloaded</string>

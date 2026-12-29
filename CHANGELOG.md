@@ -17,6 +17,9 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Unlock supported lasers, aim with a timed weak beam, calibrate 1.6 W focus and use the 10 W camera to measure stock thickness.
 - Engrave a camera target and save calibration for each camera.
 - Review interrupted flat CNC and laser jobs before resuming from a verified Reloaded controller checkpoint.
+- Get setup prompts for new toolheads and rotary configurations, and handle print interruptions from Home.
+- Export recent controller and touchscreen diagnostics to USB and clear cached diagnostics.
+- Reset controller and touchscreen settings across tool types, including saved Wi-Fi networks and trusted clients.
 
 ### Fixed
 
@@ -26,3 +29,4 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Check for existing faults on connection to a Reloaded controller. Older controllers still report new faults as they occur.
 - Turn off nozzle and bed heating when leaving idle 3D printing controls.
 - Allow a manual recovery retry after the controller refuses to start because of filament runout or an open door.
+- Warn about long dual-extruder retractions inferred from moves when slicer headers omit them.
