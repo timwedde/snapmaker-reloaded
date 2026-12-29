@@ -27,20 +27,15 @@ internal class SimulatedManualBedCalibration(private val telemetry: SimulatedCon
 
     fun enter(mode: Int?, idle: Boolean, levelingAllowed: Boolean): Int {
         // Native M204 S1000 precedes these guards; acceleration is outside this synthetic model.
-        if (!idle) return 11
-        if (!levelingAllowed) return 14
+        val guard = calibrationEnterGuard(idle, levelingAllowed)
+        if (guard != 0) return guard
         if (mode != 3) return 6
         active = true
         return 0
     }
 
-    fun startResult(dimension: Int?, levelingAllowed: Boolean): Int = when {
-        !active -> 11
-        dimension == null || dimension !in 2..11 -> 6
-        !telemetry.isHomed() -> 10
-        !levelingAllowed -> 14
-        else -> 0
-    }
+    fun startResult(dimension: Int?, levelingAllowed: Boolean): Int =
+        bedCalibrationStartGuard(active, dimension, telemetry.isHomed(), levelingAllowed)
 
     fun start(dimension: Int) {
         layout = BedCalibrationGrid.forSize(dimension)
@@ -85,7 +80,7 @@ internal class SimulatedManualBedCalibration(private val telemetry: SimulatedCon
                 else saved = samples.take(grid * grid)
             }
         }
-        telemetry.moveXYZ(listOf(AxisValue(2, minOf(telemetry.position(2) + 100, 400.0))))
+        telemetry.raiseZForCalibrationExit()
         active = false
         if (save && !levelingAllowed) result = 12
         return result

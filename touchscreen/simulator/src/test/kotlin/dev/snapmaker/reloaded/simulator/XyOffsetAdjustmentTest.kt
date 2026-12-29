@@ -21,15 +21,15 @@ class XyOffsetAdjustmentTest {
             peer = peer,
             readBufferSize = 1024,
             afterOutgoing = { frames ->
-                frames.filter { it.commandSet == 0x10 && it.commandId == 7 }.forEach {
+                frames.filter { it.isCommand(0x10, 7) }.forEach {
                     writes.add(it); writeReached.complete(Unit)
                 }
             },
             onIncoming = { frame ->
-                val isWrite = frame.commandSet == 0x10 && frame.commandId == 7
+                val isWrite = frame.isCommand(0x10, 7)
                 when {
                     isWrite && suppressWriteReply -> emptyList()
-                    isWrite && rejectAfterWrite -> listOf(frame.copy(payload = byteArrayOf(1)))
+                    isWrite && rejectAfterWrite -> listOf(frame.withResult(1))
                     else -> listOf(frame)
                 }
             },

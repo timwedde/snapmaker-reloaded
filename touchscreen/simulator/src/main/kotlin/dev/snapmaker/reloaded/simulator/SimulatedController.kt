@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal class ChunkedFrameQueue(private val maxChunk: Int = 7) {
+internal class ChunkedFrameQueue(private val maxChunk: Int = 4096) {
     private val closed = AtomicBoolean()
     private val input = LinkedBlockingQueue<ByteArray>()
     private var pending = byteArrayOf()
@@ -100,7 +100,7 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
     init {
         require(if (scenario == Scenario.CNC || scenario == Scenario.LASER) machining?.scenario == scenario else machining == null)
         require(!rotary || machining != null)
-        require(fdmDeviceId in setOf(0, 13))
+        require(fdmDeviceId == 0 || fdmDeviceId == 13)
         require(hotendIds.size == 2 && hotendIds.all { it in 0..255 })
         require(coldBootAmbientCelsius == null || coldBootAmbientCelsius in 0.0..110.0)
     }
@@ -278,7 +278,7 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
     override fun read(buffer: ByteArray): Int = queue.read(buffer)
 
     @Synchronized internal fun handleRequest(request: SacpFrame): SacpFrame {
-        require(request.receiverId == 1 && request.senderId in setOf(0, 2) && request.attribute == 0)
+        require(request.receiverId == 1 && (request.senderId == 0 || request.senderId == 2) && request.attribute == 0)
         val payload = if (scenario == Scenario.REJECTED_QUERY) byteArrayOf(17) else response(request)
         return request.copy(receiverId = request.senderId, senderId = request.receiverId, attribute = 1, payload = payload)
     }
@@ -287,7 +287,7 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
         if (queue.isClosed) throw IOException("Simulator is closed")
         val request = decoder.feed(bytes).singleOrNull()
             ?: throw IOException("Simulator received an invalid frame")
-        require(request.receiverId == 1 && request.senderId in setOf(0, 2))
+        require(request.receiverId == 1 && (request.senderId == 0 || request.senderId == 2))
         if (request.senderId == 0) require(request.attribute == 0 && supportsRemoteQuery(request)) {
             "Simulator does not model remote command ${request.commandSet}:${request.commandId}"
         }
@@ -307,11 +307,8 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
         }
     }
 
-    internal fun supportsRemoteQuery(request: SacpFrame): Boolean = (request.commandSet to request.commandId) in setOf(
-        1 to 0x20, 1 to 0x21, 1 to 0x22, 1 to 0x30, 1 to 0x3b,
-        0x10 to 1, 0x10 to 8, 0x11 to 1, 0x12 to 0x0a, 0x14 to 1,
-        0x15 to 1, 0x17 to 1, 0x18 to 1,
-    )
+    internal fun supportsRemoteQuery(request: SacpFrame): Boolean =
+        (request.commandSet to request.commandId) in REMOTE_QUERIES
 
     override fun close() { queue.close() }
 
@@ -376,7 +373,7 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
             return byteArrayOf(if (request.payload.isEmpty()) 6 else 0)
         if (request.commandSet == 0x11 || request.commandSet == 0x12)
             return machining?.response(request) ?: byteArrayOf(9)
-        if (machining != null && request.commandSet in setOf(0x10, 0x14)) return byteArrayOf(9)
+        if (machining != null && (request.commandSet == 0x10 || request.commandSet == 0x14)) return byteArrayOf(9)
         if (request.commandSet == 1 && request.commandId == 0x32) return origin(request.payload)
         if (request.commandSet == 1 && request.commandId == 0x31) {
             require(request.payload.size == 1 && request.payload[0].toInt() in 0..1)
@@ -447,8 +444,8 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
 
     private fun accessoryResponse(request: SacpFrame): ByteArray {
         val enclosure = request.commandSet == 0x15
-        val present = if (enclosure) scenario in setOf(Scenario.FDM_WITH_ACCESSORIES, Scenario.LASER, Scenario.CNC)
-            else scenario in setOf(Scenario.FDM_WITH_ACCESSORIES, Scenario.LASER)
+        val present = scenario == Scenario.FDM_WITH_ACCESSORIES || scenario == Scenario.LASER ||
+            (enclosure && scenario == Scenario.CNC)
         if (!present) throw IOException("Simulator accessory command has no registered module")
         val expected = when {
             request.commandId == 1 -> 1
@@ -498,7 +495,7 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
 
     private fun setTarget(request: SacpFrame): Int {
         val bed = request.commandSet == 0x14
-        val expected = if (bed && request.commandId == 3) 2 else if (!bed && request.commandId in setOf(4, 6)) 3 else 4
+        val expected = if (bed && request.commandId == 3) 2 else if (!bed && (request.commandId == 4 || request.commandId == 6)) 3 else 4
         // Native nozzle/combined-bed handlers accept extension bytes; fixed bed handlers require exact lengths.
         if (request.payload.size < expected || (bed && request.commandId != 4 && request.payload.size != expected)) return 6
         val reader = PayloadReader(request.payload)
@@ -529,7 +526,7 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
         }
         if (target < 0) return 6
         if (request.commandId == 4) {
-            if (index !in setOf(0, 1, 255)) return 6
+            if (index != 0 && index != 1 && index != 255) return 6
             if (index != 255) thermal = thermal.copy(bedMode = index)
             setBedZone(1, if (thermal.bedMode == 1) target else 0)
             setBedZone(0, target)
@@ -548,6 +545,12 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
         thermal = thermal.copy(bed0 = inner, bed1 = outer)
     }
 }
+
+private val REMOTE_QUERIES = setOf(
+    1 to 0x20, 1 to 0x21, 1 to 0x22, 1 to 0x30, 1 to 0x3b,
+    0x10 to 1, 0x10 to 8, 0x11 to 1, 0x12 to 0x0a, 0x14 to 1,
+    0x15 to 1, 0x17 to 1, 0x18 to 1,
+)
 
 private fun PayloadWriter.fixed(value: Double) = i32((value * 1000).toInt())
 private fun PayloadWriter.module(key: Int, id: Int, status: Int = 2) {

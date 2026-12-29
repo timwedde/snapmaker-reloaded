@@ -18,12 +18,10 @@ class RecoverySimulationTest {
         try { withTimeout(5000) {
             job.connect()
             peer.simulateControllerState(ControllerMode.PRINTING.code)
-            try { job.requireIdleController(); fail("Active controller must not accept a new file") }
-            catch (_: IllegalStateException) { }
+            rejects("Active controller must not accept a new file") { job.requireIdleController() }
             peer.simulateControllerState(ControllerMode.IDLE.code, motionQueued = true)
             job.query(ReadOnlyCommands.productInfo()) // Drain reports from before the mode change.
-            try { job.requireIdleController(); fail("Queued motion must block preparation") }
-            catch (_: IllegalStateException) { }
+            rejects("Queued motion must block preparation") { job.requireIdleController() }
             peer.simulateControllerState(ControllerMode.IDLE.code)
             job.query(ReadOnlyCommands.productInfo())
             job.requireIdleController()
@@ -41,8 +39,7 @@ class RecoverySimulationTest {
         var second: JobSession? = null
         try {
             first.select(artifact); first.connect(); first.start(); first.phase(JobPhase.WORKING)
-            try { first.clearRecovery(); fail("An active print cannot decline recovery") }
-            catch (_: IllegalStateException) { }
+            rejects("An active print cannot decline recovery") { first.clearRecovery() }
             assertEquals(0, first.setPercent(PrintAdjustment.FEEDRATE, 7, 0, 175))
             assertEquals(0, first.setPercent(PrintAdjustment.FLOW, 7, 1, 90))
             assertEquals(listOf(175, 100), first.readPercent(PrintAdjustment.FEEDRATE, 7).values)
@@ -58,8 +55,7 @@ class RecoverySimulationTest {
             assertEquals(0, resumed.recoveryInfo().result)
             resumed.selectRecoveryArtifact(JobArtifact.open(artifact.directory))
             assertTrue(resumed.state.value.connected)
-            try { resumed.selectRecoveryArtifact(artifact); fail("Recovery selection is initial-only") }
-            catch (_: IllegalStateException) { }
+            rejects("Recovery selection is initial-only") { resumed.selectRecoveryArtifact(artifact) }
             resumed.controllerSession.subscribeJobProgress()
             resumed.recover(); resumed.phase(JobPhase.WORKING)
             withTimeout(4000) { resumed.state.first { it.consumedLines == checkpoint.nextLine } }
@@ -79,7 +75,7 @@ class RecoverySimulationTest {
             assertEquals(100L, resumed.state.value.consumedLines)
         } finally {
             first.close(); second?.close(); scope.coroutineContext.job.cancelAndJoin()
-            Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) }
+            deleteRecursively(root)
         }
     }
 
@@ -94,7 +90,7 @@ class RecoverySimulationTest {
             val session = JobSession.create(scope, { peer })
             try {
                 session.select(artifact); session.connect()
-                try { session.recover(); fail("Mismatched filename must fail preflight") } catch (_: IllegalStateException) { }
+                rejects("Mismatched filename must fail preflight") { session.recover() }
                 assertFalse(peer.state.value.recovered)
                 assertEquals(JobPhase.READY, session.state.value.phase)
             } finally { session.close() }
@@ -106,7 +102,7 @@ class RecoverySimulationTest {
                 assertEquals(JobPhase.READY, rejected.state.value.phase)
                 assertFalse(changed.state.value.recovered)
             } finally { rejected.close() }
-        } finally { scope.coroutineContext.job.cancelAndJoin(); Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) } }
+        } finally { scope.coroutineContext.job.cancelAndJoin(); deleteRecursively(root) }
     }
     private suspend fun JobSession.phase(phase: JobPhase) = withTimeout(4000) { state.first { it.phase == phase } }
 }

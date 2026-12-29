@@ -5,6 +5,10 @@ import dev.snapmaker.reloaded.protocol.SacpFrame
 import dev.snapmaker.reloaded.protocol.payload
 import java.io.IOException
 
+private val LASER_SAFETY_IDS = setOf(14, 19, 20, 23)
+private val CROSSLIGHT_COMMANDS = setOf(11, 12, 0x10, 0x11)
+private val CROSSLIGHT_LASER_IDS = setOf(19, 20, 23)
+
 /** A400 toolhead_cnc.cpp and toolhead_laser.cpp. Synthetic feedback settles immediately. */
 internal class SimulatedMachining(val id: Int, var locked: Boolean) {
     val scenario = scenarioFor(id)
@@ -20,7 +24,7 @@ internal class SimulatedMachining(val id: Int, var locked: Boolean) {
     private var power = 0
     private var rpm = 0L
     private var running = false
-    val supportsLaserSafety = id in setOf(14, 19, 20, 23)
+    val supportsLaserSafety = id in LASER_SAFETY_IDS
     private var focalLength = 30000
     private var weakPower = when (id) { 2 -> 500; 14 -> 1000; else -> 200 }
     private var platformHeight = 0
@@ -100,7 +104,7 @@ internal class SimulatedMachining(val id: Int, var locked: Boolean) {
     }
 
     private fun laser(command: Int, reader: PayloadReader): ByteArray {
-        if (command in setOf(11, 12, 0x10, 0x11) && id !in setOf(19, 20, 23)) return byteArrayOf(9)
+        if (command in CROSSLIGHT_COMMANDS && id !in CROSSLIGHT_LASER_IDS) return byteArrayOf(9)
         if (command in 0x13..0x14 && id == 23) return byteArrayOf(9)
         when (command) {
             1 -> return payload {
@@ -127,7 +131,7 @@ internal class SimulatedMachining(val id: Int, var locked: Boolean) {
             10 -> return byteArrayOf(0, if (locked) 1 else 0)
             11 -> crosslight = reader.bool()
             12 -> return byteArrayOf(0, if (crosslight) 1 else 0)
-            14 -> return if (id in setOf(19, 20)) payload { u8(0); u16(65535) } else byteArrayOf(9)
+            14 -> return if (id == 19 || id == 20) payload { u8(0); u16(65535) } else byteArrayOf(9)
             0x10 -> {
                 val x = reader.u32().toInt()
                 val y = reader.u32().toInt()

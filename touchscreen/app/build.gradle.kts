@@ -99,4 +99,19 @@ tasks.register("verifyConnectionDependencies") {
 }
 
 // Robolectric loads its graphics and TLS JNI libraries in the test JVM.
-tasks.withType<Test>().configureEach { jvmArgs("--enable-native-access=ALL-UNNAMED") }
+tasks.withType<Test>().configureEach {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    if (name == "testSimulatorDebugUnitTest") {
+        // Shared flavor-independent unit tests in src/test already execute in testMachineDebugUnitTest.
+        val sharedRoot = layout.projectDirectory.dir("src/test/java")
+        val sharedExcludes = mutableListOf<String>()
+        fileTree(sharedRoot) { include("**/*Test.kt", "**/*Test.java") }.visit {
+            if (!isDirectory) {
+                val stem = relativePath.pathString.substringBeforeLast('.')
+                sharedExcludes += "$stem.class"
+                sharedExcludes += "$stem\$*.class"
+            }
+        }
+        exclude(sharedExcludes)
+    }
+}

@@ -6,6 +6,7 @@ import dev.snapmaker.reloaded.protocol.*
 import dev.snapmaker.reloaded.simulator.SimulatedJobController
 import dev.snapmaker.reloaded.touchscreen.reportScope
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
@@ -50,8 +51,9 @@ class LaserSafetyTest {
                 val product = wire.query(ReadOnlyCommands.productInfo())
                 val snapshot = DashboardSnapshot(product, wire.query(ReadOnlyCommands.modules()),
                     wire.query(ReadOnlyCommands.coordinates()), emptyList(), emptyList())
+                val refreshed = Channel<Unit>(Channel.CONFLATED)
                 val machine = MachiningMachine(scope, wire, MutableStateFlow(DashboardState(ConnectionState.CONNECTED,
-                    snapshot, controllerState = report)), { true }, {})
+                    snapshot, controllerState = report)), { true }, { refreshed.trySend(Unit) })
                 val visible = AtomicBoolean(true)
                 val lock = ReadOnlyCommands.laserSafetyLock(machine.head.key)
                 val output = MachineInformationCommands.laserStatus(machine.head.key)
@@ -71,13 +73,13 @@ class LaserSafetyTest {
                 }
                 suspend fun aim() {
                     machine.perform { machine.aimLaser(it, visible) }
-                    while (machine.busy) delay(20)
+                    while (machine.busy) refreshed.receive()
                     assertNull(machine.error)
                     assertTrue(machine.laserArmed)
                     assertEquals(0.2, wire.query(output).currentPower, 0.0001)
                 }
                 suspend fun awaitStop() = withTimeout(4000) {
-                    while (machine.laserArmed || machine.busy) delay(20)
+                    while (machine.laserArmed || machine.busy) refreshed.receive()
                     assertTrue(wire.query(output).outputZero())
                 }
                 aim()

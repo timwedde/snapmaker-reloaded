@@ -40,19 +40,14 @@ internal class SimulatedAutoBedCalibration(private val telemetry: SimulatedContr
         abortRequested, aborted, failed, progress.reportedPoints, samples.toMap(), accepted?.toList())
 
     fun enter(idle: Boolean, levelingAllowed: Boolean): Int {
-        if (!idle) return 11
-        if (!levelingAllowed) return 14
+        val guard = calibrationEnterGuard(idle, levelingAllowed)
+        if (guard != 0) return guard
         active = true
         return 0
     }
 
-    fun startResult(grid: Int?, levelingAllowed: Boolean): Int = when {
-        !active -> 11
-        grid == null || grid !in 2..11 -> 6
-        !telemetry.isHomed() -> 10
-        !levelingAllowed -> 14
-        else -> 0
-    }
+    fun startResult(grid: Int?, levelingAllowed: Boolean): Int =
+        bedCalibrationStartGuard(active, grid, telemetry.isHomed(), levelingAllowed)
 
     fun start(grid: Int) {
         layout = BedCalibrationGrid.forSize(grid)
@@ -111,7 +106,7 @@ internal class SimulatedAutoBedCalibration(private val telemetry: SimulatedContr
         // Native may save reset/default data after failure. Never label that accepted samples.
         if (save && levelingAllowed && ended && !failed && progress.allPointsReported)
             accepted = (1..layout.totalPoints).map { samples.getValue(it) }
-        telemetry.moveXYZ(listOf(AxisValue(2, minOf(telemetry.position(2) + 100, 400.0))))
+        telemetry.raiseZForCalibrationExit()
         ended = false
         active = false
         return if (save && !levelingAllowed) 12 else 0

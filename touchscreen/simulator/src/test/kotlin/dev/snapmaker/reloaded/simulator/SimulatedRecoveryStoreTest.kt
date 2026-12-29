@@ -25,6 +25,6 @@ class SimulatedRecoveryStoreTest {
             assertThrows(IllegalArgumentException::class.java) { restarted.read() }
             restarted.clear()
             assertNull(restarted.read())
-        } finally { Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) } }
+        } finally { deleteRecursively(root) }
     }
 }

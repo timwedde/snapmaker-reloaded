@@ -9,11 +9,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ZCalibrationSessionTest {
-    private class Fixture(scenario: JobScenario = JobScenario.NORMAL, recovery: SimulatedRecoveryRecord? = null) {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val peer = SimulatedJobController(scenario, recovery = recovery,
-            subscriptionScope = SimulationReportClock(scope).scope)
-        val requests = java.util.concurrent.CopyOnWriteArrayList<SacpFrame>()
+    private class Fixture(scenario: JobScenario = JobScenario.NORMAL, recovery: SimulatedRecoveryRecord? = null) :
+        BaseSessionFixture(scenario = scenario, recovery = recovery) {
         val stepSent = CompletableDeferred<Unit>()
         @Volatile var stepResult: Int? = null
         @Volatile var faultDuringStep = false
@@ -21,75 +18,51 @@ class ZCalibrationSessionTest {
         @Volatile var corruptJogReadback = false
         @Volatile var rejectCooldown = false
         @Volatile var originXShift = 0
-        val transport = InterceptingTransport(
-            peer = peer,
+        val transport = intercept(
             readBufferSize = 128,
             onOutgoing = { frame ->
-                if (frame.attribute == 0 && frame.commandSet == 0xa0 && frame.commandId in setOf(0x12, 0x13)) {
+                if (frame.attribute == 0 && frame.commandSet == 0xa0 && (frame.commandId == 0x12 || frame.commandId == 0x13)) {
                     if (modeChangeDuringStep) {
                         modeChangeDuringStep = false
-                        peer.simulateControllerState(ControllerMode.EMERGENCY_STOP.code)
-                        peer.reportControllerState()
-                        peer.simulateControllerState(null)
-                        peer.reportControllerState()
+                        peer.simulateControllerState(ControllerMode.EMERGENCY_STOP.code); peer.reportControllerState()
+                        peer.simulateControllerState(null); peer.reportControllerState()
                     }
                     if (faultDuringStep) {
                         faultDuringStep = false
-                        val fault = MachineFault(1, 13, 13)
-                        peer.reportFault(FaultNotification.Raised(fault, listOf(8)))
-                        peer.reportFault(FaultNotification.Cleared(listOf(fault), emptyList()))
+                        peer.pulseFault(MachineFault(1, 13, 13), listOf(8))
                     }
                 }
                 frame
             },
             afterOutgoing = { frames ->
-                frames.filter { it.attribute == 0 }.forEach {
-                    requests.add(it)
-                    if (it.commandSet == 0xa0 && it.commandId in setOf(0x12, 0x13)) stepSent.complete(Unit)
-                }
+                if (frames.any { it.attribute == 0 && it.commandSet == 0xa0 && (it.commandId == 0x12 || it.commandId == 0x13) })
+                    stepSent.complete(Unit)
             },
             onIncoming = { frame ->
                 var changed = when {
-                    rejectCooldown && frame.commandSet == 0x14 && frame.commandId == 4 ->
-                        frame.copy(payload = byteArrayOf(6))
-                    frame.commandSet == 0xa0 && frame.commandId in setOf(0x17, 0x18) && stepResult != null ->
-                        frame.copy(payload = byteArrayOf(checkNotNull(stepResult).toByte()))
-                    corruptJogReadback && frame.commandSet == 1 && frame.commandId == 0x30 -> {
-                        val body = frame.payload.copyOf()
-                        java.nio.ByteBuffer.wrap(body).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(6, 100000)
-                        frame.copy(payload = body)
-                    }
+                    rejectCooldown && frame.isCommand(0x14, 4) -> frame.withResult(6)
+                    frame.commandSet == 0xa0 && (frame.commandId == 0x17 || frame.commandId == 0x18) && stepResult != null ->
+                        frame.withResult(checkNotNull(stepResult))
+                    corruptJogReadback && frame.isCommand(1, 0x30) -> frame.withPayload { it.putIntLE(6, 100000) }
                     else -> frame
                 }
-                if (frame.commandSet == 1 && frame.commandId in setOf(0x30, 0x33) && originXShift != 0) {
-                    val body = changed.payload.copyOf()
-                    java.nio.ByteBuffer.wrap(body).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(22, originXShift)
-                    changed = changed.copy(payload = body)
-                }
+                if (frame.isCoordinatesFrame() && originXShift != 0) changed = changed.withOriginXShift(originXShift)
                 listOf(changed)
             },
         )
         val controller = ControllerSession(scope, { transport })
         val session = ZCalibrationSession(controller)
         val bedStage = AutoBedCalibrationSession(scope, controller)
-        suspend fun close() {
-            session.detach()
-            bedStage.detach()
-            controller.close()
-            scope.coroutineContext[Job]!!.cancelAndJoin()
-        }
-        fun commands(id: Int) = requests.filter { it.commandSet == 0xa0 && it.commandId == id }
-    }
-    private suspend fun fixture(scenario: JobScenario = JobScenario.NORMAL, block: suspend (Fixture) -> Unit) {
-        val f = Fixture(scenario)
-        try { withTimeout(20000) { f.controller.connect(); f.session.attach(); block(f) } }
-        finally { f.close() }
+        override suspend fun closeResources() { session.detach(); bedStage.detach(); controller.close() }
+        fun commands(id: Int) = commands(0xa0, id)
     }
 
+    private suspend fun fixture(scenario: JobScenario = JobScenario.NORMAL, block: suspend (Fixture) -> Unit) =
+        withFixture(Fixture(scenario), timeoutMs = 20000) { f -> f.controller.connect(); f.session.attach(); block(f) }
+
     @Test fun machineFrameSelectionPreservesReportedOriginsAndJogAcceptsNativeClamping() = runBlocking {
-        val f = Fixture()
-        f.originXShift = 5000
-        try {
+        withFixture(Fixture()) { f ->
+            f.originXShift = 5000
             f.controller.connect()
             f.controller.request(1, 0x31, byteArrayOf(1))
             f.session.attach()
@@ -100,18 +73,17 @@ class ZCalibrationSessionTest {
             assertEquals(0.0, f.session.state.value.coordinates!!.coordinates.single { it.axis == 2 }.value, 0.0)
             assertEquals(ZCalibrationPhase.ACTIVE, f.session.state.value.phase)
             assertNull(f.session.state.value.error)
-            assertEquals(5, f.requests.count { it.commandSet == 1 && it.commandId == 0x34 })
-        } finally { f.close() }
+            assertEquals(5, f.count(1, 0x34))
+        }
     }
 
     @Test fun unresolvedRecoveryRejectsAttachmentBeforeCalibrationEffects() = runBlocking {
-        val f = Fixture(recovery = SimulatedRecoveryRecord(dev.snapmaker.reloaded.job.StartJob("a".repeat(32), "old.gcode", 0), 10))
-        try {
+        withFixture(Fixture(recovery = SimulatedRecoveryRecord(dev.snapmaker.reloaded.job.StartJob("a".repeat(32), "old.gcode", 0), 10))) { f ->
             f.controller.connect()
             rejects { f.session.attach() }
             assertFalse(f.session.state.value.connected)
             assertFalse(f.requests.any { it.commandSet == 0xa0 || it.commandSet == 1 && it.commandId in setOf(0x31, 0x34, 0x35) })
-        } finally { f.close() }
+        }
     }
 
     @Test fun transientModeChangeCannotBeConflatedIntoAValidCalibrationState() = runBlocking {
@@ -193,8 +165,7 @@ class ZCalibrationSessionTest {
             // Manual right is 24 after switch; sensor left is19. Choose an offset within source range.
             if (procedure == ZCalibrationProcedure.MANUAL) f.session.adjustZ(FixedPoint(-5000))
             else { f.session.adjustZ(FixedPoint(-1000)); f.session.adjustZ(FixedPoint(-1000)) }
-            val movements = f.requests.filter { it.commandSet == 1 && it.commandId == 0x34 }
-            assertFalse(movements.isEmpty())
+            assertFalse(f.commands(1, 0x34).isEmpty())
             f.session.save()
             assertEquals(ZCalibrationPhase.ACCEPTED, f.session.state.value.phase)
             if (procedure == ZCalibrationProcedure.SENSOR)
@@ -299,7 +270,7 @@ class ZCalibrationSessionTest {
             f.corruptJogReadback = true
             rejects { f.session.adjustZ(FixedPoint(-100)) }
             assertEquals(ZCalibrationPhase.UNKNOWN, f.session.state.value.phase)
-            assertTrue(f.requests.none { it.commandSet == 1 && it.commandId == 0x34 })
+            assertEquals(0, f.count(1, 0x34))
         }
         fixture { f ->
             f.session.begin(ZCalibrationProcedure.AUTOMATIC)

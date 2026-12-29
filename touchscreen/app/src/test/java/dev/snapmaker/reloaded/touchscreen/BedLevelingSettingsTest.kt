@@ -11,11 +11,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], qualifiers = "w1280dp-h800dp-land-mdpi")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BedLevelingSettingsTest {
     @get:Rule val compose = createComposeRule()
 

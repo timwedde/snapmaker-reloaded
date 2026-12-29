@@ -38,8 +38,8 @@ internal class SimulatedZCalibration(private val telemetry: SimulatedController,
     fun configureCenter(z: Double) { require(z.toFloat().isFinite()); centerMesh = z.toFloat() }
 
     fun enter(requested: Int?, idle: Boolean, levelingAllowed: Boolean): Int {
-        if (!idle) return 11
-        if (!levelingAllowed) return 14
+        val guard = calibrationEnterGuard(idle, levelingAllowed)
+        if (guard != 0) return guard
         if (requested !in 52..54 || toolheadId != 13) return 6 // Model boundary: dual only.
         mode = requested
         downwardCheck = false
@@ -55,7 +55,7 @@ internal class SimulatedZCalibration(private val telemetry: SimulatedController,
     }
 
     fun detect(extruder: Int?): Int {
-        if (mode !in listOf(52, 53)) return 10
+        if (mode != 52 && mode != 53) return 10
         if (extruder !in 0..1) return 6 // Native auto indexing is unsafe; manual invalid indices no-op.
         val e = checkNotNull(extruder)
         if (mode == 53) downwardCheck = true
@@ -138,7 +138,7 @@ internal class SimulatedZCalibration(private val telemetry: SimulatedController,
         probeEnabled = false
         levelingEnabled = true
         downwardCheck = false
-        raiseTo(minOf(z().toDouble() + 100, 400.0))
+        telemetry.raiseZForCalibrationExit()
         select(0)
         ended = false
         mode = null

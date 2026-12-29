@@ -30,7 +30,7 @@ class SimulatedJobControllerTest {
             reports.block(session, peer)
         } finally {
             session.close(); scope.coroutineContext.job.cancelAndJoin()
-            Files.walk(parent).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+            deleteRecursively(parent)
         }
     }
 

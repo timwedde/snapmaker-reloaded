@@ -55,6 +55,11 @@ data class SimulatedJobState(
 data class SimulatedReplacementState(val removedPowerDomains: Int, val restartRequested: Boolean,
     val restartReceiptSeen: Boolean, val transportClosed: Boolean)
 
+private val PERSIST_ADJUSTMENT_ISSUES = setOf(0, 1, 3, 4, 6, 7, 12, 16, 17, 18, 19, 20)
+private val CALIBRATION_COMMANDS = setOf(0, 3, 4, 6, 9, 0x12, 0x13)
+private val FDM_REPORT_NODES = setOf(0x10 to 0xa0, 0x14 to 0xa0, 0x10 to 0xa3)
+private val LIVE_Z_ALLOWED_STATES = setOf(0, 2, 4, 32, 68)
+
 /** Scripted bidirectional job peer with owned report subscriptions; no toolpath interpreter. */
 class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
     private var recovery: SimulatedRecoveryRecord? = null,
@@ -73,7 +78,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
     private val decoder = SacpStreamDecoder()
     private val fdm = toolheadId == 0 || toolheadId == 13
     private val enclosurePresent = !fdm || (recovery?.accessoriesPresent ?: (scenario == JobScenario.FDM_WITH_ACCESSORIES))
-    private val purifierPresent = enclosurePresent && toolheadId !in setOf(1, 15)
+    private val purifierPresent = enclosurePresent && toolheadId != 1 && toolheadId != 15
     private val telemetry = SimulatedController(when {
         !fdm -> SimulatedMachining.scenarioFor(toolheadId)
         enclosurePresent -> Scenario.FDM_WITH_ACCESSORIES
@@ -85,9 +90,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
     private val manualBedCalibration = SimulatedManualBedCalibration(telemetry, toolheadId)
     private val autoBedCalibration = SimulatedAutoBedCalibration(telemetry)
     private val zCalibration = SimulatedZCalibration(telemetry, toolheadId)
-    // bed_level.cpp mode101 and job_ctrl.cpp's status_before_start are distinct lifetimes.
-    private var xyControllerState: Int? = null
-    private var xyPrintOrigin = false
+    private val xyCalibration = SimulatedXyCalibration()
     private var autoBedStartRequest: SacpFrame? = null
     private fun initialState(started: Boolean = false) = SimulatedJobState(started = started,
         feedratePercent = if (fdm) listOf(100, 100) else listOf(100))
@@ -124,7 +127,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
     // Native recovery saves live Z, but filament enable comes from persistent settings instead.
     private var persistedSensorEnabled = recovery?.adjustments?.filamentSensorEnabled ?: true
     init {
-        require(fdm || scenario !in setOf(JobScenario.FDM_WITH_ACCESSORIES, JobScenario.START_RUNOUT))
+        require(fdm || (scenario != JobScenario.FDM_WITH_ACCESSORIES && scenario != JobScenario.START_RUNOUT))
         telemetry.restoreAdjustmentState(SimulatedAdjustmentState(filamentSensorEnabled = persistedSensorEnabled))
         if (scenario == JobScenario.START_RUNOUT) telemetry.simulateFilamentPresence(telemetry.activeNozzle(), false)
         if (purifierPresent) reportScope.launch {
@@ -183,17 +186,11 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
             21 -> mutableState.value = state.value.copy(paused = false)
             else -> mutableState.value = state.value.copy(paused = true)
         }
-        if (xyPrintOrigin && code in setOf(0, 4, 12, 20)) {
-            xyControllerState = 31
-            xyPrintOrigin = false
-        } else if (xyPrintOrigin) {
-            if (code in setOf(1, 3, 16, 17, 18, 19)) xyControllerState = 4
-            else if (code == 21) xyControllerState = 32
-        }
+        xyCalibration.onIssue(code)
         if (!state.value.started || state.value.paused) stopJobSpindle()
         // Only reports emitted after successful standby establish persistence. Emergency,
         // failed/unknown transitions and the early exception-stop report do not.
-        if (code in setOf(0, 1, 3, 4, 6, 7, 12, 16, 17, 18, 19, 20)) persistAdjustments()
+        if (code in PERSIST_ADJUSTMENT_ISSUES) persistAdjustments()
         emit(request(JobWire.ISSUE, byteArrayOf(code.toByte())))
     }
 
@@ -403,13 +400,13 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
     }
 
     private fun receive(frame: SacpFrame) {
-        require(frame.receiverId == 1 && frame.senderId in setOf(0, 2)) { "Wrong simulator host IDs" }
+        require(frame.receiverId == 1 && (frame.senderId == 0 || frame.senderId == 2)) { "Wrong simulator host IDs" }
         if (frame.senderId == 0) {
-            val action = frame.commandSet == JobWire.COMMAND_SET && frame.commandId in setOf(4, 5, 6)
+            val action = frame.commandSet == JobWire.COMMAND_SET && frame.commandId in 4..6
             val receipt = frame.attribute == 1 && frame.commandSet == JobWire.COMMAND_SET &&
-                frame.commandId in setOf(0x15, 0x16, 0x17) && frame.sequence in remoteActionReceipts
+                frame.commandId in 0x15..0x17 && frame.sequence in remoteActionReceipts
             require(receipt || frame.attribute == 0 &&
-                (action || frame.commandSet == 1 && frame.commandId in setOf(0, 1, 7) || telemetry.supportsRemoteQuery(frame))) {
+                (action || frame.commandSet == 1 && (frame.commandId == 0 || frame.commandId == 1 || frame.commandId == 7) || telemetry.supportsRemoteQuery(frame))) {
                 "Simulator does not model remote command ${frame.commandSet}:${frame.commandId}"
             }
         }
@@ -465,7 +462,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
             restartNotice = notificationFrame(1, 4, byteArrayOf()).also(::emit)
             return
         }
-        if (frame.commandSet == 1 && frame.commandId in setOf(0, 1)) {
+        if (frame.commandSet == 1 && (frame.commandId == 0 || frame.commandId == 1)) {
             subscription(frame)
             return
         }
@@ -480,7 +477,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
             reply(frame, result)
             return
         }
-        if (!fdm && (frame.commandSet in setOf(0x10, 0x14, 0xa0) ||
+        if (!fdm && (frame.commandSet == 0x10 || frame.commandSet == 0x14 || frame.commandSet == 0xa0 ||
             frame.commandSet == JobWire.COMMAND_SET && frame.commandId in 0x10..0x11)) {
             reply(frame, 9, toSender = true)
             return
@@ -505,18 +502,17 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
             extrude(frame)
             return
         }
-        if (frame.commandSet == 0xa0 && frame.commandId in setOf(0x15, 0x16)) {
+        if (frame.commandSet == 0xa0 && (frame.commandId == 0x15 || frame.commandId == 0x16)) {
             liveZ(frame)
             return
         }
-        if (frame.commandSet == 0xa0 && frame.commandId in setOf(0, 3, 4, 6, 9, 0x12, 0x13)) {
-            if ((frame.commandId == 0 && frame.payload.singleOrNull()?.toInt()?.and(255) == 101) ||
-                (frame.commandId == 6 && xyControllerState != null && zCalibration.mode == null &&
-                    !autoBedCalibration.active && !manualBedCalibration.active)) {
+        if (frame.commandSet == 0xa0 && frame.commandId in CALIBRATION_COMMANDS) {
+            val otherCalibrationActive = zCalibration.mode != null || autoBedCalibration.active || manualBedCalibration.active
+            if (xyCalibration.handles(frame, otherCalibrationActive)) {
                 xyCalibration(frame)
                 return
             }
-            if (zCalibration.mode != null || frame.commandId in setOf(0x12, 0x13) ||
+            if (zCalibration.mode != null || frame.commandId == 0x12 || frame.commandId == 0x13 ||
                 (frame.commandId == 0 && frame.payload.firstOrNull()?.toInt() in 52..54)) zCalibration(frame)
             else if (frame.commandId == 9 || autoBedCalibration.active ||
                 (frame.commandId == 0 && frame.payload.firstOrNull()?.toInt() == 2)) autoBedCalibration(frame)
@@ -534,7 +530,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
             emit(response)
             val head = telemetry.machining
             if (frame.senderId == 2 && frame.commandSet == 0x12 && frame.commandId == 1 &&
-                head != null && head.id in setOf(2, 14) && response.payload.firstOrNull() == 0.toByte()) {
+                head != null && (head.id == 2 || head.id == 14) && response.payload.firstOrNull() == 0.toByte()) {
                 emit(notificationFrame(0x12, 6, byteArrayOf(7, 0, 6, 2, 0, 0, 0, 0, head.id.toByte())))
             }
             return
@@ -552,12 +548,12 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
                 }
                 if (scenario == JobScenario.REJECT_START) { actionResult(frame, 0x14, 214); return }
                 if (scenario == JobScenario.DROP_LINK_ON_START) { close(); return }
-                if ((xyControllerState != null || replacementPowerDomains != 0) && reportedControllerState().first !in setOf(0, 31)) {
+                val current = reportedControllerState().first
+                if (!xyCalibration.canStart(current, replacementPowerDomains != 0)) {
                     actionResult(frame, 0x14, 13); return
                 }
-                check(!state.value.started || xyControllerState in setOf(0, 31)) { "Simulated job is already active" }
-                xyPrintOrigin = reportedControllerState().first == 31
-                xyControllerState = if (xyPrintOrigin) 32 else null
+                check(!state.value.started || xyCalibration.canStartWhileJobActive()) { "Simulated job is already active" }
+                xyCalibration.onJobStart(current)
                 fileIdentity = start
                 mutableState.value = initialState(started = scenario != JobScenario.MISSING_COMPLETION)
                 recovery = null
@@ -570,13 +566,13 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
                 if (scenario == JobScenario.REJECT_PAUSE) { actionResult(frame, 0x15, 9); return }
                 stopJobSpindle()
                 mutableState.value = state.value.copy(paused = true)
-                if (xyPrintOrigin) xyControllerState = 4
+                xyCalibration.onJobPause()
                 persistAdjustments()
                 actionResult(frame, 0x15)
             }
             5 -> {
                 require(frame.payload.isEmpty())
-                if (xyControllerState != null && reportedControllerState().first !in setOf(4, 9)) {
+                if (!xyCalibration.canResume(reportedControllerState().first)) {
                     actionResult(frame, 0x16, 206); return
                 }
                 check(state.value.started && state.value.paused)
@@ -585,18 +581,18 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
                     return
                 }
                 mutableState.value = state.value.copy(paused = false)
-                if (xyPrintOrigin) xyControllerState = 32
+                xyCalibration.onJobResume()
                 actionResult(frame, 0x16)
             }
             6 -> {
                 require(frame.payload.isEmpty())
-                if (xyControllerState != null && reportedControllerState().first !in setOf(2, 4, 7, 10, 32, 68)) {
+                if (!xyCalibration.canStop(reportedControllerState().first)) {
                     actionResult(frame, 0x17, 206); return
                 }
                 if (scenario == JobScenario.REJECT_STOP) { actionResult(frame, 0x17, 9); return }
                 stopJobSpindle()
                 mutableState.value = state.value.copy(started = false, paused = false, awaitingBatch = false)
-                if (xyPrintOrigin) { xyControllerState = 31; xyPrintOrigin = false }
+                xyCalibration.onJobStop()
                 persistAdjustments()
                 actionResult(frame, 0x17)
             }
@@ -771,7 +767,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
             when {
                 subscribing && period < 500 -> 6
                 node != (1 to 0xa0) && node != jobProgressNode &&
-                    !(fdm && node in setOf(0x10 to 0xa0, 0x14 to 0xa0, 0x10 to 0xa3)) &&
+                    !(fdm && node in FDM_REPORT_NODES) &&
                     !(node == (0x12 to 0xa0) && telemetry.machining?.supportsLaserSafety == true) &&
                     !(node == (0x18 to 0xa0) && telemetry.dryerState() != null) &&
                     !(node == (0x15 to 0xa0) && enclosurePresent) -> if (subscribing) 9 else 6
@@ -801,7 +797,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
         zCalibration.mode != null -> checkNotNull(zCalibration.controllerState)
         autoBedCalibration.active -> 33
         manualBedCalibration.active -> 34
-        xyControllerState != null -> checkNotNull(xyControllerState)
+        xyCalibration.controllerState != null -> checkNotNull(xyCalibration.controllerState)
         state.value.completed || !state.value.started -> 0
         state.value.paused -> 4
         else -> 2
@@ -851,35 +847,15 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
         }
     }
 
-    /** Native mode101 owns a real job; this models statuses, never calibration motion or storage. */
     private fun xyCalibration(frame: SacpFrame) {
         if (motionDispatchBlocked) { reply(frame, 17); return }
         val value = frame.payload.singleOrNull()?.toInt()?.and(255)
         if (frame.commandId == 0) {
-            val result = when {
-                value != 101 -> 6
-                reportedControllerState().first != 0 -> 11
-                !levelingAllowed -> 14
-                else -> { xyControllerState = 31; 0 }
-            }
-            reply(frame, result)
+            reply(frame, xyCalibration.enter(value, reportedControllerState().first == 0, levelingAllowed))
             return
         }
         ackAndComplete(frame) {
-            val current = reportedControllerState().first
-            val result = when {
-                value == null -> 6
-                current == 0 -> 0
-                current !in 31..37 && !(xyPrintOrigin && current in setOf(1, 2, 3, 4, 10)) -> 13
-                current in setOf(3, 10, 32) -> 10
-                else -> {
-                    // Neither save nor cancel rolls back the already-written module/RAM offsets.
-                    xyControllerState = 0
-                    // Native exit does not clear JobCtrl's saved start origin, even when paused.
-                    if (value != 0 && !levelingAllowed) 12 else 0
-                }
-            }
-            emitCompletion(0xa0, 0x0c, result)
+            emitCompletion(0xa0, 0x0c, xyCalibration.exit(value, reportedControllerState().first, levelingAllowed))
         }
     }
 
@@ -1018,7 +994,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
         }
         // Source acknowledges receipt before validation, then sends a separate one-byte result.
         reply(frame, 0)
-        val result = if (frame.payload.size != 6) 6 else if (reportedControllerState().first !in setOf(0, 2, 4, 32, 68)) 13 else {
+        val result = if (frame.payload.size != 6) 6 else if (reportedControllerState().first !in LIVE_Z_ALLOWED_STATES) 13 else {
             val reader = PayloadReader(frame.payload)
             reader.u8() // Native handler ignores the module key.
             val extruder = reader.u8(); val offset = reader.u32().toInt()

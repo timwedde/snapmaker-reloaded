@@ -13,7 +13,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 /** Advances only simulated module/report timers; session IO and cancellation keep real dispatchers. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class SimulationReportClock(owner: CoroutineScope, tickMillis: Long = 1) {
+class SimulationReportClock(owner: CoroutineScope, tickMillis: Long = 10) {
     private val scheduler = TestCoroutineScheduler()
     val scope = CoroutineScope(UnconfinedTestDispatcher(scheduler) + SupervisorJob(owner.coroutineContext[Job]))
 

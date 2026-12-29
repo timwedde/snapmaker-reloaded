@@ -1,12 +1,12 @@
 package dev.snapmaker.reloaded.simulator
 
 import dev.snapmaker.reloaded.control.ControllerSession
+import dev.snapmaker.reloaded.control.XyOffsetPhase
 import dev.snapmaker.reloaded.controller.BedCommands
 import dev.snapmaker.reloaded.controller.BedHeatMode
-import dev.snapmaker.reloaded.controller.Extruder
 import dev.snapmaker.reloaded.controller.CoordinateSystem
+import dev.snapmaker.reloaded.controller.Extruder
 import dev.snapmaker.reloaded.controller.MotionCommands
-import dev.snapmaker.reloaded.control.XyOffsetPhase
 import dev.snapmaker.reloaded.job.FilamentRefillStep
 import dev.snapmaker.reloaded.job.JobPhase
 import dev.snapmaker.reloaded.job.XyCalibrationPhase
@@ -19,15 +19,10 @@ import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.file.Files
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 class XyCalibrationSessionTest {
-    private class Fixture(scenario: JobScenario = JobScenario.NORMAL) {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val reportScope = SimulationReportClock(scope).scope
-        val peer = SimulatedJobController(scenario, subscriptionScope = reportScope)
-        val requests = CopyOnWriteArrayList<SacpFrame>()
+    private class Fixture(scenario: JobScenario = JobScenario.NORMAL) : BaseSessionFixture(scenario = scenario) {
         val opens = AtomicInteger()
         private val directory = Files.createTempDirectory("xy-calibration-session")
         val calibration = JobArtifact.import("G1 X1\nG1 X2\n".byteInputStream(),
@@ -44,56 +39,41 @@ class XyCalibrationSessionTest {
         val filamentCompletionSuppressed = CompletableDeferred<Unit>()
         @Volatile var suppressExitCompletion = false
         val exitCompletionSuppressed = CompletableDeferred<Unit>()
-        private val transport = InterceptingTransport(
-            peer = peer,
+        private val transport = intercept(
             readBufferSize = 1024,
             onOutgoing = { frame ->
-                if (frame.attribute == 0) {
-                    requests.add(frame)
-                    if (interruptFirstHeater && frame.commandSet == 0x10 && frame.commandId == 2) {
-                        interruptFirstHeater = false
-                        val fault = MachineFault(0, 13, 1)
-                        peer.reportFault(FaultNotification.Raised(fault, listOf(5)))
-                        peer.reportFault(FaultNotification.Cleared(listOf(fault), emptyList()))
-                    }
+                if (frame.attribute == 0 && interruptFirstHeater && frame.isCommand(0x10, 2)) {
+                    interruptFirstHeater = false
+                    peer.pulseFault(MachineFault(0, 13, 1), listOf(5))
                 }
                 frame
             },
             onIncoming = { frame ->
-                if (suppressFilamentCompletion && frame.attribute == 0 &&
-                    frame.commandSet == 0x10 && frame.commandId == 0x0c) {
+                if (suppressFilamentCompletion && frame.attribute == 0 && frame.isCommand(0x10, 0x0c)) {
                     filamentCompletionSuppressed.complete(Unit)
-                    return@InterceptingTransport emptyList()
+                    return@intercept emptyList()
                 }
-                if (suppressExitCompletion && frame.attribute == 0 &&
-                    frame.commandSet == 0xa0 && frame.commandId == 0x0c) {
+                if (suppressExitCompletion && frame.attribute == 0 && frame.isCommand(0xa0, 0x0c)) {
                     exitCompletionSuppressed.complete(Unit)
-                    return@InterceptingTransport emptyList()
+                    return@intercept emptyList()
                 }
-                val reply = if (rejectOffsetReply && frame.attribute == 1 &&
-                    frame.commandSet == 0x10 && frame.commandId == 7)
-                    frame.copy(payload = byteArrayOf(1))
-                else if (frame.attribute == 1 && frame.commandSet == 0xac && frame.commandId == 7 && savedRecovery)
-                    frame.copy(payload = byteArrayOf(0))
-                else if (frame.attribute == 1 && frame.commandSet == 1 && frame.commandId == 0x30) {
-                    val bytes = frame.payload.copyOf()
-                    payload { i32((nativeOriginOffset * 1000).toInt()) }.copyInto(bytes, 22)
-                    if (invalidCoordinateAxes) bytes[10] = 0 // Duplicate X replaces Y.
-                    frame.copy(payload = bytes)
+                val reply = when {
+                    rejectOffsetReply && frame.attribute == 1 && frame.isCommand(0x10, 7) -> frame.withResult(1)
+                    savedRecovery && frame.isRecoveryInfoReply() -> frame.withResult(0)
+                    frame.attribute == 1 && frame.isCommand(1, 0x30) -> frame.withPayload { bytes ->
+                        bytes.putIntLE(22, (nativeOriginOffset * 1000).toInt())
+                        if (invalidCoordinateAxes) bytes[10] = 0 // Duplicate X replaces Y.
+                    }
+                    mismatchNozzleTarget && frame.attribute == 1 && frame.isCommand(0x10, 1) ->
+                        // 10:01 header + array count + first extruder's five bytes/diameter/current.
+                        frame.withPayload { it.putIntLE(18, 211000) }
+                    else -> frame
                 }
-                else if (mismatchNozzleTarget && frame.attribute == 1 &&
-                    frame.commandSet == 0x10 && frame.commandId == 1) {
-                    // 10:01 header + array count + first extruder's five bytes/diameter/current.
-                    val bytes = frame.payload.copyOf()
-                    payload { i32(211000) }.copyInto(bytes, 18)
-                    frame.copy(payload = bytes)
-                } else frame
                 listOf(reply)
             },
         )
         val controller = ControllerSession(scope, { opens.incrementAndGet(); transport })
         val session = XyCalibrationSession(scope, controller)
-        fun count(set: Int, id: Int) = requests.count { it.commandSet == set && it.commandId == id }
         fun heat() {
             peer.simulateNozzleTemperature(0, 210.0)
             peer.simulateNozzleTemperature(1, 210.0)
@@ -114,20 +94,15 @@ class XyCalibrationSessionTest {
             session.state.first { it.job.phase == JobPhase.COMPLETED }
         }
         suspend fun adjusting() { start(); completePrint(); session.reviewCalibrationPrint() }
-        suspend fun close() {
+        override suspend fun closeResources() {
             try { session.detach() } finally {
-                controller.close()
-                scope.coroutineContext[Job]!!.cancelAndJoin()
-                Files.walk(directory).use { paths ->
-                    paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
-                }
+                try { controller.close() } finally { deleteRecursively(directory) }
             }
         }
     }
-    private suspend fun fixture(scenario: JobScenario = JobScenario.NORMAL, block: suspend (Fixture) -> Unit) {
-        val f = Fixture(scenario)
-        try { withTimeout(30000) { block(f) } } finally { f.close() }
-    }
+
+    private suspend fun fixture(scenario: JobScenario = JobScenario.NORMAL, block: suspend (Fixture) -> Unit) =
+        withFixture(Fixture(scenario), timeoutMs = 30000, block = block)
 
     @Test fun workingAndPausedPrintTemperatureChangesUseReadbackAndNativeBedLimits() = runBlocking {
         fixture { f ->
@@ -436,10 +411,8 @@ class XyCalibrationSessionTest {
             val beforeClose = f.requests.size
             f.session.detach()
             val closingRequests = f.requests.drop(beforeClose)
-            assertTrue(closingRequests.none { (it.commandSet == 0xac && it.commandId == 6) ||
-                (it.commandSet == 0xa0 && it.commandId == 6) ||
-                (it.commandSet == 0x10 && it.commandId == 2) ||
-                (it.commandSet == 0x14 && it.commandId == 4) })
+            assertTrue(closingRequests.none { it.isCommand(0xac, 6) || it.isCommand(0xa0, 6) ||
+                it.isCommand(0x10, 2) || it.isCommand(0x14, 4) })
             assertTrue(f.peer.state.value.started)
             assertTrue(f.controller.connected)
             assertFalse(f.session.state.value.connected)
@@ -475,7 +448,7 @@ class XyCalibrationSessionTest {
             f.session.cancel()
             assertEquals(XyCalibrationPhase.CANCELLED, f.session.state.value.phase)
             assertEquals(1, f.count(0xa0, 6))
-            assertArrayEquals(byteArrayOf(0), f.requests.single { it.commandSet == 0xa0 && it.commandId == 6 }.payload)
+            assertArrayEquals(byteArrayOf(0), f.commands(0xa0, 6).single().payload)
             assertTrue(f.session.state.value.fdm!!.extruders.all { it.targetTemperature == 0.0 })
             assertTrue(f.session.state.value.bed!!.zones.all { it.targetTemperature == 0 })
         }
