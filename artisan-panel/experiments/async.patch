@@ -1,0 +1,136 @@
+--- a/crates/rune/src/platform/android/surface/cpu/native.rs
++++ b/crates/rune/src/platform/android/surface/cpu/native.rs
+@@ -4,6 +4,8 @@
+
+ use std::mem::MaybeUninit;
+ use std::ptr;
++use std::sync::{Arc, Mutex};
++use crate::frame::present_worker::PresentWorker;
+
+ use rune_core::android_ffi::ANativeWindow;
+
+@@ -143,6 +145,8 @@
+
+ /// Shared CPU-rasterized Android surface backed by `CpuPainter` and `ANativeWindow_lock`.
+ pub(crate) struct CpuSurface {
++    worker: Option<PresentWorker>,
++    front: Arc<Mutex<Result<Vec<u8>, String>>>,
+     painter: CpuPainter,
+     buffer: Vec<u8>,
+     size_px: (u32, u32),
+@@ -157,6 +161,8 @@
+ impl CpuSurface {
+     pub(crate) fn new() -> Self {
+         Self {
++            worker: PresentWorker::spawn(),
++            front: Arc::new(Mutex::new(Ok(Vec::new()))),
+             painter: CpuPainter::new(crate::window::cpu_first::painter_threads()),
+             buffer: Vec::new(),
+             size_px: (0, 0),
+@@ -181,6 +187,7 @@
+         viewport: (f32, f32),
+         scale: f32,
+     ) -> Result<((f32, f32), f32), String> {
++        self.detach_surface();
+         if window.is_null() {
+             return Err("null ANativeWindow pointer".to_owned());
+         }
+@@ -202,6 +209,9 @@
+
+     pub(crate) fn resize(&mut self, viewport: (f32, f32), scale: f32) -> Option<((f32, f32), f32)> {
+         let (px, logical, applied_scale, suspended) = sanitize_cpu_surface_size(viewport, scale);
++        if (suspended || px != self.size_px) && let Some(worker) = &mut self.worker {
++            worker.wait();
++        }
+         if suspended {
+             self.suspended = true;
+             return None;
+@@ -220,6 +230,10 @@
+     }
+
+     pub(crate) fn detach_surface(&mut self) {
++        if let Some(worker) = &mut self.worker {
++            worker.wait();
++        }
++        self.front = Arc::new(Mutex::new(Ok(Vec::new())));
+         self.window = ptr::null_mut();
+         self.geometry = None;
+         self.suspended = true;
+@@ -455,18 +469,42 @@
+         }
+         let encoded = frame_reports.stamp();
+         if !self.surface_presented || !painted.rects.is_empty() {
+-            // SAFETY: `self.window` is a valid live `ANativeWindow*` guaranteed by
+-            // `attach_native_window` until `detach_surface`.
+-            unsafe {
+-                present_bgra_to_window(
+-                    self.window,
+-                    &self.buffer,
+-                    w,
+-                    h,
+-                    !transparent,
+-                    &mut self.geometry,
+-                )?;
++            let worker = self.worker.as_mut().ok_or("cannot start present thread")?;
++            worker.wait();
++            // The painter owns its retained image. Only the changed rows need
++            // copying into the worker's snapshot after its previous post.
++            let mut slot = self.front.lock().map_err(|_| "present worker failed")?;
++            let pixels = slot.as_mut().map_err(|e| e.clone())?;
++            if !self.surface_presented || self.geometry != Some((w, h)) {
++                pixels.clone_from(&self.buffer);
++            } else {
++                for &[x, y, right, bottom] in &painted.rects {
++                    for row in y..bottom {
++                        let range = ((row * w + x) * 4) as usize..((row * w + right) * 4) as usize;
++                        pixels[range.clone()].copy_from_slice(&self.buffer[range]);
++                    }
++                }
+             }
++            drop(slot);
++            let front = self.front.clone();
++            let window = self.window as usize;
++            let mut geometry = self.geometry;
++            self.geometry = Some((w, h));
++            worker.run(move || {
++                let mut slot = front.lock().unwrap();
++                // SAFETY: Host owns the window until detach or drop. Both wait
++                // for this job, as does any resize before reconfiguration.
++                let result = unsafe {
++                    present_bgra_to_window(
++                        window as *mut ANativeWindow, slot.as_ref().unwrap(),
++                        w, h, !transparent, &mut geometry,
++                    )
++                };
++                if let Err(error) = result {
++                    eprintln!("Android CPU post failed: {error}");
++                    *slot = Err(error);
++                }
++            });
+             self.surface_presented = true;
+         }
+         let submitted = crate::time::now();
+@@ -484,3 +522,12 @@
+         })
+     }
+ }
++
++
++impl Drop for CpuSurface {
++    fn drop(&mut self) {
++        if let Some(worker) = &mut self.worker {
++            worker.wait();
++        }
++    }
++}
+--- a/crates/rune-cpu-boot/src/painter.rs
++++ b/crates/rune-cpu-boot/src/painter.rs
+@@ -27,7 +27,7 @@
+ mod tests;
+ /// Dirty tiles per extra thread: a handful of tiles paints faster on the calling thread than it
+ /// takes to wake another.
+-const TILES_PER_THREAD: usize = 24;
++const TILES_PER_THREAD: usize = 12;
+ /// Binned instance draws across dirty tiles per extra thread so dense localized updates (for
+ /// example, a pointer move over a high-instance canvas) wake workers even with few dirty tiles.
+ const INSTANCES_PER_THREAD: usize = 512;

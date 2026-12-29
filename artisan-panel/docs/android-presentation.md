@@ -20,3 +20,43 @@ Both experiments changed Rune's Android CPU presenter in `crates/rune/src/platfo
 - **Row copy** kept Rune's retained pixel buffer. It copied 1,280 BGRA pixels per row into the locked surface, skipping padding. Avoiding channel conversion saved 2.22 ms per frame in Present. Update, paint and present still took 20.86 ms together, exceeding the 16.67 ms refresh budget.
 
 Keep the standard presenter. Neither experiment achieved consistent 60 Hz delivery. The 1 FPS difference with row copies is too small to justify maintaining a device-specific Rune patch on this evidence.
+
+## Worker, ARMv7 and OpenGL ES trials
+
+The same printer ran the same pair of tests with the variants below. Each on-screen test also captured a short SurfaceFlinger sample about 12 seconds into the run. The compositor column uses the first and last completed presentation timestamps for the Rune SurfaceView, excluding zero and pending values. It covers roughly two to three seconds, so it can differ from Rune's 15-second rate.
+
+| Variant | On screen | P95 interval | P99 interval | Offscreen | Compositor sample |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BGRA worker | 56.5 FPS | 32.77 ms | 33.65 ms | 94.6 FPS | 57.5 FPS |
+| BGRA worker + ARMv7 NEON | 57.4 FPS | 17.32 ms | 33.61 ms | 95.2 FPS | 55.9 FPS |
+| Synchronous GLES 3 + ARMv7 NEON | 40.5 FPS | 34.23 ms | 35.03 ms | 94.4 FPS | 41.6 FPS |
+| BGRA worker + ARMv7 NEON + smaller batches | 58.6 FPS | 17.18 ms | 33.26 ms | 100.2 FPS | 59.4 FPS |
+| Standard RGBA worker + smaller batches | 58.6 FPS | 17.20 ms | 33.35 ms | 100.1 FPS | 59.4 FPS |
+| Standard RGBA worker, repeat | 58.7 FPS | 17.20 ms | 33.35 ms | 99.9 FPS | 58.9 FPS |
+
+The worker keeps one post in flight. Rune paints into its usual retained image and copies the changed rectangles into a second 3.91 MiB snapshot after the previous post finishes. The worker locks, converts and posts the full Android buffer while the UI thread can start the next frame. **Present** on the benchmark screen now measures the handoff, including any wait for the previous job. It no longer measures completion of the Android post. The FPS counter measures drawn frames and does not establish touch latency.
+
+The ARMv7 experiment adapted Rune’s AArch64 vector blend kernels. The GLES experiment kept the CPU painter and updated changed rectangles of a persistent texture on the Adreno 308, swapping on the UI thread. The smaller batches changed the threshold for each additional raster thread from 24 to 12 dirty tiles. Samples often showed 40–60 dirty tiles out of 500, enough to use all four cores with the lower threshold.
+
+The [experimental Rune patch](../experiments/async.patch) keeps only the standard RGBA worker and smaller batches. It targets the pinned Rune revision and leaves the normal Cargo build unchanged. The worker reports post errors on the next handoff. The results screen was pixel-identical before and after a background/resume cycle. Long-running thermal behavior, input latency, and failure recovery remain untested.
+
+### Reproduce the standard RGBA worker build
+
+From `artisan-panel/`, use the Android prerequisites in the [README](../README.md) and a clean local Rune checkout at the pinned revision. These commands create an isolated build under `target/` without modifying the checkout or Cargo's dependency cache. Build the regular APK first to create its local debug key, which the trial reuses for in-place installs. Set `RUNE_SRC` to the Rune repository path first.
+
+```sh
+set -eu
+mkdir -p target
+trial=$(mktemp -d "$PWD/target/panel.XXXXXX")
+mkdir "$trial/rune" "$trial/app"
+git -C "$RUNE_SRC" archive 518873b6755564c9703e87b35865b14931af9c82 | tar -x -C "$trial/rune"
+git -C "$trial/rune" apply "$PWD/experiments/async.patch"
+cp -R src assets res AndroidManifest.xml Cargo.lock "$trial/app/"
+sed -E 's#^(rune(-codecs)?) = \{ git = "[^"]+", rev = "[^"]+"#\1 = { path = "../rune/crates/\1"#' Cargo.toml > "$trial/app/Cargo.toml"
+mkdir -p "$trial/app/target/android"
+ln -s "$PWD/target/android/debug.keystore" "$trial/app/target/android/debug.keystore"
+cd "$trial/app"
+rune android build --release --abi armeabi-v7a --strip symbols --compile-sdk 36 --res res
+```
+
+Cargo reads the parent project's Cortex-A53 flags. Install this APK only on the idle Artisan. Reinstall the regular APK to return to the synchronous implementation.
