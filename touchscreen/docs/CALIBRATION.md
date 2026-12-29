@@ -10,13 +10,21 @@ Leading native reference: `controller/snapmaker/src/service/bed_level.cpp` & `mo
 - **`A0:07`** returns **one bare Boolean** (`bedMeshValid` = `leveling_is_valid()`, nonzero grid spacing check) — NOT `leveling_active` or calibration completion proof.
 - Controller-state callbacks in all calibration sessions synchronously latch unexpected modes/faults before flow conflation so rapid invalid→valid glitches cannot mask interruptions.
 
+## Bed mesh snapshot (`A0:1A`)
+
+Send one byte, `0` for the valid controller mesh while idle or `1` for the completed automatic grid before Save. Wait for the last point report, then retry a busy response with a fresh sequence. The motion queue serializes reads with probing and exit. A retry must use a fresh sequence because the duplicate cache retains only a result byte.
+
+A successful ACK contains `[0, source, nx, ny]` followed by signed little-endian 32-bit micrometers for origin X, origin Y, spacing X, spacing Y and `nx × ny` raw heights. X changes fastest, starting at the grid origin. Length must equal `20 + 4 × nx × ny` bytes (up to 504). Heights exclude nozzle compensation and live Z. Subtract the center sample for a relative view of an odd grid. The controller does not record acquisition temperature.
+
+Errors contain one result byte. Reject incomplete replies. A missing or invalid mesh never returns synthetic heights.
+
 ## Automatic & Manual Bed Calibration
 
 - **Shared `BedCalibrationGrid`:** native `2..11` (stock UI `3, 5, 9`), 1-based row-major IDs visited in **clockwise spiral** (3×3 order: `1, 2, 3, 6, 9, 8, 7, 4, 5`). Dual span: `X 49.497..349.091, Y 49.406..350.305`; single: `X 49.7..349.6, Y 41..342.6` (`RAW_X/Y_POSITION` transforms + probe offsets owned by firmware).
 - **Automatic (`AutoBedCalibrationSession`, head `13` only):**
   - Preheat `0–80°C` (default `70°C` Whole + left nozzle `150°C`; `0` skips heating). Per-heater readiness latches on first reach to avoid threshold flicker (fixed 0.18.2).
   - `A0:03 [grid]` emits `A0:A1 [result, row*grid+col+1, 0]` ACK-attribute reports reusing the initiating `A0:03` sequence (never host-ACKed). UI marks completed points and highlights the *next* spiral point.
-  - Probe failure (NaN) emits no terminal progress, raises fault `(toolhead, code=13)` with empty bans, and sets native ended flag; session latches failure even with empty bans. Cancel sends `A0:09` → `A0:0E` abort, then `A0:06 [0]` → `A0:0C`. Save/Cancel cool **bed only** (retaining nozzle targets per stock).
+  - Probe failure (NaN) emits no terminal progress, raises fault `(toolhead, code=13)` with empty bans, and leaves the grid incomplete; session latches failure even with empty bans. Cancel sends `A0:09` → `A0:0E` abort, then `A0:06 [0]` → `A0:0C`. Save/Cancel cool **bed only** (retaining nozzle targets per stock).
 - **Manual (`ManualBedCalibrationSession`):**
   - Z steps `0.02, 0.1, 1, 5 mm` @ `1800 mm/min`. `A0:04 [point]` → `A0:0B` captures previous Z (+3 mm lift capped 20 mm; point 1 resets left tool / Z 20 mm). Invalid point returns success no-op; duplicate calls increment native visit counter; `A0:06 [1]` captures final point before checking `count == grid²` and exits even on failed save. Native `20 mm` sample array persists across runs. Immediate `17` vs execution `17` remain distinct.
 

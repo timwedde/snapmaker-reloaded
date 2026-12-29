@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Read measured bed heights from the controller before or after saving an automatic leveling run.
 - Try Artisan Panel, a separate Rune prototype with simulated print controls and on-screen and uncapped offscreen benchmarks for FPS, CPU and GPU timing, frame pacing and estimated missed refreshes.
 - Install Reloaded alongside the stock touchscreen app on the Snapmaker Artisan A400.
 - Manage local and USB files, start jobs and monitor 3D printing, laser and CNC workflows.
@@ -37,6 +38,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Prevent failed or interrupted automatic leveling runs from saving incomplete grids.
 - Fix Snapmaker Orca uploads disconnecting after a successful OctoPrint connection test.
 - Turn on the enclosure lights at full brightness when the touchscreen starts.
 - Support original Artisan controllers for machining setup, camera and thickness workflows, laser unlock and factory reset. Guarded aiming, automatic 1.6 W test burns and machining recovery require Reloaded controller firmware.

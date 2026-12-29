@@ -21,6 +21,7 @@ static err_code_t hmi_req_callback_goto_probe_point(void *obj, sacp_hmi_message_
 static err_code_t hmi_req_callback_abort_auto_bedlevel(void *obj, sacp_hmi_message_t *msg);
 static err_code_t hmi_req_callback_exit_level(void *obj, sacp_hmi_message_t *msg);
 static err_code_t hmi_req_callback_get_level_state(void *obj, sacp_hmi_message_t *msg);
+static err_code_t hmi_req_callback_get_mesh(void *obj, sacp_hmi_message_t *msg);
 static err_code_t hmi_req_callback_bed_position_detection(void *obj, sacp_hmi_message_t *msg);
 static err_code_t hmi_req_callback_probe_sensor_calibration(void *obj, sacp_hmi_message_t *msg);
 static err_code_t hmi_req_callback_set_live_z_offset(void *obj, sacp_hmi_message_t *msg);
@@ -40,6 +41,8 @@ void BedLevelService::init() {
   host_hmi.register_callback(SACP_CMD_SET_CALIBRATE_FDM, BEDLEVEL_REQ_CMD_ID_ABORT_AUTO_BEDLEVEL, this, hmi_req_callback_abort_auto_bedlevel);
   host_hmi.register_callback(SACP_CMD_SET_CALIBRATE_FDM, BEDLEVEL_REQ_CMD_ID_EXIT_LEVEL, this, hmi_req_callback_exit_level, SACP_CB_ATTR_BLOCKED_WITH_MOTION);
   host_hmi.register_callback(SACP_CMD_SET_CALIBRATE_FDM, BEDLEVEL_REQ_CMD_ID_GET_LEVEL_STATE, this, hmi_req_callback_get_level_state);
+  // Serialize snapshots with probing, save and discard on the Marlin task.
+  host_hmi.register_callback(SACP_CMD_SET_CALIBRATE_FDM, BEDLEVEL_REQ_CMD_ID_GET_MESH, this, hmi_req_callback_get_mesh, SACP_CB_ATTR_BLOCKED_WITH_MOTION);
   host_hmi.register_callback(SACP_CMD_SET_CALIBRATE_FDM, BEDLEVEL_REQ_CMD_ID_BED_POSITION_DETECTION, this, hmi_req_callback_bed_position_detection, SACP_CB_ATTR_BLOCKED_WITH_MOTION);
   host_hmi.register_callback(SACP_CMD_SET_CALIBRATE_FDM, BEDLEVEL_REQ_CMD_ID_PROBE_SENSOR_CALIBRATION, this, hmi_req_callback_probe_sensor_calibration, SACP_CB_ATTR_BLOCKED_WITH_MOTION);
   host_hmi.register_callback(SACP_CMD_SET_CALIBRATE_FDM, BEDLEVEL_REQ_CMD_ID_SET_LIVE_Z_OFFSET, this, hmi_req_callback_set_live_z_offset, SACP_CB_ATTR_BLOCKED_WITHOUT_MOTION);
@@ -171,8 +174,10 @@ static err_code_t hmi_req_callback_start_level(void *obj, sacp_hmi_message_t *ms
     return host_hmi.send_ack(msg, E_EXCEPTION);
   }
 
-  // send request as the result of execution
-  host_hmi.send_ack(msg, E_SUCCESS);
+  // Keep the frame buffer for subsequent three-byte point reports.
+  msg->data[0] = E_SUCCESS;
+  msg->length = 1;
+  host_hmi.send_ack(msg);
 
   if (mode == BEDLEVEL_MODE_AUTO) {
     bedlevel_svc.auto_bedlevel_enable = true;
@@ -191,9 +196,6 @@ static err_code_t hmi_req_callback_start_level(void *obj, sacp_hmi_message_t *ms
       host_hmi.send(&abort_auto_bedlevel_msg);
       bedlevel.set_end_leveling_process_status(false);  // leveling process was interrupted
       LOG_I("send abort auto bedlevel finish to hmi\n");
-    }
-    else {
-      bedlevel.set_end_leveling_process_status(true);
     }
     bedlevel_svc.need_to_abort_auto_bedlevel = false;
   } else if (mode == BEDLEVEL_MODE_MANUAL) {
@@ -485,7 +487,8 @@ static err_code_t hmi_req_callback_exit_level(void *obj, sacp_hmi_message_t *msg
         LOG_I("error: invalid grid_max_points, grid_max_x:%d\n", bedlevel.env_info.grid_max_points_x);
       }
 
-      if (ret == E_SUCCESS && bedlevel.get_end_leveling_process_status() == true) {
+      if (!bedlevel.get_end_leveling_process_status()) ret = E_INVALID_STATE;
+      if (ret == E_SUCCESS) {
         // compensated trigger travel
         LOG_I("z_compensation: %f\n", bedlevel.z_compensation_[0]);
         motion_platform_svc.set_leveling_grids(bedlevel.env_info.grid_max_points_x);
@@ -530,6 +533,56 @@ EXIT:
   msg->attr          = 0;
   host_hmi.send_sync(msg, recv_buffer, &recv_len, 2000, 3);
   return ret;
+}
+
+static err_code_t hmi_req_callback_get_mesh(void *obj, sacp_hmi_message_t *msg) {
+  BedLevelService &bed = *(BedLevelService *)obj;
+  if (msg->length != 1 || msg->data[0] > 1)
+    return host_hmi.send_ack(msg, E_PARAM);
+
+  const bool pending = msg->data[0];
+  const BedlevelEnvInfo &env = bed.env_info;
+  if (pending) {
+    if (smprinter.get_sys_status() != SYSTEM_STATUS_AUTO_BEDLEVEL ||
+        bed.get_bedlevel_mode() != BEDLEVEL_MODE_AUTO || !env.valid || !bed.get_end_leveling_process_status())
+      return host_hmi.send_ack(msg, E_INVALID_STATE);
+  } else if (smprinter.get_sys_status() != SYSTEM_STATUS_IDLE || !bed.is_bedleveled()) {
+    return host_hmi.send_ack(msg, E_INVALID_STATE);
+  }
+
+  const uint8_t nx = pending ? env.grid_max_points_x : GRID_MAX_POINTS_X;
+  const uint8_t ny = pending ? env.grid_max_points_y : GRID_MAX_POINTS_Y;
+  const auto &origin = pending ? env.bilinear_start : bilinear_start;
+  const auto &spacing = pending ? env.bilinear_grid_spacing : bilinear_grid_spacing;
+  if (nx < 2 || ny < 2 || nx > GRID_MAX_NUM || ny > GRID_MAX_NUM || spacing.x <= 0 || spacing.y <= 0)
+    return host_hmi.send_ack(msg, E_INVALID_STATE);
+
+  // The dispatcher supplies a full frame buffer. Raw samples use the same
+  // reference before and after save, independent of nozzle compensation.
+  static_assert(4 + 4 * (4 + GRID_MAX_NUM * GRID_MAX_NUM) + SACP_V1_PDU_MIN_SIZE <= SACP_V1_PDU_MAX_SIZE,
+                "Mesh must fit in one SACP frame");
+  msg->data[0] = E_SUCCESS;
+  msg->data[1] = pending;
+  msg->data[2] = nx;
+  msg->data[3] = ny;
+  uint16_t index = 4;
+  auto append_um = [&](float mm) {
+    const float um = mm * 1000;
+    if (!isfinite(um) || um >= 2147483648.0f || um < -2147483648.0f) return false;
+    const uint32_t value = lroundf(um);
+    for (unsigned shift = 0; shift < 32; shift += 8)
+      msg->data[index++] = value >> shift;
+    return true;
+  };
+  if (!append_um(origin.x) || !append_um(origin.y) || !append_um(spacing.x) || !append_um(spacing.y))
+    return host_hmi.send_ack(msg, E_FAILURE);
+  for (uint8_t y = 0; y < ny; ++y)
+    for (uint8_t x = 0; x < nx; ++x)
+      if (!append_um(pending ? bed.z_values_[x][y] : z_values_raw[x][y]))
+        return host_hmi.send_ack(msg, E_FAILURE);
+
+  msg->length = index;
+  return host_hmi.send_ack(msg);
 }
 
 static err_code_t hmi_req_callback_get_level_state(void *obj, sacp_hmi_message_t *msg) {
@@ -904,6 +957,7 @@ err_code_t BedLevelService::set_bedlevel_mode(uint8_t mode) {
       bedlevel_mode = BEDLEVEL_MODE_IDLE;
       break;
     case BEDLEVEL_MODE_AUTO:
+      set_end_leveling_process_status(false);
       bedlevel_mode = BEDLEVEL_MODE_AUTO;
       break;
     case BEDLEVEL_MODE_MANUAL:
@@ -1118,7 +1172,7 @@ err_code_t BedLevelService::start_auto_bed_leveling(uint8_t grids, sacp_hmi_mess
     }
     z_values_[cur_x][cur_y] = z;
     visited[cur_x][cur_y] = true;
-    if (isnan(z)) {
+    if (!isfinite(z)) {
       LOG_E("auto probing fail !\n");
       reset_bed_level();
       smprinter.set_extruder_check_state(EXTRUDER_STATUS_CHECK);

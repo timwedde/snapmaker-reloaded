@@ -44,8 +44,9 @@ typedef enum {
   BEDLEVEL_REQ_CMD_ID_PROBE_SENSOR_CALIBRATION = 0x13,
   BEDLEVEL_REQ_CMD_ID_SET_LIVE_Z_OFFSET        = 0x15,
   BEDLEVEL_REQ_CMD_ID_GET_LIVE_Z_OFFSET        = 0x16,
+  BEDLEVEL_REQ_CMD_ID_GET_MESH                 = 0x1a,
 
-  BEDLEVEL_REQ_CMD_ID_SUM                      = 11,               // Adding or deleting IDs requires changing this value
+  BEDLEVEL_REQ_CMD_ID_SUM                      = 12,               // Adding or deleting IDs requires changing this value
 
   BEDLEVEL_REQ_CMD_ID_GOTO_PROBE_POINT_RESULT         = 0x0b,
   BEDLEVEL_REQ_CMD_ID_EXIT_LEVEL_RESULT               = 0x0c,
