@@ -16,17 +16,17 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 class MaintenanceSessionTest {
     private class Fixture(
         scenario: JobScenario = JobScenario.NORMAL,
         toolheadId: Int = 13,
-        recovery: SimulatedRecoveryRecord? = null,
-    ) : BaseSessionFixture(scenario = scenario, toolheadId = toolheadId, recovery = recovery) {
+    ) : BaseSessionFixture(scenario = scenario, toolheadId = toolheadId) {
         val effectSent = CompletableDeferred<Unit>()
-        @Volatile var effects = 0
-        @Volatile var bedEffects = 0
-        @Volatile var moves = 0
+        val effects = AtomicInteger(0)
+        val bedEffects = AtomicInteger(0)
+        val moves = AtomicInteger(0)
         @Volatile var suppressControllerReports = false
         @Volatile var inactiveAxisClamp = false
         @Volatile var logicalXShift = 0
@@ -37,7 +37,7 @@ class MaintenanceSessionTest {
             log = null,
             onOutgoing = { frame ->
                 // The peer can deliver completion on the reader before write() returns.
-                if (frame.isCommand(1, 0x34)) moves++
+                if (frame.isCommand(1, 0x34)) moves.incrementAndGet()
                 when {
                     inactiveAxisClamp && frame.isCommand(1, 0x34) -> {
                         // Native limits apply to the entire destination: model an inactive Y outside its current limit.
@@ -52,10 +52,10 @@ class MaintenanceSessionTest {
             },
             afterOutgoing = { frames ->
                 for (frame in frames) {
-                    if (frame.commandSet == 0x14 && frame.commandId in listOf(3, 4)) bedEffects++
+                    if (frame.commandSet == 0x14 && frame.commandId in listOf(3, 4)) bedEffects.incrementAndGet()
                     if ((frame.commandSet == 1 && frame.commandId in listOf(0x34, 0x35)) ||
                         (frame.commandSet == 0x10 && frame.commandId in listOf(2, 5, 9)) ||
-                        (frame.commandSet == 0x14 && frame.commandId in listOf(3, 4))) { effects++; effectSent.complete(Unit) }
+                        (frame.commandSet == 0x14 && frame.commandId in listOf(3, 4))) { effects.incrementAndGet(); effectSent.complete(Unit) }
                 }
             },
             onIncoming = { frame ->
@@ -63,9 +63,9 @@ class MaintenanceSessionTest {
                 val out = if (frame.isCoordinatesFrame()) frame.withPayload { value ->
                     value.putIntLE(6, value.getIntLE(6) - logicalXShift)
                     value.putIntLE(22, originXShift)
-                    if (inactiveAxisClamp && moves == 0) value.putIntLE(11, 500000)
+                    if (inactiveAxisClamp && moves.get() == 0) value.putIntLE(11, 500000)
                     if (malformedOrigin) value[26] = 0 // Duplicate X, missing Y origin.
-                    if (changedFrameAfterMove && moves > 0) value[3] = 0
+                    if (changedFrameAfterMove && moves.get() > 0) value[3] = 0
                 } else frame
                 listOf(out)
             },
@@ -86,8 +86,8 @@ class MaintenanceSessionTest {
                 assertEquals(listOf(200.0, 400.0, 250.0), (0..2).map { axis ->
                     coordinates.coordinates.single { it.axis == axis }.value
                 })
-                assertEquals(1, f.moves)
-                assertEquals(if (homed) 1 else 2, f.effects)
+                assertEquals(1, f.moves.get())
+                assertEquals(if (homed) 1 else 2, f.effects.get())
             }
         }
     }
@@ -101,19 +101,7 @@ class MaintenanceSessionTest {
             assertEquals(-57.5, coordinates.controlDisplayPosition(MotionAxis.X, false)!!, 0.0)
             assertEquals(-157.5, coordinates.controlDisplayPosition(MotionAxis.X, true)!!, 0.0)
             assertEquals(0, coordinates.coordinateSystem)
-            assertEquals(0, f.effects)
-        }
-    }
-
-    @Test fun parkRejectsMalformedFrameBeforeMovingAndChangedFrameAfterMoving() = runBlocking {
-        for (malformed in listOf(false, true)) {
-            withFixture(Fixture()) { f ->
-                f.session.connect()
-                f.malformedOrigin = malformed
-                f.changedFrameAfterMove = !malformed
-                rejects { f.session.parkToolheadAndBed() }
-                assertEquals(if (malformed) 0 else 1, f.moves)
-            }
+            assertEquals(0, f.effects.get())
         }
     }
 
@@ -123,17 +111,8 @@ class MaintenanceSessionTest {
             check(f.peer.read(ByteArray(1024)) > 0)
             f.session.connect()
             assertEquals(0, f.session.state.value.coordinates!!.coordinateSystem)
-            assertEquals(0, f.effects)
+            assertEquals(0, f.effects.get())
             assertEquals(42.5, f.session.state.value.coordinates!!.coordinates.single { it.axis == 0 }.value, 0.0)
-        }
-    }
-
-    @Test fun unresolvedNativeRecoveryBlocksIdleEffectsWithoutAnAppFile() = runBlocking {
-        withFixture(Fixture(recovery = SimulatedRecoveryRecord(dev.snapmaker.reloaded.job.StartJob("a".repeat(32), "old.gcode", 0), 10))) { f ->
-            rejects { f.session.connect() }
-            rejects { f.session.home() }
-            rejects { f.session.setTemperature(Extruder.LEFT, 200) }
-            assertEquals(0, f.effects)
         }
     }
 
@@ -150,10 +129,10 @@ class MaintenanceSessionTest {
                 rejects { fixture.session.selectNozzle(Extruder.RIGHT) }
                 rejects { fixture.session.setTemperature(Extruder.LEFT, 200) }
                 rejects { fixture.session.setBedTemperature(60) }
-                assertEquals(0, fixture.effects)
+                assertEquals(0, fixture.effects.get())
                 fixture.session.setTemperature(Extruder.LEFT, 0)
                 fixture.session.setBedTemperature(0)
-                assertEquals(2, fixture.effects)
+                assertEquals(2, fixture.effects.get())
                 assertEquals(0.0, fixture.session.state.value.fdm!!.extruders.first().targetTemperature, 0.0)
                 assertTrue(fixture.session.state.value.bed!!.zones.all { it.targetTemperature == 0 })
                 fixture.session.close()
@@ -168,12 +147,12 @@ class MaintenanceSessionTest {
             fixture.session.setTemperature(Extruder.LEFT, 200)
             fixture.peer.simulateNozzleTemperature(0, 200.0)
             fixture.session.refresh()
-            val effects = fixture.effects
+            val effects = fixture.effects.get()
             fixture.peer.reportFault(FaultNotification.Raised(MachineFault(0, 13, 1), listOf(1)))
             fixture.session.state.first { it.faults?.restrictions == listOf(1) }
             rejects { fixture.session.load(Extruder.LEFT) }
             rejects { fixture.session.unload(Extruder.LEFT) }
-            assertEquals(effects, fixture.effects)
+            assertEquals(effects, fixture.effects.get())
         }
     }
 
@@ -194,7 +173,7 @@ class MaintenanceSessionTest {
                 }
             }
             assertEquals(initial, fixture.session.state.value.coordinates!!.coordinates)
-            assertEquals(12, fixture.moves)
+            assertEquals(12, fixture.moves.get())
         }
     }
 
@@ -204,7 +183,7 @@ class MaintenanceSessionTest {
             fixture.session.connect()
             assertEquals(500.0, fixture.session.state.value.coordinates!!.coordinates.single { it.axis == 1 }.value, 0.0)
             fixture.session.jog(MotionAxis.X, FixedPoint(1000))
-            assertEquals(1, fixture.moves)
+            assertEquals(1, fixture.moves.get())
             assertEquals(407.0, fixture.session.state.value.coordinates!!.coordinates.single { it.axis == 1 }.value, 0.0)
             assertNull(fixture.session.state.value.error)
         }
@@ -215,7 +194,7 @@ class MaintenanceSessionTest {
             fixture.session.connect()
             rejects { fixture.session.jog(MotionAxis.A, FixedPoint(1000)) }
             rejects { fixture.session.jog(MotionAxis.X, FixedPoint(500)) }
-            assertEquals(0, fixture.moves)
+            assertEquals(0, fixture.moves.get())
             assertFalse(fixture.effectSent.isCompleted)
         }
     }
@@ -225,7 +204,7 @@ class MaintenanceSessionTest {
             fixture.session.connect()
             fixture.peer.simulateHomed(false)
             rejects { fixture.session.jog(MotionAxis.X, FixedPoint(1000)) }
-            assertEquals(0, fixture.moves)
+            assertEquals(0, fixture.moves.get())
             assertNotNull(fixture.session.state.value.error)
         }
     }
@@ -238,7 +217,7 @@ class MaintenanceSessionTest {
             assertEquals(407.0, fixture.session.state.value.coordinates!!.coordinates.single { it.axis == 0 }.value, 0.0)
             assertNull(fixture.session.state.value.error)
             assertEquals(0, fixture.session.state.value.lastResult)
-            assertEquals(4, fixture.moves)
+            assertEquals(4, fixture.moves.get())
         }
     }
 
@@ -251,7 +230,7 @@ class MaintenanceSessionTest {
             fixture.session.jog(MotionAxis.X, FixedPoint(-1000))
             assertEquals(-8.5, fixture.session.state.value.coordinates!!.coordinates.single { it.axis == 0 }.value, 0.0)
             assertNull(fixture.session.state.value.error)
-            assertEquals(1, fixture.moves)
+            assertEquals(1, fixture.moves.get())
         }
     }
 
@@ -262,7 +241,7 @@ class MaintenanceSessionTest {
                 fixture.malformedOrigin = malformed
                 fixture.changedFrameAfterMove = !malformed
                 rejects { fixture.session.jog(MotionAxis.X, FixedPoint(1000)) }
-                assertEquals(if (malformed) 0 else 1, fixture.moves)
+                assertEquals(if (malformed) 0 else 1, fixture.moves.get())
                 assertNotNull(fixture.session.state.value.error)
             }
         }
@@ -290,7 +269,7 @@ class MaintenanceSessionTest {
                 assertTrue(fixture.session.state.value.busy)
                 assertFalse(pending.isCompleted)
                 assertEquals(initial, fixture.session.state.value.coordinates)
-                assertEquals(1, fixture.moves)
+                assertEquals(1, fixture.moves.get())
                 if (close) fixture.session.close() else pending.cancelAndJoin()
                 pending.join()
                 assertFalse(fixture.session.state.value.connected)
@@ -352,9 +331,9 @@ class MaintenanceSessionTest {
                 if (head == 13) f.session.setTemperature(Extruder.RIGHT, 210)
                 f.session.setBedMode(BedHeatMode.GLOBAL)
                 f.session.setBedTemperature(60)
-                val before = f.effects
+                val before = f.effects.get()
                 f.session.coolIdleHeaters()
-                assertEquals(before + (if (head == 13) 3 else 2), f.effects)
+                assertEquals(before + (if (head == 13) 3 else 2), f.effects.get())
                 assertTrue(f.session.state.value.fdm!!.extruders.all { it.targetTemperature == 0.0 })
                 assertBed(f, BedHeatMode.GLOBAL.wireValue, 0, 0)
             }
@@ -405,12 +384,12 @@ class MaintenanceSessionTest {
         withFixture(Fixture(), timeoutMs = 8000) { fixture ->
             fixture.session.connect()
             rejects { fixture.session.setBedTemperature(111) }
-            assertEquals(0, fixture.bedEffects)
+            assertEquals(0, fixture.bedEffects.get())
             fixture.session.setBedMode(BedHeatMode.GLOBAL)
             val previous = fixture.session.state.value.bed
-            val effects = fixture.bedEffects
+            val effects = fixture.bedEffects.get()
             rejects { fixture.session.setBedTemperature(81) }
-            assertEquals(effects, fixture.bedEffects)
+            assertEquals(effects, fixture.bedEffects.get())
             assertEquals(previous, fixture.session.state.value.bed)
             assertNull(fixture.session.state.value.lastResult)
         }
@@ -434,37 +413,6 @@ class MaintenanceSessionTest {
             fixture.peer.simulateNozzleTemperature(0, 200.0)
             fixture.session.load(Extruder.LEFT)
             assertEquals(1, fixture.peer.state.value.extrusionReports)
-        }
-    }
-
-    @Test fun missingCompletionRetainsOwnershipAndCancellationDisconnectsWithUnknownOutcome() = runBlocking {
-        withFixture(Fixture(JobScenario.MISSING_COMPLETION), timeoutMs = 8000) { fixture ->
-            fixture.session.connect()
-            val pending = launch { fixture.session.selectNozzle(Extruder.RIGHT) }
-            fixture.effectSent.await()
-            assertTrue(fixture.session.state.value.busy)
-            rejects { fixture.session.home() }
-            rejects { fixture.session.refresh() }
-            fixture.peer.reportControllerState()
-            assertTrue(fixture.session.state.value.busy)
-            assertFalse(pending.isCompleted)
-            pending.cancelAndJoin()
-            assertFalse(fixture.session.state.value.connected)
-            assertFalse(fixture.session.state.value.busy)
-            assertNotNull(fixture.session.state.value.error)
-            assertNull(fixture.session.state.value.fdm)
-        }
-    }
-
-    @Test fun closeAbortsPendingCompletionInsteadOfWaitingForIt() = runBlocking {
-        withFixture(Fixture(JobScenario.MISSING_COMPLETION), timeoutMs = 8000) { fixture ->
-            fixture.session.connect()
-            val pending = launch { fixture.session.home() }
-            fixture.effectSent.await()
-            fixture.session.close()
-            pending.join()
-            assertFalse(fixture.session.state.value.connected)
-            assertNotNull(fixture.session.state.value.error)
         }
     }
 

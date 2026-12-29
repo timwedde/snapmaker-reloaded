@@ -76,6 +76,12 @@ class RemoteAdaptersTest {
             assertArrayEquals(bytes, Files.readAllBytes(stored.directory.resolve("original.gcode")))
             assertEquals(stored.directory,
                 RemotePrintFiles(root).resolve(RemotePrintStart(0, "remote.gcode", md5))!!.directory)
+            assertEquals(stored.directory,
+                RemotePrintFiles(root).resolve(RemotePrintStart(0, "remote.gcode", md5.uppercase()))!!.directory)
+            Files.write(stored.directory.resolve("original.gcode"), "G1 X9\n".toByteArray())
+            assertThrows(IllegalStateException::class.java) {
+                RemotePrintFiles(root).resolve(RemotePrintStart(0, "remote.gcode", md5))
+            }
         } finally { parent.toFile().deleteRecursively() }
     }
 

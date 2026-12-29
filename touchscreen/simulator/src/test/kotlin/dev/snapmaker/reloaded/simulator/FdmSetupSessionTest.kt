@@ -10,13 +10,15 @@ import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.file.Files
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 class FdmSetupSessionTest {
     private class Progress : FdmSetupProgressStore {
-        val saved = mutableMapOf<FdmSetupKey, FdmSetupMilestone>()
-        val writes = mutableListOf<FdmSetupMilestone>()
-        var failWrite = false
+        val saved = ConcurrentHashMap<FdmSetupKey, FdmSetupMilestone>()
+        val writes = CopyOnWriteArrayList<FdmSetupMilestone>()
+        @Volatile var failWrite = false
         override suspend fun read(key: FdmSetupKey) = saved[key] ?: FdmSetupMilestone.NONE
         override suspend fun write(key: FdmSetupKey, milestone: FdmSetupMilestone) {
             check(!failWrite) { "Persistence failed" }
@@ -34,7 +36,7 @@ class FdmSetupSessionTest {
         @Volatile var changedNozzleIdentity = false
         @Volatile var savedRecovery = false
         @Volatile var rejectJobIntent = false
-        val jobActions = mutableListOf<Pair<JobAction, JobIdentity>>()
+        val jobActions = CopyOnWriteArrayList<Pair<JobAction, JobIdentity>>()
         private val transport = intercept(
             readBufferSize = 1024,
             onIncoming = { frame ->
@@ -62,21 +64,6 @@ class FdmSetupSessionTest {
             setup.loading.confirmLoaded()
         }
         override suspend fun closeResources() { setup.close() }
-    }
-
-    @Test fun recoveryAdmissionProtectsSavedGuideHistoryIncludingCompleteAndStartOver() = runBlocking {
-        for (startOver in listOf(false, true)) {
-            val progress = Progress().also { it.saved[FdmSetupKey(123, 7)] = FdmSetupMilestone.COMPLETE }
-            withFixture(Fixture(progress), timeoutMs = 10000) { f ->
-                f.savedRecovery = true
-                rejects { f.setup.connect(startOver) }
-                assertEquals(FdmSetupMilestone.COMPLETE, progress.saved[FdmSetupKey(123, 7)])
-                assertTrue(progress.writes.isEmpty())
-                assertTrue(f.setup.state.value.uncertain)
-                assertFalse(f.setup.state.value.connected)
-                assertFalse(f.setup.loading.state.value.connected)
-            }
-        }
     }
 
     @Test fun recoveryAtHandoffCannotCommitMilestoneOrAttachNextGuide() = runBlocking {

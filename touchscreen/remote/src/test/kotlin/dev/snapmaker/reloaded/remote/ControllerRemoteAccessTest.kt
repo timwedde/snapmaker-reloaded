@@ -76,7 +76,7 @@ class ControllerRemoteAccessTest {
 
     @Test fun attachmentIsExclusiveAndStaleHandleCannotForwardOrCloseItsReplacement() = runBlocking {
         fixture { session, transport ->
-            val losses = mutableListOf<String>()
+            val losses = CopyOnWriteArrayList<String>()
             val old = session.attachRemote({}, { losses.add(it) })
             assertTrue(runCatching { session.attachRemote({}, {}) }.isFailure)
             old.close()
@@ -143,7 +143,7 @@ class ControllerRemoteAccessTest {
 
     @Test fun rejectedOrMalformedCleanupAbortsControllerAndPreventsAnotherAttachment() = runBlocking {
         for (reply in listOf(byteArrayOf(1), byteArrayOf(0, 0))) fixture(reply) { session, transport ->
-            val losses = mutableListOf<String>()
+            val losses = CopyOnWriteArrayList<String>()
             val route = session.attachRemote({}, { losses.add(it) })
             assertTrue(runCatching { route.close() }.isFailure)
             assertFalse(session.connected)

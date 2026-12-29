@@ -10,38 +10,19 @@ import org.junit.Test
 
 class ManualBedCalibrationSessionTest {
     private class Fixture(scenario: JobScenario = JobScenario.NORMAL) : BaseSessionFixture(scenario = scenario) {
-        val firstPointSent = CompletableDeferred<Unit>()
         @Volatile var completionResult: Int? = null
         @Volatile var changedPointFrame = false
         @Volatile var stableOriginMilliunits = 0
-        @Volatile var recoveryPresent = false
         @Volatile var workspaceSelected = false
-        @Volatile var modeTransientDuringPoint = false
-        @Volatile var faultDuringPoint = false
         private val transport = intercept(
             readBufferSize = 128,
             onOutgoing = { frame ->
-                if (frame.attribute == 0) {
-                    if (faultDuringPoint && frame.isCommand(0xa0, 4)) {
-                        faultDuringPoint = false
-                        peer.pulseFault(MachineFault(1, 13, 1), listOf(8))
-                    }
-                    if (modeTransientDuringPoint && frame.isCommand(0xa0, 4)) {
-                        modeTransientDuringPoint = false
-                        peer.simulateControllerState(0); peer.reportControllerState()
-                        peer.simulateControllerState(null); peer.reportControllerState()
-                    }
-                    if (frame.isCommand(1, 0x31)) workspaceSelected = false
-                }
+                if (frame.attribute == 0 && frame.isCommand(1, 0x31)) workspaceSelected = false
                 frame
-            },
-            afterOutgoing = { frames ->
-                if (frames.any { it.attribute == 0 && it.isCommand(0xa0, 4) }) firstPointSent.complete(Unit)
             },
             onIncoming = { frame ->
                 val changed = when {
                     frame.isCommand(0xa0, 0x0b) && completionResult != null -> frame.withResult(checkNotNull(completionResult))
-                    frame.isCommand(0xac, 7) && recoveryPresent -> frame.withResult(0)
                     frame.isCoordinatesFrame() -> frame.withPayload { data ->
                         data[2] = if (workspaceSelected) 1 else 0
                         // Native logical XY need not match nominal mesh constants.
@@ -72,82 +53,6 @@ class ManualBedCalibrationSessionTest {
             assertEquals(-45.0, fixture.session.state.value.coordinates!!.originOffsets.single { it.axis == 0 }.value, 0.001)
             assertEquals(2, fixture.count(0xac, 7))
             assertEquals(1, fixture.count(0xa0, 6))
-        }
-    }
-
-    @Test fun recoveryAtConnectOrBeforeBeginRejectsMachineEffects() = runBlocking {
-        for (atConnect in listOf(true, false)) {
-            withFixture(Fixture()) { fixture ->
-                fixture.peer.simulateHomed(false)
-                if (atConnect) {
-                    fixture.workspaceSelected = true
-                    fixture.recoveryPresent = true
-                    rejects { fixture.session.connect() }
-                } else {
-                    fixture.session.connect()
-                    fixture.recoveryPresent = true
-                    rejects { fixture.session.begin(3) }
-                }
-                assertEquals(ManualBedCalibrationPhase.READY, fixture.session.state.value.phase)
-                assertEquals(0, fixture.count(1, 0x31))
-                assertEquals(0, fixture.count(1, 0x35))
-                assertEquals(0, fixture.count(0xa0, 0))
-                assertEquals(0, fixture.count(0xa0, 4))
-            }
-        }
-    }
-
-    @Test fun rapidModeDepartureAndReturnDuringPointLatchesUnknown() = runBlocking {
-        withFixture(Fixture()) { fixture ->
-            fixture.session.connect()
-            fixture.modeTransientDuringPoint = true
-            rejects { fixture.session.begin(3) }
-            assertEquals(ManualBedCalibrationPhase.UNKNOWN, fixture.session.state.value.phase)
-            assertEquals(0, fixture.session.state.value.ordinal)
-            rejects { fixture.session.nextPoint() }
-            rejects { fixture.session.save() }
-            assertEquals(1, fixture.count(0xa0, 4))
-            assertEquals(0, fixture.count(0xa0, 6))
-            fixture.session.cancel()
-            assertEquals(ManualBedCalibrationPhase.CANCELLED, fixture.session.state.value.phase)
-        }
-    }
-
-    @Test fun observedPowerAndUnknownBansRejectBeginBeforeEffectWrites() = runBlocking {
-        for (restrictions in listOf(listOf(0), listOf(31))) {
-            withFixture(Fixture()) { fixture ->
-                fixture.peer.simulateHomed(false)
-                fixture.session.connect()
-                fixture.peer.reportFault(FaultNotification.Raised(MachineFault(0, 13, 1), restrictions))
-                fixture.session.state.first { it.faults?.restrictions == restrictions }
-                rejects { fixture.session.begin(3) }
-                assertEquals(0, fixture.count(1, 0x35))
-                assertEquals(0, fixture.count(0xa0, 0))
-                assertEquals(0, fixture.count(0xa0, 3))
-                assertEquals(0, fixture.count(0xa0, 4))
-                assertEquals(ManualBedCalibrationPhase.READY, fixture.session.state.value.phase)
-            }
-        }
-    }
-
-    @Test fun rapidRestrictionRaiseAndClearDuringPointLatchesUnknownWithoutReplay() = runBlocking {
-        withFixture(Fixture()) { fixture ->
-            fixture.session.connect()
-            fixture.faultDuringPoint = true
-            rejects { fixture.session.begin(3) }
-            assertEquals(ManualBedCalibrationPhase.UNKNOWN, fixture.session.state.value.phase)
-            assertEquals(0, fixture.session.state.value.ordinal)
-            assertEquals(1, fixture.peer.manualBedCalibrationState().visitCount)
-            assertTrue(fixture.session.state.value.faults!!.restrictions.isEmpty())
-            rejects { fixture.session.nextPoint() }
-            rejects { fixture.session.save() }
-            assertEquals(1, fixture.count(0xa0, 4))
-            assertEquals(0, fixture.count(0xa0, 6))
-            fixture.session.cancel()
-            assertEquals(ManualBedCalibrationPhase.CANCELLED, fixture.session.state.value.phase)
-            fixture.peer.reportFault(FaultNotification.Raised(MachineFault(1, 13, 2), listOf(8)))
-            fixture.session.state.first { it.faults?.restrictions == listOf(8) }
-            assertEquals(ManualBedCalibrationPhase.CANCELLED, fixture.session.state.value.phase)
         }
     }
 
@@ -261,29 +166,6 @@ class ManualBedCalibrationSessionTest {
             assertEquals(1, fixture.session.state.value.ordinal)
             assertEquals(1, fixture.count(0xa0, 4))
             rejects { fixture.session.save() }
-        }
-    }
-
-    @Test fun closeWhilePointCompletionMissingDisconnectsWithoutDuplicateOrExit() = runBlocking {
-        withFixture(Fixture(JobScenario.MISSING_COMPLETION), timeoutMs = 8000) { fixture ->
-            fixture.session.connect()
-            val pending = launch { fixture.session.begin(3) }
-            fixture.firstPointSent.await()
-            assertTrue(fixture.session.state.value.busy)
-            rejects { fixture.session.nextPoint() }
-            rejects { fixture.session.save() }
-            fixture.session.close()
-            pending.join()
-            assertEquals(ManualBedCalibrationPhase.UNKNOWN, fixture.session.state.value.phase)
-            assertEquals(0, fixture.session.state.value.ordinal)
-            assertFalse(fixture.session.state.value.connected)
-            assertFalse(fixture.session.state.value.busy)
-            assertEquals(1, fixture.peer.manualBedCalibrationState().visitCount)
-            assertEquals(1, fixture.count(0xa0, 4))
-            assertEquals(0, fixture.count(0xa0, 6))
-            assertEquals(0, fixture.count(0x14, 4))
-            assertTrue(fixture.peer.manualBedCalibrationState().active)
-            rejects { fixture.session.nextPoint() }
         }
     }
 

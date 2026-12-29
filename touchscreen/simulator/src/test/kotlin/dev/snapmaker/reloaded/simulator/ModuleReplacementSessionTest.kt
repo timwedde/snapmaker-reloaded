@@ -6,6 +6,7 @@ import dev.snapmaker.reloaded.protocol.*
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 class ModuleReplacementSessionTest {
     private class Fixture(
@@ -38,10 +39,10 @@ class ModuleReplacementSessionTest {
                 if (frame.commandId == 0x20) frame.payload[7] = 42
             }
         } else fresh
-        var opens = 0
-        var retained = false
+        val opens = AtomicInteger(0)
+        @Volatile var retained = false
         val session = ModuleReplacementSession(scope, {
-            ControllerLease.owned(scope, { if (++opens == 1) initial else replacement })
+            ControllerLease.owned(scope, { if (opens.incrementAndGet() == 1) initial else replacement })
         }, { retained = it })
 
         override suspend fun closeResources() { try { session.close() } finally { fresh.close() } }
@@ -66,13 +67,13 @@ class ModuleReplacementSessionTest {
                     confirmRestart()!!.join()
                     assertTrue(f.peer.replacementState().restartReceiptSeen)
                     assertTrue(f.peer.replacementState().transportClosed)
-                    assertEquals(1, f.opens)
+                    assertEquals(1, f.opens.get())
                     assertTrue(f.retained)
                     assertEquals(ModuleReplacementPhase.RECONNECT_REQUIRED, state.value.phase)
                     assertNull(confirmRestart())
                     reconnectAndVerify()!!.join()
                     assertEquals(state.value.error, ModuleReplacementPhase.REVIEW, state.value.phase)
-                    assertEquals(2, f.opens)
+                    assertEquals(2, f.opens.get())
                     assertEquals(if (keep) 13 else null, state.value.newHead?.deviceId)
                     assertEquals(if (keep) listOf(0, 16, 7) else listOf(16, 7), state.value.removed.map { it.deviceId })
                     confirmInventory()!!.join()

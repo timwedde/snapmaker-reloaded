@@ -1,10 +1,12 @@
 package dev.snapmaker.reloaded.machine
 
 import dev.snapmaker.reloaded.protocol.*
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -285,8 +287,8 @@ class SacpConnectionTest {
 
     @Test fun `ordinary response and independently sequenced reports use separate routes`() = runBlocking {
         val incoming = LinkedBlockingQueue<ByteArray>()
-        val observed = mutableListOf<Pair<Int, Int>>()
-        var reservedSequence: Int? = null
+        val observed = CopyOnWriteArrayList<Pair<Int, Int>>()
+        val reservedSequence = AtomicReference<Int?>(null)
         val closed = AtomicBoolean()
         val transport = object : ByteTransport {
             override fun read(buffer: ByteArray): Int {
@@ -297,7 +299,7 @@ class SacpConnectionTest {
             }
             override fun write(bytes: ByteArray) {
                 val request = SacpStreamDecoder().feed(bytes).single()
-                assertEquals(request.sequence, reservedSequence)
+                assertEquals(request.sequence, reservedSequence.get())
                 for ((set, id) in listOf(0x14 to 0xa0, 0x10 to 0xa3))
                     incoming.put(SacpCodec.encode(SacpFrame(2, 1, 1, request.sequence, set, id, byteArrayOf(0))))
                 incoming.put(SacpCodec.encode(SacpFrame(2, 1, 1, request.sequence, request.commandSet, request.commandId, byteArrayOf(0, 7))))
@@ -309,7 +311,7 @@ class SacpConnectionTest {
             channel.run(onFrame = { observed += it.commandSet to it.commandId }) { awaitCancellation() }
         }
         try {
-            assertArrayEquals(byteArrayOf(0, 7), withTimeout(3000) { channel.request(1, 0, byteArrayOf()) { reservedSequence = it } })
+            assertArrayEquals(byteArrayOf(0, 7), withTimeout(3000) { channel.request(1, 0, byteArrayOf()) { reservedSequence.set(it) } })
             assertEquals(listOf(0x14 to 0xa0, 0x10 to 0xa3), observed)
         } finally { channel.shutdown(owner) }
     }

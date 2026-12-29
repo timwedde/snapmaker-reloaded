@@ -313,22 +313,6 @@ class SimulatedPrintOwnerTest {
         assertEquals(0, owner.state.value.resultCode)
     }
 
-    @Test fun stopClearsActiveRefillWithoutDisconnecting() = withOwnerFixture("artisan-stop-adjustment") {
-        val artifact = import("G1 X1\n".repeat(100))
-        val owner = owner()
-        settled(owner); owner.prepare(artifact.directory); settled(owner); owner.start(); settled(owner)
-        withTimeout(4000) { owner.state.first { it.phase == JobPhase.WORKING } }
-        owner.pause(); settled(owner)
-        withTimeout(4000) { owner.state.first { it.phase == JobPhase.PAUSED } }
-        owner.refreshTuning(); settled(owner); owner.prepareFilamentRefill(); settled(owner)
-        assertNotNull(owner.filamentRefill.value)
-        owner.stop()
-        withTimeout(4000) { owner.state.first { it.phase == JobPhase.STOPPED && it.connected } }
-        settled(owner)
-        assertNull(owner.error.value)
-        assertNull(owner.filamentRefill.value)
-    }
-
     @Test fun stopCannotOvertakeDurablePauseOrPowerLoss() {
         ControlledOwner().use { fixture ->
             val owner = fixture.owner

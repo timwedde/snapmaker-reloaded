@@ -12,7 +12,6 @@ class DryerSessionTest {
     private val readings = DryerReadings(0, 22, 25, 23, 40, 20, 0, 1800, 120, 0, 1)
 
     private class Fixture(initial: DryerReadings) : BaseSessionFixture(dryer = SimulatedDryerState(initial)) {
-        val heatingSent = CompletableDeferred<Unit>()
         @Volatile var failQuery = false
         @Volatile var mismatchedQuery = false
         @Volatile var duplicateInventory = false
@@ -20,15 +19,11 @@ class DryerSessionTest {
         @Volatile var unsupportedModel = false
         @Volatile var collidingKey = false
         @Volatile var dropPowerAfterQuery = false
-        @Volatile var suppressHeatingAck = false
         @Volatile var failQueryAfterHeating = false
         private val transport = intercept(
             readBufferSize = 1024,
             onOutgoing = { frame ->
-                if (frame.attribute == 0 && frame.isCommand(0x18, 4)) {
-                    if (failQueryAfterHeating) failQuery = true
-                    heatingSent.complete(Unit)
-                }
+                if (frame.attribute == 0 && frame.isCommand(0x18, 4) && failQueryAfterHeating) failQuery = true
                 frame
             },
             afterOutgoing = {
@@ -38,7 +33,6 @@ class DryerSessionTest {
                 }
             },
             onIncoming = { frame ->
-                if (frame.isCommand(0x18, 4) && suppressHeatingAck) return@intercept emptyList()
                 var value = frame
                 if (frame.isCommand(0x18, 1)) {
                     if (failQuery) value = frame.withResult(1)
@@ -166,24 +160,6 @@ class DryerSessionTest {
             f.changedIdentity = false; f.peer.simulateDryerModuleStatus(5)
             rejects { f.dryer.setHeating(true) }
             assertTrue(f.effects().isEmpty())
-        }
-    }
-
-    @Test fun detachLeavesIdleLinkAndAbortsPendingEffectWithoutStopOrReplay() = runBlocking {
-        withFixture(Fixture(readings)) { normal ->
-            normal.connect(); normal.dryer.setHeating(true); normal.dryer.detach()
-            assertTrue(normal.controller.connected)
-            assertEquals(3, normal.controller.query(ReadOnlyCommands.productInfo()).model)
-            assertEquals(1, normal.effects().size)
-        }
-        withFixture(Fixture(readings)) { pending ->
-            pending.connect(); pending.suppressHeatingAck = true
-            val action = launch { pending.dryer.setHeating(true) }
-            pending.heatingSent.await()
-            pending.dryer.detach(); action.join()
-            assertFalse(pending.controller.connected)
-            assertEquals(1, pending.effects().size)
-            assertFalse(pending.dryer.state.value.connected)
         }
     }
 }

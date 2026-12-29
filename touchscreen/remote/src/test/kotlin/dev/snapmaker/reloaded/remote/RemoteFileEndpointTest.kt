@@ -221,18 +221,18 @@ class RemoteFileEndpointTest {
     }
 
     private class Camera : RemoteLaserActions {
-        var prompts = 0
-        var captures = 0
-        lateinit var retainedGuard: () -> Unit
+        val prompts = AtomicInteger(0)
+        val captures = AtomicInteger(0)
+        @Volatile lateinit var retainedGuard: () -> Unit
         val image = ByteArray(61443) { it.toByte() }
-        var geometry: LaserGeometry? = null
-        var position = LaserVector(265.0, 205.0, 330.0)
-        override suspend fun confirm(client: RemoteClientName, change: LaserChange): Boolean = ++prompts > 1
+        @Volatile var geometry: LaserGeometry? = null
+        @Volatile var position = LaserVector(265.0, 205.0, 330.0)
+        override suspend fun confirm(client: RemoteClientName, change: LaserChange): Boolean = prompts.incrementAndGet() > 1
         override suspend fun capture(change: LaserChange.Capture, guard: () -> Unit): ByteArray {
             guard()
             assertEquals(LaserChange.Capture(LaserVector(12.345, 45.0, 170.0), 3000, 10), change)
             retainedGuard = guard
-            captures++
+            captures.incrementAndGet()
             return image
         }
         override suspend fun measure(change: LaserChange.Measure, guard: () -> Unit): Double {
@@ -262,12 +262,12 @@ class RemoteFileEndpointTest {
                 val move = payload { u8(7); i32(12345); i32(45000); i32(170000); u16(3000); u8(10) }
                 call(4, move + 0); expect(6)
                 call(4, move); expect(200.toByte())
-                assertEquals(0, camera.captures)
+                assertEquals(0, camera.captures.get())
                 call(4, move); expect(0)
                 peer.send(request(sequence, 0xb0, 4, move)); expect(0)
-                assertEquals(1, camera.captures)
+                assertEquals(1, camera.captures.get())
                 assertThrows(CancellationException::class.java) { camera.retainedGuard() }
-                assertEquals(2, camera.prompts)
+                assertEquals(2, camera.prompts.get())
                 call(5, byteArrayOf(7))
                 val offer = peer.next()
                 val file = RemoteWire.decodeFile(offer.payload)
@@ -308,14 +308,14 @@ class RemoteFileEndpointTest {
         withTimeout(5000) { pair { socket, peer ->
             val camera = Camera()
             val directory = Files.createTempDirectory("remote-camera-auth")
+            val serving = async { runCatching {
+                serveRemoteConnection(socket, access(), directory, { true }, laser = camera) { _, _ -> fail() }
+            } }
             try {
-                val serving = async { runCatching {
-                    serveRemoteConnection(socket, access(), directory, { true }, laser = camera) { _, _ -> fail() }
-                } }
                 peer.send(request(1, 0xb0, 9, ByteArray(10)))
                 assertTrue(serving.await().isFailure)
-                assertEquals(0, camera.prompts)
-            } finally { directory.toFile().deleteRecursively() }
+                assertEquals(0, camera.prompts.get())
+            } finally { serving.cancelAndJoin(); directory.toFile().deleteRecursively() }
         } }
     }
 }

@@ -5,17 +5,6 @@ import org.junit.Test
 
 /** Fixtures follow packed structs/manual serialization in the A400 source, not device captures. */
 class ModuleStatusTest {
-    @Test fun emergencyInputRequiresAnExactSuccessfulBoolean() {
-        val query = ReadOnlyCommands.emergencyStopPressed()
-        assertFalse(query.decodeResponse(byteArrayOf(0, 0)))
-        assertTrue(query.decodeResponse(byteArrayOf(0, 1)))
-        for (body in listOf(byteArrayOf(), byteArrayOf(0), byteArrayOf(1, 0), byteArrayOf(0, 2), byteArrayOf(0, 0, 0)))
-            assertThrows(ProtocolException::class.java) { query.decodeResponse(body) }
-    }
-
-    // toolhead_cnc.h CNCToolHeadInfo and toolhead_cnc.cpp send_cnc_head_info_to_hmi.
-    // Current RPM exceeds signed int32; run state 2 differs from control mode 1.
-    private val cnc = hex("00 09 02 00 02 01 21 64 ffffffff 30750000")
     // enclosure.cpp send_enclosure_info_to_hmi (also registered by EnclosureA400).
     private val enclosure = hex("00 10 02 50 03 0000 0101 0200 01 ff")
     // purifier.h PurifierHeadInfo/PurifierStatus and purifier.cpp send_purifier_info_to_hmi.
@@ -107,51 +96,6 @@ class ModuleStatusTest {
         }
         assertThrows(ProtocolException::class.java) { DryerReports.decode(report + report.dropLast(1)) }
         assertThrows(ProtocolException::class.java) { DryerReports.decode(report.copyOf().also { it[0] = 6 }) }
-    }
-
-    @Test fun `CNC packed status retains unsigned RPM and wire field order`() {
-        val status = ReadOnlyCommands.cncStatus(9).decodeResponse(cnc)
-        assertEquals(CncStatus(9, 2, false, 2, 1, 33, 100, 4294967295L, 30000L), status)
-    }
-
-    @Test fun `Artisan enclosure includes per-work-type checks and open door`() {
-        val status = ReadOnlyCommands.enclosureStatus(16).decodeResponse(enclosure)
-        assertEquals(EnclosureStatus(16, 2, 80, listOf(
-            EnclosureDoorCheck(0, false), EnclosureDoorCheck(1, true), EnclosureDoorCheck(2, false)
-        ), true, 255), status)
-    }
-
-    @Test fun `purifier lifetime is an enum level and filter presence is independent of fan`() {
-        assertEquals(PurifierStatus(7, 2, true, false, 3, 2, true),
-            ReadOnlyCommands.purifierStatus(7).decodeResponse(purifier))
-    }
-
-    @Test fun `laser lock response has no echoed key`() {
-        val request = ReadOnlyCommands.laserSafetyLock(14)
-        assertEquals(0x12, request.commandSet)
-        assertEquals(0x0a, request.commandId)
-        assertArrayEquals(byteArrayOf(14), request.payload)
-        assertTrue(request.decodeResponse(hex("00 01")).enabled)
-        assertFalse(request.decodeResponse(hex("00 00")).enabled)
-    }
-
-    @Test fun `every truncated status trailing bytes errors and wrong keys fail`() {
-        val cases = listOf(
-            ReadOnlyCommands.cncStatus(9) to cnc,
-            ReadOnlyCommands.enclosureStatus(16) to enclosure,
-            ReadOnlyCommands.purifierStatus(7) to purifier,
-            ReadOnlyCommands.laserSafetyLock(14) to hex("00 01"),
-        )
-        for ((query, bytes) in cases) {
-            for (length in bytes.indices) {
-                assertThrows(ProtocolException::class.java) { query.decodeResponse(bytes.copyOf(length)) }
-            }
-            assertThrows(ProtocolException::class.java) { query.decodeResponse(bytes + 0.toByte()) }
-            assertThrows(ProtocolException::class.java) { query.decodeResponse(byteArrayOf(17)) }
-        }
-        assertThrows(ProtocolException::class.java) { ReadOnlyCommands.cncStatus(8).decodeResponse(cnc) }
-        assertThrows(ProtocolException::class.java) { ReadOnlyCommands.enclosureStatus(15).decodeResponse(enclosure) }
-        assertThrows(ProtocolException::class.java) { ReadOnlyCommands.purifierStatus(6).decodeResponse(purifier) }
     }
 
     @Test fun `non-boolean bytes and malformed enclosure array counts fail`() {

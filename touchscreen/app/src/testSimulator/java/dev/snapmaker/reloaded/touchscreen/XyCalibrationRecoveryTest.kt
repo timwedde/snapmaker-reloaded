@@ -25,6 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.nio.file.Files
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
@@ -44,7 +45,7 @@ class XyCalibrationRecoveryTest {
                 val intent = RecoveryIntentStore(app.filesDir.toPath().resolve("session"))
                 val reports = scope.reportScope()
                 val peer = SimulatedJobController(subscriptionScope = reports)
-                var starts = 0
+                val starts = AtomicInteger(0)
                 val transport = {
                     object : ByteTransport by peer {
                         override fun write(bytes: ByteArray) {
@@ -55,7 +56,7 @@ class XyCalibrationRecoveryTest {
                                 assertEquals(JobPhase.UNKNOWN, record.phase)
                                 assertEquals(JobWire.decodeStart(frame.payload).md5, record.identity.originalMd5)
                                 assertEquals(record.identity, JobArtifact.open(root.resolve(record.artifactId)).identity)
-                                starts++
+                                starts.incrementAndGet()
                             }
                             peer.write(bytes)
                         }
@@ -101,7 +102,7 @@ class XyCalibrationRecoveryTest {
                     xyState().first { it.job.phase == JobPhase.WORKING }
                     val record = requireNotNull(journal.read())
                     assertEquals("calibrationXY.gcode", record.identity.fileName)
-                    assertEquals(2, starts)
+                    assertEquals(2, starts.get())
                     perform { if (setupOwner != null) setupOwner.close() else checkNotNull(standalone).close() }
                     assertFalse(setupOwner?.hasSession?.value ?: checkNotNull(standalone).hasSession.value)
                     assertEquals(record, journal.read())

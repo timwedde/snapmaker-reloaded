@@ -12,8 +12,10 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class WorkflowSessionOwnerTest {
     private inline fun withOwnerDispatcher(crossinline block: suspend (CoroutineScope, CoroutineDispatcher) -> Unit) = runBlocking {
@@ -38,18 +40,18 @@ class WorkflowSessionOwnerTest {
     }
 
     @Test fun dryerExplicitFeedbackCloseAndCancellationReleaseTransportAndResetFixture() {
-        val foreground = mutableListOf<Boolean>()
+        val foreground = CopyOnWriteArrayList<Boolean>()
         var simulation: DryerSimulation? = null
         var owner: DryerOwner? = null
-        var opens = 0
-        var closes = 0
+        val opens = AtomicInteger(0)
+        val closes = AtomicInteger(0)
         withOwnerDispatcher { scope, dispatcher ->
             val sim = DryerSimulation(scope.reportScope()).also { simulation = it }
             val current = DryerOwner(scope, {
-                ControllerLease.owned(scope, { opens++; trackedTransport(sim.createTransport()) { closes++ } })
+                ControllerLease.owned(scope, { opens.incrementAndGet(); trackedTransport(sim.createTransport()) { closes.incrementAndGet() } })
             }, { foreground += it }).also { owner = it }
             suspend fun settled() { withTimeout(5000) { current.state.first { !it.busy } } }
-            assertEquals(0, opens)
+            assertEquals(0, opens.get())
             assertNull(sim.fixtureState.value)
             withContext(dispatcher) { current.connect() }; settled()
             withTimeout(5000) { current.state.first { it.canStart } }
@@ -65,32 +67,32 @@ class WorkflowSessionOwnerTest {
             withContext(dispatcher) { current.close() }; settled()
             assertFalse(current.hasSession.value)
             assertNull(sim.fixtureState.value)
-            assertEquals(1, closes)
+            assertEquals(1, closes.get())
             withContext(dispatcher) { current.connect() }; settled()
             withTimeout(5000) { current.state.first { it.connected && it.dryer != null } }
             assertEquals(0, current.state.value.dryer!!.readings.heating)
             assertEquals(1800L, current.state.value.dryer!!.readings.remainingSeconds)
-            assertEquals(2, opens)
+            assertEquals(2, opens.get())
         }
         assertFalse(owner!!.hasSession.value)
         assertNull(simulation!!.fixtureState.value)
-        assertEquals(2, closes)
+        assertEquals(2, closes.get())
         assertEquals(listOf(true, false, true, false), foreground)
     }
 
     @Test fun maintenanceExplicitFixtureAndCloseAllowNewUnhomedSession() {
-        val foreground = mutableListOf<Boolean>()
+        val foreground = CopyOnWriteArrayList<Boolean>()
         var owner: MaintenanceOwner? = null
-        var opens = 0
-        var closes = 0
+        val opens = AtomicInteger(0)
+        val closes = AtomicInteger(0)
         withOwnerDispatcher { scope, dispatcher ->
             val simulation = MaintenanceSimulation(scope.reportScope())
             val current = MaintenanceOwner(scope, {
-                ControllerLease.owned(scope, { opens++; trackedTransport(simulation.createTransport()) { closes++ } })
+                ControllerLease.owned(scope, { opens.incrementAndGet(); trackedTransport(simulation.createTransport()) { closes.incrementAndGet() } })
             }, { foreground += it }).also { owner = it }
             suspend fun settled() { withTimeout(5000) { current.state.first { !it.busy } } }
             assertFalse(current.hasSession.value)
-            assertEquals(0, opens)
+            assertEquals(0, opens.get())
             withContext(dispatcher) {
                 simulation.configureConnection(false)
                 current.connect()
@@ -108,7 +110,7 @@ class WorkflowSessionOwnerTest {
             assertTrue(IdleFilamentControls.canExtrude(current.state.value.fdm!!, Extruder.RIGHT))
             withContext(dispatcher) { current.load(Extruder.RIGHT) }; settled()
             assertNull(current.state.value.error)
-            val exits = mutableListOf<Boolean>()
+            val exits = CopyOnWriteArrayList<Boolean>()
             withContext(dispatcher) {
                 current.exitControl { exits += current.hasSession.value }
                 current.exitControl { exits += current.hasSession.value }
@@ -118,7 +120,7 @@ class WorkflowSessionOwnerTest {
             withContext(dispatcher) { assertEquals(listOf(false), exits) }
             assertFalse(current.hasSession.value)
             assertFalse(current.state.value.connected)
-            assertEquals(1, closes)
+            assertEquals(1, closes.get())
             withContext(dispatcher) { simulation.configureConnection(true); current.connect() }; settled()
             assertFalse(current.state.value.coordinates!!.homed)
             assertNotNull(current.state.value.accessories!!.enclosure)
@@ -126,19 +128,19 @@ class WorkflowSessionOwnerTest {
             withContext(dispatcher) { current.setPurifierStopDelay(300) }; settled()
             assertNull(current.state.value.error)
             assertEquals(300, current.state.value.accessories!!.purifierStopDelaySeconds)
-            assertEquals(2, opens)
+            assertEquals(2, opens.get())
             assertEquals(listOf(true, false, true), foreground)
         }
         assertFalse(owner!!.hasSession.value)
         assertEquals(listOf(true, false, true, false), foreground)
-        assertEquals(2, closes)
+        assertEquals(2, closes.get())
     }
 
     @Test fun rejectedLeaseNeverOpensTransportOrReleasesAnotherOwner() {
-        val calls = mutableListOf<Boolean>()
-        var opens = 0
+        val calls = CopyOnWriteArrayList<Boolean>()
+        val opens = AtomicInteger(0)
         withOwnerDispatcher { scope, dispatcher ->
-            val owner = DryerOwner(scope, { ControllerLease.owned(scope, { opens++; error("Transport must not open") }) }, { active ->
+            val owner = DryerOwner(scope, { ControllerLease.owned(scope, { opens.incrementAndGet(); error("Transport must not open") }) }, { active ->
                 calls += active
                 check(!active) { "Print session owns the controller" }
             })
@@ -150,17 +152,17 @@ class WorkflowSessionOwnerTest {
             withTimeout(5000) { owner.state.first { !it.busy } }
         }
         assertEquals(listOf(true), calls)
-        assertEquals(0, opens)
+        assertEquals(0, opens.get())
     }
 
     @Test fun failedTransportOpenReleasesLeaseAndAllowsExplicitRetry() {
-        val calls = mutableListOf<Boolean>()
+        val calls = CopyOnWriteArrayList<Boolean>()
         withOwnerDispatcher { scope, dispatcher ->
             val simulation = DryerSimulation(scope.reportScope())
-            var attempts = 0
+            val attempts = AtomicInteger(0)
             val owner = DryerOwner(scope, {
                 ControllerLease.owned(scope, {
-                    if (++attempts == 1) error("Transport open failed")
+                    if (attempts.incrementAndGet() == 1) error("Transport open failed")
                     simulation.createTransport()
                 })
             }, { calls += it })

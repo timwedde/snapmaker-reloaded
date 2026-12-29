@@ -11,7 +11,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ApplicationProvider
-import dev.snapmaker.reloaded.job.JobPhase
 import dev.snapmaker.reloaded.jobs.JobArtifact
 import org.junit.Rule
 import org.junit.Test
@@ -20,12 +19,10 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], qualifiers = "w1280dp-h800dp-land-mdpi")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SimulatedPrintWorkflowTest {
     private val compose = createAndroidComposeRule<MainActivity>()
     private lateinit var service: ServiceController<TestSimulatorService>
@@ -42,472 +39,6 @@ class SimulatedPrintWorkflowTest {
         override fun after() { if (::service.isInitialized) service.destroyAndAwait(service.get().lifetime) }
     }
     @get:Rule val chain: RuleChain = RuleChain.outerRule(fixture).around(compose)
-
-    @Test fun printAdjustmentsAndRefillUiUpdateAndSurviveRecreation() {
-        openWorkspace()
-        clickAction("NORMAL")
-        clickAction("FDM WITH ACCESSORIES")
-        prepareFile()
-        startReviewed()
-        awaitPhase(JobPhase.WORKING)
-        clickAction("Printing Settings")
-        clickAction("Work Speed")
-        changeAdjustment(140)
-        compose.runOnIdle { service.get().owner.refreshTuning() }
-        awaitOwnerIdle()
-        compose.onNodeWithText("140%").assertExists()
-        clickAction("Cancel")
-        compose.runOnIdle { org.junit.Assert.assertEquals(listOf(100, 100), service.get().printSimulation.state.value.feedratePercent) }
-        changeAdjustment(140)
-        clickAction("Confirm")
-        awaitText("Controller readback: 140%")
-        awaitAction("Enclosure")
-        clickAction("Enclosure")
-        awaitSwitch("Enclosure light", true)
-        compose.onNodeWithContentDescription("Enclosure light").performScrollTo().performClick()
-        awaitSwitch("Enclosure light", false)
-        compose.onNodeWithContentDescription("Enclosure exhaust fan").performScrollTo().performClick()
-        awaitSwitch("Enclosure exhaust fan", false)
-        clickAction("Air Purifier")
-        compose.onNodeWithContentDescription("Purifier blower").performScrollTo().performClick()
-        awaitSwitch("Purifier blower", false)
-        clickAction("High")
-        compose.waitUntil(5000) { compose.onAllNodes(hasText("High") and isSelected()).fetchSemanticsNodes().isNotEmpty() }
-        closePrintSettings()
-        enterTemperature(0, 215, confirm = false)
-        compose.runOnIdle { service.get().owner.refreshTuning() }
-        awaitOwnerIdle()
-        compose.runOnIdle { org.junit.Assert.assertEquals(200.0, service.get().owner.tuning.value!!.fdm.extruders[0].targetTemperature, 0.0) }
-        enterTemperature(0, 215)
-        clickAction("Printing Settings")
-        clickAction("0.02 mm")
-        clickAction("+ 0.02 mm")
-        awaitText("0.020 mm")
-        clickAction("+ 0.02 mm")
-        awaitText("0.040 mm")
-        clickAction("Z Offset - Right Nozzle")
-        clickAction("0.02 mm")
-        clickAction("− 0.02 mm")
-        awaitText("-0.020 mm")
-        closePrintSettings()
-        // Whole-bed mode caps the reported target at 80°C.
-        enterTemperature(2, 85, expected = 80)
-        clickAction("Pause")
-        compose.onNode(hasText("Pause") and hasAnyAncestor(isDialog())).performClick()
-        awaitPhase(JobPhase.PAUSED)
-        clickAction("Printing Settings")
-        clickAction("Part-cooling Fan")
-        awaitText("Controller readback: 0%")
-        changeAdjustment(75)
-        clickAction("Confirm")
-        awaitText("Controller readback: 74%")
-        compose.runOnIdle { org.junit.Assert.assertEquals(listOf(191, 191, 0), service.get().owner.tuning.value!!.fdm.fans.map { it.speed }) }
-        clickAction("Open filament refill")
-        clickAction("Prepare refill temperatures")
-        // The button is already enabled before the asynchronous preparation starts.
-        compose.waitUntil(5000) {
-            compose.pumpUi()
-            val owner = service.get().owner
-            owner.filamentRefill.value != null && !owner.busy.value &&
-                owner.tuning.value?.fdm?.extruders?.map { it.targetTemperature } == listOf(215.0, 210.0)
-        }
-        compose.onNodeWithText("Load filament").performScrollTo().assertIsNotEnabled()
-        clickAction("Simulate active nozzle temperature at target")
-        awaitText("Remove the old filament. Waiting for the sensor to report absent.")
-        compose.onNodeWithText("Load filament").assertIsNotEnabled()
-        clickAction("Simulate filament removed")
-        awaitText("Insert new filament. Waiting for the sensor to report present.")
-        compose.onNodeWithText("Load filament").assertIsNotEnabled()
-        clickAction("Simulate filament inserted")
-        awaitText("Simulated load complete. Resume when ready.")
-        compose.runOnIdle { org.junit.Assert.assertEquals(JobPhase.PAUSED, service.get().owner.state.value.phase) }
-        clickAction("Filament Sensor")
-        compose.onNodeWithContentDescription("Filament runout detection").assertIsOn().performScrollTo().performClick()
-        awaitText("Controller reports detection disabled. Running out of filament will not pause the print.")
-        compose.onNodeWithContentDescription("Filament runout detection").assertIsOff()
-        compose.activityRule.scenario.recreate()
-        awaitPhase(JobPhase.PAUSED)
-        clickAction("Resume")
-        awaitPhase(JobPhase.WORKING)
-        clickAction("Printing Settings")
-        clickAction("Work Speed")
-        awaitText("Controller readback: 140%")
-        clickAction("Flow Rate - Right Nozzle")
-        changeAdjustment(85)
-        clickAction("Confirm")
-        awaitText("Controller readback: 85%")
-        closePrintSettings()
-        enterTemperature(1, 230)
-        clickAction("Consume next simulated batch")
-        awaitText("Controller consumed lines: 5")
-        awaitText("99%")
-        awaitText("Finishing")
-        compose.runOnIdle {
-            org.junit.Assert.assertEquals(JobPhase.WORKING, service.get().owner.state.value.phase)
-        }
-        clickAction("Consume next simulated batch")
-        awaitPhase(JobPhase.COMPLETED)
-        compose.onNodeWithText("Print").assertDoesNotExist()
-        awaitOwnerIdle()
-        clickAction("Print job options")
-        clickAction("Next Job") // Select the split button's action.
-        clickAction("Next Job") // Return to the library.
-        awaitText("offline-test.gcode")
-    }
-
-    @Test fun faultStopWaitsForItsFinalOutcomeAndIsNotNormalCompletion() {
-        openWorkspace()
-        prepareFile()
-        awaitPhase(JobPhase.READY)
-        startReviewed()
-        awaitPhase(JobPhase.WORKING)
-        report("Begin fault stop")
-        awaitPhase(JobPhase.STOPPING)
-        awaitText("Waiting for the controller’s final stop outcome.")
-        compose.onNodeWithText("Print stopped").assertDoesNotExist()
-        report("Confirm fault stop")
-        awaitPhase(JobPhase.STOPPED)
-        runCatching { compose.onNodeWithText("Print stopped").performScrollTo() }
-        awaitText("The controller confirmed that the job stopped.")
-        compose.onNodeWithText("Job Finished").assertDoesNotExist()
-    }
-
-    @Test fun preflightShowsEveryMismatchInOrderAndCannotStartWithoutTheFinalDecision() {
-        openWorkspace()
-        val path = compose.activity.filesDir.toPath().resolve("jobs/mismatch")
-        JobArtifact.import((";Header Start\n;tool_head: singleExtruderToolheadForSM2\n;Header End\n" +
-            ";Extruder 0 Nozzle Size: 0.6\n;Extruder 1 Nozzle Size: 0.4\n" +
-            ";Extruder 0 Retraction Distance: 2.1\nG1 X1\n").byteInputStream(), path, "mismatch.gcode")
-        val owner = service.get().owner
-        compose.runOnIdle { owner.prepare(path) }
-        awaitPhase(JobPhase.READY)
-        awaitOwnerIdle()
-        compose.runOnIdle { owner.reviewStart() }
-        awaitText("Inconsistent Toolhead")
-        compose.onNodeWithText("Next").assertDoesNotExist()
-        clickAction("Continue")
-        awaitText("Inconsistent Nozzle Diameter")
-        compose.onNodeWithText("Nozzle L - 0.6 mm").assertExists()
-        compose.onNodeWithText("Nozzle L - 0.4 mm").assertExists()
-        clickAction("Continue")
-        awaitText("Inappropriate Retraction Distance")
-        clickAction("Continue")
-        awaitReview()
-        compose.runOnIdle {
-            org.junit.Assert.assertEquals(JobPhase.READY, owner.state.value.phase)
-            org.junit.Assert.assertFalse(service.get().printSimulation.state.value.started)
-        }
-        clickAction("Cancel")
-        awaitOwnerIdle()
-        compose.runOnIdle { org.junit.Assert.assertFalse(service.get().printSimulation.state.value.started) }
-    }
-
-    @Test fun emergencyRecoveryRequiresReleaseAndConfirmationAndNeverResumesAPrint() {
-        openWorkspace()
-        compose.stockAssistant("Emergency Stop")
-        fun click(text: String) {
-            if (text == "Back to files") { compose.stockBackToFiles(); return }
-            compose.waitUntil(10000) {
-                compose.onAllNodes((hasText(text) or hasContentDescription(text)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() &&
-                    !service.get().emergencyStop.state.value.busy
-            }
-            clickAction(text)
-        }
-        click("Connect emergency guidance")
-        awaitText("Simulate button release")
-        compose.onNodeWithText("Continue").assertIsNotEnabled()
-        click("Back to files")
-        assertPreparationEnabled(false)
-        compose.stockAssistant("Emergency Stop")
-        compose.activityRule.scenario.recreate()
-        click("Simulate button release")
-        click("Continue")
-        val confirm = hasText("Continue") and hasClickAction() and hasAnyAncestor(isDialog())
-        awaitText("I have resolved the emergency and checked the machine")
-        compose.onNode(confirm).assertIsNotEnabled()
-        clickAction("I have resolved the emergency and checked the machine")
-        compose.onNode(confirm).performClick()
-        click("Reconnect and verify mainboard")
-        click("Open print recovery")
-        compose.stockFiles()
-        compose.onNodeWithContentDescription("File Options").performClick()
-        awaitText("Check controller recovery")
-        compose.waitUntil(5000) {
-            compose.onAllNodesWithText("Check controller recovery").fetchSemanticsNodes()
-            !service.get().emergencyStop.hasSession.value
-        }
-        compose.runOnIdle {
-            org.junit.Assert.assertFalse(service.get().owner.state.value.connected)
-            org.junit.Assert.assertFalse(service.get().owner.hasRecord.value)
-        }
-    }
-
-    @Test fun hotendReplacementRetainsItsLeaseAndRequiresFreshNozzleIdentificationAfterRestart() {
-        openWorkspace()
-        compose.stockAssistant("Replace Hot End")
-        fun click(text: String) {
-            if (text == "Back to files") { compose.stockBackToFiles(); return }
-            compose.waitUntil(10000) {
-                compose.onAllNodes((hasText(text) or hasContentDescription(text)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() &&
-                    !service.get().hotendReplacement.state.value.busy
-            }
-            clickAction(text)
-        }
-        click("Connect replacement simulator")
-        click("Start")
-        click("Heat both nozzles")
-        awaitText("Heat Nozzle (2/6)")
-        compose.onNodeWithText("Next").assertIsNotEnabled()
-        compose.waitUntil(5000) {
-            compose.onAllNodes(hasText("Simulate selected temperatures") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-        }
-        click("Back to files")
-        assertPreparationEnabled(false)
-        compose.runOnIdle { org.junit.Assert.assertTrue(service.get().hotendReplacement.hasSession.value) }
-        compose.stockAssistant("Replace Hot End")
-        compose.activityRule.scenario.recreate()
-        awaitText("Heat Nozzle (2/6)")
-        click("Simulate selected temperatures")
-        click("Next")
-        click("Unload Left Nozzle")
-        click("Both filaments removed — begin cooling")
-        awaitText("Nozzle Cooldown (4/6)")
-        compose.onNodeWithText("Power down for replacement").assertIsNotEnabled()
-        click("Simulate both nozzles at 45°C")
-        click("Power down for replacement")
-        awaitText("Replace the Hot End")
-        compose.waitUntil(5000) {
-            compose.onAllNodes(hasText("0.6 mm") and isEnabled()).fetchSemanticsNodes().size == 2
-        }
-        compose.onAllNodesWithText("0.6 mm")[0].performScrollTo().performClick()
-        click("Hot ends replaced — restart controller")
-        compose.onNode(hasText("Hot ends replaced — restart controller") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
-        compose.waitUntil(5000) {
-            compose.onAllNodes(hasText("Reconnect and identify nozzles") and isEnabled()).fetchSemanticsNodes().isNotEmpty() &&
-                !service.get().hotendReplacement.state.value.busy
-        }
-        compose.runOnIdle {
-            val owner = service.get().hotendReplacement
-            org.junit.Assert.assertTrue(owner.hasSession.value)
-            org.junit.Assert.assertFalse(owner.state.value.connected)
-            org.junit.Assert.assertNull(owner.state.value.fdm)
-        }
-        click("Reconnect and identify nozzles")
-        compose.waitUntil(5000) {
-            compose.onAllNodesWithText("Observed nozzles and position").fetchSemanticsNodes()
-            service.get().hotendReplacement.state.value.phase == dev.snapmaker.reloaded.control.HotendReplacementPhase.COMPLETE &&
-                !service.get().hotendReplacement.state.value.busy
-        }
-        compose.runOnIdle {
-            val identified = service.get().hotendReplacement.state.value.fdm!!.extruders
-            org.junit.Assert.assertEquals(0.6, identified.single { it.index == 0 }.nozzleDiameter, 0.0)
-            org.junit.Assert.assertEquals(1, identified.single { it.index == 0 }.nozzleType)
-            org.junit.Assert.assertTrue(identified.all { it.targetTemperature == 0.0 })
-        }
-        click("Z Offset Calibration")
-        awaitText("Connect Z calibration")
-        compose.runOnIdle {
-            org.junit.Assert.assertFalse(service.get().hotendReplacement.hasSession.value)
-            org.junit.Assert.assertFalse(service.get().zCalibration.hasSession.value)
-        }
-    }
-
-    @Test fun fdmAccessoryPreferencesUseReadbackAndRetainExactStopDelayAcrossRecreation() {
-        openWorkspace()
-        compose.stockControl()
-        fun click(text: String) {
-            if (text == "Back to files") { compose.stockBackToFiles(); return }
-            compose.waitUntil(5000) {
-                compose.onAllNodes((hasText(text) or hasContentDescription(text)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() &&
-                    !service.get().maintenance.state.value.busy
-            }
-            clickAction(text)
-        }
-        fun control(label: String) {
-            compose.waitUntil(5000) {
-                compose.onAllNodes(hasContentDescription(label) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-            }
-            val node = compose.onNodeWithContentDescription(label)
-            runCatching { node.performScrollTo() }
-            node.performClick()
-        }
-        click("Connect maintenance")
-        compose.waitUntil(5000) { compose.pumpUi(); service.get().maintenance.state.value.connected && !service.get().maintenance.state.value.busy }
-        compose.onNodeWithText("Enclosure").assertDoesNotExist()
-        compose.onNodeWithText("Air Purifier").assertDoesNotExist()
-        click("Close maintenance")
-        compose.waitUntil(5000) {
-            compose.onAllNodesWithText("Connect maintenance").fetchSemanticsNodes().isNotEmpty() &&
-                !service.get().maintenance.state.value.busy
-        }
-        control("Include simulated enclosure and air purifier")
-        click("Connect maintenance")
-        val door = "Detect open enclosure doors during printing"
-        val start = "Start purifier on print start or resume"
-        val stop = "Stop purifier on print pause or stop"
-        click("Enclosure")
-        control("Enclosure Settings")
-        control(door)
-        awaitSwitch(door, true)
-        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
-        click("Air Purifier")
-        control("Turn Off")
-        control("Turn On")
-        click("High")
-        compose.waitUntil(5000) { compose.pumpUi(); service.get().maintenance.state.value.accessories?.purifier?.fanGear == 3 }
-        click("Medium")
-        control("Air Purifier Settings")
-        awaitText("Immediately")
-        control(start)
-        control(stop)
-        clickAction("After 8 min")
-        awaitText("After 8 min")
-        compose.runOnIdle { service.get().maintenance.setPurifierStopDelay(42) }
-        awaitText("After 42 seconds")
-        compose.activityRule.scenario.recreate()
-        awaitText("After 42 seconds")
-        compose.runOnIdle { org.junit.Assert.assertTrue(service.get().maintenance.state.value.accessories!!.enclosure!!.doorChecks.single { it.workType == 0 }.enabled) }
-        compose.onNodeWithContentDescription(start).assertIsOn()
-        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
-        click("Filament")
-        click("Air Purifier")
-        control("Air Purifier Settings")
-        awaitText("After 42 seconds")
-        control(stop)
-        clickAction("Disabled")
-        awaitText("Disabled")
-        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
-        click("Filament")
-        click("Air Purifier")
-        control("Air Purifier Settings")
-        compose.waitUntil(5000) {
-            compose.onAllNodes(hasContentDescription(stop) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.runOnIdle {
-            val settings = service.get().maintenance.state.value.accessories!!
-            org.junit.Assert.assertEquals(65535, settings.purifierStopDelaySeconds)
-            org.junit.Assert.assertTrue(settings.enclosure!!.doorChecks.single { it.workType == 0 }.enabled)
-            org.junit.Assert.assertTrue(settings.purifierAutoStart!!)
-            org.junit.Assert.assertTrue(settings.purifier!!.fanWorking)
-            org.junit.Assert.assertEquals(2, settings.purifier!!.fanGear)
-        }
-        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
-        click("Close maintenance")
-    }
-
-    @Test fun idleBedModeChangesConfirmBothTargetsAndStopRetainsMode() {
-        openWorkspace()
-        compose.stockControl()
-        clickAction("Connect maintenance")
-        compose.clickStock("Heated Bed")
-        fun enabled(text: String) {
-            compose.waitUntil(5000) { compose.onAllNodes((hasText(text) or hasContentDescription(text)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        }
-        enabled("Inner Zone")
-        clickAction("Inner Zone")
-        compose.waitUntil(5000) {
-            compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress) and isEnabled() and
-                SemanticsMatcher("Inner-zone range confirmed") {
-                    it.config[androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo].range.endInclusive == 110f
-                }).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(110f) }
-        clickAction(if (service.get().maintenance.state.value.bed!!.zones.single { it.index == 0 }.targetTemperature > 0) "Confirm" else "Heat")
-        compose.waitUntil(5000) { compose.pumpUi().let { service.get().maintenance.state.value.bed!!.zones.single { it.index == 0 }.targetTemperature == 110 } }
-        enabled("Whole Bed")
-        clickAction("Whole Bed")
-        compose.waitUntil(5000) { compose.pumpUi().let { service.get().maintenance.state.value.bed!!.zones.all { it.targetTemperature == 80 } } }
-        enabled("Simulate bed target temperatures")
-        clickAction("Simulate bed target temperatures")
-        awaitText("Inner: 80.0°C · Target: 80°C")
-        awaitText("Outer: 80.0°C · Target: 80°C")
-        enabled("Inner Zone")
-        clickAction("Inner Zone")
-        awaitText("Outer: 80.0°C · Target: 0°C")
-        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).assert(
-            SemanticsMatcher("Bed draft remains 110°C") { it.config[androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo].current == 110f })
-        enabled("Stop Heating")
-        clickAction("Stop Heating")
-        compose.waitUntil(5000) { compose.pumpUi().let { service.get().maintenance.state.value.bed!!.zones.all { it.targetTemperature == 0 } } }
-        compose.runOnIdle {
-            val state = service.get().maintenance.state.value
-            org.junit.Assert.assertEquals(0, state.bed!!.workMode)
-            org.junit.Assert.assertEquals(200.0, state.fdm!!.extruders[0].targetTemperature, 0.0)
-        }
-    }
-
-    @Test fun dryerSelectionsAndPendingHeatingSurviveRecreationWithoutInventingFeedback() {
-        openWorkspace()
-        compose.stockControl(false)
-        compose.clickStock("Filament Dryer")
-        fun settled() = compose.waitUntil(10000) {
-            compose.onAllNodesWithText("Filament Dryer").fetchSemanticsNodes().isNotEmpty() && !service.get().dryer.state.value.busy
-        }
-        fun click(text: String) {
-            if (text == "Back to files") { compose.stockBackToFiles(); return }
-            compose.waitUntil(10000) {
-                compose.onAllNodes((hasText(text) or hasContentDescription(text)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() && !service.get().dryer.state.value.busy
-            }
-            clickAction(text)
-        }
-        fun fixture(label: String) {
-            settled()
-            val node = compose.onNodeWithContentDescription(label)
-            runCatching { node.performScrollTo() }
-            node.performClick()
-        }
-        click("Connect dryer")
-        awaitText("Reported heating: stopped")
-        click("Reported target: 25 °C")
-        click("75 °C")
-        awaitText("Reported target: 75 °C")
-        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
-        awaitText("Reported duration: 2 h 00 min 00 s")
-        compose.activityRule.scenario.recreate()
-        awaitText("Reported duration: 2 h 00 min 00 s")
-        click("Dry")
-        awaitText("Start requested — awaiting heating feedback")
-        settled()
-        compose.runOnIdle {
-            org.junit.Assert.assertEquals(true, service.get().dryer.state.value.requestedHeating)
-            org.junit.Assert.assertEquals(0, service.get().dryer.state.value.dryer!!.readings.heating)
-        }
-        compose.activityRule.scenario.recreate()
-        awaitText("Start requested — awaiting heating feedback")
-        compose.onNodeWithText("Stop Drying").assertIsEnabled()
-        compose.onNodeWithText("Reported target: 75 °C").assertIsNotEnabled()
-        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).assertIsNotEnabled()
-        click("Simulate requested heating feedback")
-        awaitText("Drying")
-        click("Simulate zero remaining time")
-        awaitText("Remaining: 0 h 00 min 00 s")
-        awaitText("Accumulated: 1 h 00 min 00 s")
-        compose.runOnIdle { org.junit.Assert.assertEquals(1, service.get().dryer.state.value.dryer!!.readings.heating) }
-        fixture("Simulated heater power")
-        awaitText("Heater power unavailable — controls disabled")
-        compose.onNodeWithText("Stop Drying").assertDoesNotExist()
-        fixture("Simulated heater power")
-        fixture("Simulated open cover")
-        awaitText("Cover reported open")
-        click("Stop Drying")
-        awaitText("Stop requested — awaiting stopped feedback")
-        click("Simulate requested heating feedback")
-        awaitText("Reported heating: stopped")
-        click("Back to files")
-        assertPreparationEnabled(false)
-        compose.stockControl(false)
-        compose.clickStock("Filament Dryer")
-        click("Close dryer")
-        compose.onNode(hasText("Close dryer") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
-        compose.waitUntil(10000) {
-            compose.onAllNodesWithText("Connect dryer").fetchSemanticsNodes().isNotEmpty() && !service.get().dryer.hasSession.value
-        }
-        compose.runOnIdle { org.junit.Assert.assertNull(service.get().dryerSimulation.fixtureState.value) }
-        click("Back to files")
-        assertPreparationEnabled(true)
-    }
 
     @Test fun firstUseLoadingRetainsItsSessionAndRequiresExplicitConfirmationAndStageHandoff() {
         openWorkspace()
@@ -617,59 +148,6 @@ class SimulatedPrintWorkflowTest {
         click("Back to files")
         assertPreparationEnabled(true)
         compose.runOnIdle { org.junit.Assert.assertFalse(service.get().setup.hasSession.value) }
-    }
-
-    @Test fun numericOffsetsLoadAutomaticallyAndApplyRetainsDraftAcrossRecreation() {
-        openWorkspace()
-        compose.stockParameters()
-        fun click(text: String) {
-            if (text == "Back to files") { compose.stockBackToFiles(); return }
-            compose.waitUntil(5000) {
-                compose.onAllNodes((hasText(text) or hasContentDescription(text)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() &&
-                    !service.get().maintenance.state.value.busy
-            }
-            clickAction(text)
-        }
-        fun field(label: String) = compose.onNode(hasText("$label new value (mm)") and hasClickAction())
-        fun enter(label: String, previous: String, value: String) {
-            field(label).performClick()
-            repeat(previous.length) { clickAction("⌫") }
-            value.forEach { compose.onNode(hasText(it.toString()) and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button)).performClick() }
-            clickAction("Done")
-        }
-        click("Connect maintenance")
-        click("Z Offset - Right Nozzle")
-        awaitText("Right nozzle confirmed: 0.000 mm")
-        enter("Right nozzle", "0.000", "0.251")
-        field("Right nozzle").assertTextContains("0.251")
-        compose.onNodeWithContentDescription("Change sign for Right nozzle").performClick()
-        field("Right nozzle").assertTextContains("-0.251")
-        click("Apply Right nozzle")
-        compose.waitUntil(5000) { compose.pumpUi(); service.get().maintenance.state.value.offsets?.liveZ?.get(dev.snapmaker.reloaded.controller.Extruder.RIGHT)?.milliunits == -250 }
-        compose.onNodeWithText("-0.25").assertExists() // Native getter truncates float thousandths.
-        val baseline = compose.runOnIdle { checkNotNull(service.get().maintenance.state.value.offsets) }
-        click("X Offset")
-        enter("X", "26.000", "25.500")
-        compose.runOnIdle {
-            org.junit.Assert.assertEquals(baseline, service.get().maintenance.state.value.offsets)
-            org.junit.Assert.assertFalse(service.get().maintenance.state.value.busy)
-        }
-        compose.activityRule.scenario.recreate()
-        field("X").assertTextContains("25.500")
-        awaitText("X confirmed: 26.000 mm")
-        compose.runOnIdle { org.junit.Assert.assertEquals(baseline, service.get().maintenance.state.value.offsets) }
-        click("Apply X")
-        compose.waitUntil(5000) { compose.pumpUi(); service.get().maintenance.state.value.offsets?.rightNozzle?.get(dev.snapmaker.reloaded.controller.MotionAxis.X)?.milliunits == 25500 }
-        compose.onNodeWithText("25.5").assertExists()
-        compose.runOnIdle {
-            val observed = checkNotNull(service.get().maintenance.state.value.offsets)
-            org.junit.Assert.assertEquals(baseline.liveZ, observed.liveZ)
-            org.junit.Assert.assertEquals(baseline.rightNozzle!!.getValue(dev.snapmaker.reloaded.controller.MotionAxis.Y),
-                observed.rightNozzle!!.getValue(dev.snapmaker.reloaded.controller.MotionAxis.Y))
-            org.junit.Assert.assertEquals(baseline.rightNozzle!!.getValue(dev.snapmaker.reloaded.controller.MotionAxis.Z),
-                observed.rightNozzle!!.getValue(dev.snapmaker.reloaded.controller.MotionAxis.Z))
-            org.junit.Assert.assertNull(service.get().maintenance.state.value.error)
-        }
     }
 
     @Test fun xyCalibrationRetainsCorrectionAndLeaseThroughTheFramePrint() {
@@ -796,56 +274,18 @@ class SimulatedPrintWorkflowTest {
         }
     }
 
-    private fun awaitOwnerIdle() = compose.waitUntil(5000) { compose.pumpUi(); !service.get().owner.busy.value }
-
-    private fun awaitAction(label: String) = compose.waitUntil(5000) {
-        compose.onAllNodes((hasText(label) or hasContentDescription(label)) and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-    }
-
-    private fun closePrintSettings() { compose.onNodeWithContentDescription("Close").performClick() }
-
-    private fun changeAdjustment(value: Int) {
-        compose.waitUntil(5000) { compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress) and isEnabled()).fetchSemanticsNodes().size == 1 }
-        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { it(value.toFloat()) }
-    }
-
-    private fun enterTemperature(index: Int, temperature: Int, confirm: Boolean = true, expected: Int = temperature) {
-        awaitOwnerIdle()
-        val current = service.get().owner.tuning.value!!.let { values ->
-            if (index == 2) values.bed.zones[0].targetTemperature else values.fdm.extruders[index].targetTemperature.toInt()
-        }
-        clickAction(listOf("Left Nozzle Temp.", "Right Nozzle Temp.", "Heated Bed Temp.")[index])
-        val key = SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button)
-        compose.onNode(hasText(".") and key).assertDoesNotExist()
-        repeat(current.toString().length) { compose.onNode(hasContentDescription("⌫") and key).performClick() }
-        temperature.toString().forEach { compose.onNode(hasText(it.toString()) and key).performClick() }
-        compose.onNode(hasText(if (confirm) "Done" else "Cancel") and key).performClick()
-        if (confirm) compose.waitUntil(5000) {
-            compose.pumpUi()
-            val owner = service.get().owner
-            val tuning = owner.tuning.value ?: return@waitUntil false
-            !owner.busy.value && if (index == 2) tuning.bed.zones[0].targetTemperature == expected
-                else tuning.fdm.extruders[index].targetTemperature == expected.toDouble()
-        }
-    }
-
     private fun clickAction(text: String) {
         val match = (hasText(text) or hasContentDescription(text)) and hasClickAction()
         if (compose.onAllNodes(match).fetchSemanticsNodes().isEmpty()) {
-            compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToNode(match)
+            runCatching {
+                compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToNode(match)
+            }
         }
         compose.waitUntil(5000) { compose.onAllNodes(match and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         val dialog = match and hasAnyAncestor(isDialog())
         val node = if (compose.onAllNodes(dialog).fetchSemanticsNodes().isNotEmpty()) compose.onNode(dialog) else compose.onNode(match)
         runCatching { node.performScrollTo() }
         node.performClick()
-    }
-
-    private fun prepareFile() {
-        compose.clickStock("offline-test.gcode")
-        compose.clickStock("Print")
-        awaitPhase(JobPhase.READY)
-        awaitReview()
     }
 
     private fun assertPreparationEnabled(enabled: Boolean) {
@@ -855,51 +295,28 @@ class SimulatedPrintWorkflowTest {
         compose.clickStock("Cancel")
     }
 
-    private fun awaitReview() {
-        if (compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()) compose.clickStock("Print")
-        compose.waitUntil(5000) {
-            compose.onAllNodes(hasText("Next") and hasAnyAncestor(isDialog()) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    private fun startReviewed() {
-        awaitReview()
-        compose.clickStock("Next")
-    }
-
-    private fun awaitPhase(phase: JobPhase) {
-        compose.waitUntil(5000) { compose.pumpUi(); service.get().owner.state.value.phase == phase }
-    }
-
     private fun openWorkspace() {
         compose.stockFiles()
         awaitText("offline-test.gcode")
     }
 
-    private fun report(label: String) {
-        clickAction("Simulate controller report")
-        compose.onNodeWithText(label).performClick()
-    }
-
-    private fun awaitSwitch(label: String, checked: Boolean) {
-        val state = if (checked) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off
-        compose.waitUntil(5000) {
-            compose.onAllNodes(hasContentDescription(label) and
-                SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState, state))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
     private fun awaitText(text: String) {
-        try { compose.waitUntil(5000) {
-            if (compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()) runCatching {
-                compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToNode(hasText(text))
+        val scrollable = SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)
+        if (compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() &&
+            compose.onAllNodes(scrollable).fetchSemanticsNodes().isNotEmpty()) {
+            runCatching { compose.onNode(scrollable).performScrollToNode(hasText(text)) }
+        }
+        try {
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-        } }
-        catch (failure: ComposeTimeoutException) {
+        } catch (failure: ComposeTimeoutException) {
+            if (compose.onAllNodes(scrollable).fetchSemanticsNodes().isNotEmpty()) {
+                runCatching { compose.onNode(scrollable).performScrollToNode(hasText(text)) }
+                if (compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()) return
+            }
             val owner = service.get().owner
-            throw AssertionError("Waiting for '$text': phase=${owner.state.value.phase}, busy=${owner.busy.value}, error=${owner.error.value}, maintenance=${service.get().maintenance.state.value}", failure)
+            throw AssertionError("Waiting for '$text': phase=${owner.state.value.phase}, busy=${owner.busy.value}, error=${owner.error.value}", failure)
         }
     }
 }

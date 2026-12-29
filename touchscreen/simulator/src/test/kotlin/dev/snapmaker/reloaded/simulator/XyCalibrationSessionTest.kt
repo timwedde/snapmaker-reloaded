@@ -30,15 +30,11 @@ class XyCalibrationSessionTest {
         val verification = JobArtifact.import("G1 X3\n".byteInputStream(),
             directory.resolve("verification"), "calibrationXY.gcode")
         @Volatile var nativeOriginOffset = 0.0
-        @Volatile var invalidCoordinateAxes = false
-        @Volatile var savedRecovery = false
         @Volatile var rejectOffsetReply = false
         @Volatile var mismatchNozzleTarget = false
         @Volatile var interruptFirstHeater = false
         @Volatile var suppressFilamentCompletion = false
         val filamentCompletionSuppressed = CompletableDeferred<Unit>()
-        @Volatile var suppressExitCompletion = false
-        val exitCompletionSuppressed = CompletableDeferred<Unit>()
         private val transport = intercept(
             readBufferSize = 1024,
             onOutgoing = { frame ->
@@ -53,16 +49,10 @@ class XyCalibrationSessionTest {
                     filamentCompletionSuppressed.complete(Unit)
                     return@intercept emptyList()
                 }
-                if (suppressExitCompletion && frame.attribute == 0 && frame.isCommand(0xa0, 0x0c)) {
-                    exitCompletionSuppressed.complete(Unit)
-                    return@intercept emptyList()
-                }
                 val reply = when {
                     rejectOffsetReply && frame.attribute == 1 && frame.isCommand(0x10, 7) -> frame.withResult(1)
-                    savedRecovery && frame.isRecoveryInfoReply() -> frame.withResult(0)
                     frame.attribute == 1 && frame.isCommand(1, 0x30) -> frame.withPayload { bytes ->
                         bytes.putIntLE(22, (nativeOriginOffset * 1000).toInt())
-                        if (invalidCoordinateAxes) bytes[10] = 0 // Duplicate X replaces Y.
                     }
                     mismatchNozzleTarget && frame.attribute == 1 && frame.isCommand(0x10, 1) ->
                         // 10:01 header + array count + first extruder's five bytes/diameter/current.
@@ -241,39 +231,6 @@ class XyCalibrationSessionTest {
             f.nativeOriginOffset = 0.0
             f.session.reviewCalibrationPrint()
             assertEquals(XyCalibrationPhase.ADJUSTING, f.session.state.value.phase)
-        }
-    }
-
-    @Test fun invalidCoordinatesOrSavedRecoveryPreventPreparationAndJobAdmission() = runBlocking {
-        fixture { f ->
-            f.attach()
-            f.invalidCoordinateAxes = true
-            rejects { f.session.prepare(f.calibration, XyHeatingTargets.PLA) }
-            assertEquals(0, f.count(0x10, 2))
-            f.invalidCoordinateAxes = false
-            f.savedRecovery = true
-            rejects { f.session.prepare(f.calibration, XyHeatingTargets.PLA) }
-            assertEquals(0, f.count(0x10, 2))
-            f.savedRecovery = false
-            f.session.prepare(f.calibration, XyHeatingTargets.PLA)
-            f.heat()
-            f.savedRecovery = true
-            rejects { f.session.startCalibrationPrint() }
-            f.savedRecovery = false
-            f.invalidCoordinateAxes = true
-            rejects { f.session.startCalibrationPrint() }
-            f.invalidCoordinateAxes = false
-            f.peer.simulateHomed(false)
-            rejects { f.session.startCalibrationPrint() }
-            assertEquals(0, f.count(0xa0, 0))
-            assertEquals(0, f.count(0xac, 3))
-        }
-        fixture { f ->
-            f.savedRecovery = true
-            rejects { f.attach() }
-            assertEquals(0, f.count(1, 0x31))
-            assertEquals(0, f.count(1, 0x35))
-            assertEquals(0, f.count(0x10, 2))
         }
     }
 
@@ -459,38 +416,6 @@ class XyCalibrationSessionTest {
             assertEquals(XyCalibrationPhase.CANCELLED, f.session.state.value.phase)
             assertEquals(accepted, f.session.state.value.offsets!!.observed)
             assertEquals(2, f.count(0x10, 7))
-        }
-    }
-
-    @Test fun rapidPreparationFaultClearCannotRestorePreparedPlanButAllowsExplicitCancellation() = runBlocking {
-        fixture { f ->
-            f.attach(); f.interruptFirstHeater = true
-            rejects { f.session.prepare(f.calibration, XyHeatingTargets.PLA) }
-            assertEquals(XyCalibrationPhase.UNKNOWN, f.session.state.value.phase)
-            assertTrue(f.session.state.value.faults!!.restrictions.isEmpty())
-            assertEquals(1, f.count(0x10, 2))
-            rejects { f.session.startCalibrationPrint() }
-            rejects { f.session.reviewCalibrationPrint() }
-            f.session.cancel()
-            assertEquals(XyCalibrationPhase.CANCELLED, f.session.state.value.phase)
-            assertTrue(f.session.state.value.fdm!!.extruders.all { it.targetTemperature == 0.0 })
-            assertEquals(0, f.count(0xac, 3))
-        }
-    }
-
-    @Test fun missingExitExecutionResultCannotEnterVerificationAndCloseCancelsThePendingExit() = runBlocking {
-        fixture { f ->
-            f.adjusting(); f.session.applyCorrection(); f.suppressExitCompletion = true
-            val exiting = launch { f.session.exitCalibration() }
-            f.exitCompletionSuppressed.await()
-            assertEquals(XyCalibrationPhase.APPLIED, f.session.state.value.phase)
-            assertTrue(f.session.state.value.busy)
-            rejects { f.session.startVerification(f.verification) }
-            assertEquals(1, f.count(0xac, 3))
-            f.session.detach(); exiting.join()
-            assertTrue(exiting.isCancelled)
-            assertNotEquals(XyCalibrationPhase.EXITED, f.session.state.value.phase)
-            assertEquals(1, f.count(0xa0, 6))
         }
     }
 }

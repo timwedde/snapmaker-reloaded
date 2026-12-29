@@ -11,6 +11,7 @@ import dev.snapmaker.reloaded.remote.FileRemoteTrustStore
 import dev.snapmaker.reloaded.remote.RemoteSettings
 import dev.snapmaker.reloaded.remote.RemoteSettingsStore
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
@@ -98,7 +99,7 @@ class FactoryResetTest {
         private var sequence = 100
         @Volatile private var probed = false
         val revoked get() = probed && revokeAfterProbe
-        val resets = mutableListOf<SacpFrame>()
+        val resets = CopyOnWriteArrayList<SacpFrame>()
 
         override fun read(buffer: ByteArray): Int {
             val bytes = input.poll(20, TimeUnit.MILLISECONDS) ?: SacpCodec.encode(
@@ -123,7 +124,9 @@ class FactoryResetTest {
                     val buffer = ByteArray(128)
                     var response: SacpFrame?
                     do {
-                        val fragment = buffer.copyOf(queries.read(buffer))
+                        val count = queries.read(buffer)
+                        if (count < 0) return
+                        val fragment = buffer.copyOf(count)
                         response = decoder.feed(fragment).singleOrNull()
                     } while (response == null)
                     // Inject a running spindle or nonzero laser output in the status reply.

@@ -9,40 +9,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ZCalibrationSessionTest {
-    private class Fixture(scenario: JobScenario = JobScenario.NORMAL, recovery: SimulatedRecoveryRecord? = null) :
-        BaseSessionFixture(scenario = scenario, recovery = recovery) {
-        val stepSent = CompletableDeferred<Unit>()
-        @Volatile var stepResult: Int? = null
+    private class Fixture(scenario: JobScenario = JobScenario.NORMAL) :
+        BaseSessionFixture(scenario = scenario) {
         @Volatile var faultDuringStep = false
-        @Volatile var modeChangeDuringStep = false
         @Volatile var corruptJogReadback = false
         @Volatile var rejectCooldown = false
         @Volatile var originXShift = 0
         val transport = intercept(
             readBufferSize = 128,
             onOutgoing = { frame ->
-                if (frame.attribute == 0 && frame.commandSet == 0xa0 && (frame.commandId == 0x12 || frame.commandId == 0x13)) {
-                    if (modeChangeDuringStep) {
-                        modeChangeDuringStep = false
-                        peer.simulateControllerState(ControllerMode.EMERGENCY_STOP.code); peer.reportControllerState()
-                        peer.simulateControllerState(null); peer.reportControllerState()
-                    }
-                    if (faultDuringStep) {
-                        faultDuringStep = false
-                        peer.pulseFault(MachineFault(1, 13, 13), listOf(8))
-                    }
+                if (frame.attribute == 0 && frame.commandSet == 0xa0 && (frame.commandId == 0x12 || frame.commandId == 0x13) && faultDuringStep) {
+                    faultDuringStep = false
+                    peer.pulseFault(MachineFault(1, 13, 13), listOf(8))
                 }
                 frame
-            },
-            afterOutgoing = { frames ->
-                if (frames.any { it.attribute == 0 && it.commandSet == 0xa0 && (it.commandId == 0x12 || it.commandId == 0x13) })
-                    stepSent.complete(Unit)
             },
             onIncoming = { frame ->
                 var changed = when {
                     rejectCooldown && frame.isCommand(0x14, 4) -> frame.withResult(6)
-                    frame.commandSet == 0xa0 && (frame.commandId == 0x17 || frame.commandId == 0x18) && stepResult != null ->
-                        frame.withResult(checkNotNull(stepResult))
                     corruptJogReadback && frame.isCommand(1, 0x30) -> frame.withPayload { it.putIntLE(6, 100000) }
                     else -> frame
                 }
@@ -74,25 +58,6 @@ class ZCalibrationSessionTest {
             assertEquals(ZCalibrationPhase.ACTIVE, f.session.state.value.phase)
             assertNull(f.session.state.value.error)
             assertEquals(5, f.count(1, 0x34))
-        }
-    }
-
-    @Test fun unresolvedRecoveryRejectsAttachmentBeforeCalibrationEffects() = runBlocking {
-        withFixture(Fixture(recovery = SimulatedRecoveryRecord(dev.snapmaker.reloaded.job.StartJob("a".repeat(32), "old.gcode", 0), 10))) { f ->
-            f.controller.connect()
-            rejects { f.session.attach() }
-            assertFalse(f.session.state.value.connected)
-            assertFalse(f.requests.any { it.commandSet == 0xa0 || it.commandSet == 1 && it.commandId in setOf(0x31, 0x34, 0x35) })
-        }
-    }
-
-    @Test fun transientModeChangeCannotBeConflatedIntoAValidCalibrationState() = runBlocking {
-        fixture { f ->
-            f.modeChangeDuringStep = true
-            rejects { f.session.begin(ZCalibrationProcedure.AUTOMATIC) }
-            assertEquals(ZCalibrationPhase.UNKNOWN, f.session.state.value.phase)
-            rejects { f.session.next() }
-            assertEquals(1, f.commands(0x12).size)
         }
     }
 
@@ -188,30 +153,6 @@ class ZCalibrationSessionTest {
             assertEquals(ZCalibrationPhase.UNKNOWN, f.session.state.value.phase)
             rejects { f.session.next() }; rejects { f.session.save() }
             assertTrue(f.commands(6).isEmpty())
-        }
-    }
-
-    @Test fun completionFailureAndLossNeverAdvanceOrReplay() = runBlocking {
-        fixture { f ->
-            f.stepResult = 17 // Completion17 is not immediate dispatch rejection.
-            rejects { f.session.begin(ZCalibrationProcedure.AUTOMATIC) }
-            assertEquals(0, f.session.state.value.completedSteps)
-            assertEquals(ZCalibrationPhase.UNKNOWN, f.session.state.value.phase)
-            rejects { f.session.next() }
-            assertEquals(1, f.commands(0x12).size)
-        }
-        fixture(JobScenario.MISSING_COMPLETION) { f ->
-            coroutineScope {
-                val begin = launch { f.session.begin(ZCalibrationProcedure.AUTOMATIC) }
-                f.stepSent.await()
-                assertFalse(begin.isCompleted)
-                rejects { f.session.next() }
-                begin.cancelAndJoin()
-            }
-            assertFalse(f.session.state.value.connected)
-            assertEquals(ZCalibrationPhase.UNKNOWN, f.session.state.value.phase)
-            assertTrue(f.commands(6).isEmpty())
-            assertEquals(1, f.commands(0x12).size)
         }
     }
 

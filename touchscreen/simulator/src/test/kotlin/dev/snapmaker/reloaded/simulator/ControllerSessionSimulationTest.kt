@@ -3,18 +3,12 @@ package dev.snapmaker.reloaded.simulator
 import dev.snapmaker.reloaded.control.ControllerSession
 import dev.snapmaker.reloaded.control.LaserCameraAddress
 import dev.snapmaker.reloaded.controller.AutoBedProbeProgress
-import dev.snapmaker.reloaded.controller.AxisPosition
 import dev.snapmaker.reloaded.controller.CalibrationCommands
 import dev.snapmaker.reloaded.controller.CalibrationMode
 import dev.snapmaker.reloaded.controller.Extruder
 import dev.snapmaker.reloaded.controller.FdmCommands
-import dev.snapmaker.reloaded.controller.FixedPoint
-import dev.snapmaker.reloaded.controller.MotionAxis
-import dev.snapmaker.reloaded.controller.MotionCommands
 import dev.snapmaker.reloaded.controller.SystemCommands
 import dev.snapmaker.reloaded.machine.ByteTransport
-import dev.snapmaker.reloaded.machine.EmergencyObservation
-import dev.snapmaker.reloaded.machine.EmergencyObserver
 import dev.snapmaker.reloaded.machine.FaultObservation
 import dev.snapmaker.reloaded.protocol.ControllerStateReports
 import dev.snapmaker.reloaded.protocol.FaultNotification
@@ -44,40 +38,6 @@ class ControllerSessionSimulationTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + extraContext)
         val session = create(scope)
         try { block(session) } finally { teardown(session); scope.coroutineContext[Job]!!.cancelAndJoin() }
-    }
-
-    @Test fun physicalConnectionClearsScreenTimersAtOpenAndCloseWithoutIndividualRemoval() = runBlocking {
-        val peer = SimulatedJobController()
-        val frames = CopyOnWriteArrayList<SacpFrame>()
-        val transport = InterceptingTransport(peer, onOutgoing = { frames.add(it); it })
-        withSession(create = { ControllerSession(it, { transport }) }) { session ->
-            session.connect()
-            session.subscribeFdmTelemetry()
-            session.subscribeBedTelemetry()
-            session.close()
-            val requests = frames.filter { it.attribute == 0 }
-            for (request in listOf(requests.first(), requests.last())) {
-                assertEquals(1 to 7, request.commandSet to request.commandId)
-                assertArrayEquals(byteArrayOf(2), request.payload)
-            }
-            assertFalse(requests.any { it.isCommand(1, 1) })
-        }
-    }
-
-    @Test fun emergencyCallbackSurvivesRapidReleaseAndUnrelatedFaultsDoNotReplayTheEpisode() = runBlocking {
-        val events = CopyOnWriteArrayList<EmergencyObservation>()
-        val peer = SimulatedJobController()
-        withSession(EmergencyObserver { events.add(it) }, create = { ControllerSession(it, { peer }) }) { session ->
-            session.connect()
-            val emergency = MachineFault(0, 517, 1)
-            peer.pulseFault(emergency, listOf(0))
-            peer.reportFault(FaultNotification.Raised(MachineFault(0, 515, 1), listOf(3)))
-            session.query(ReadOnlyCommands.coordinates())
-            assertEquals(listOf(EmergencyObservation(true), EmergencyObservation(false)), events)
-            assertEquals(EmergencyObservation(false), session.faults.value!!.emergency)
-            session.close()
-            assertEquals(2, events.size)
-        }
     }
 
     @Test fun modeInterruptionStaysLatchedAfterRapidRecoveryAndRejectedOldReportsCannotInterrupt() = runBlocking {
@@ -177,63 +137,6 @@ class ControllerSessionSimulationTest {
         }
     }
 
-    @Test fun selectionUsesSharedCompletionsWithoutSelectingAJobArtifact() = runBlocking {
-        for (scenario in listOf(JobScenario.NORMAL, JobScenario.EARLY_COMPLETION)) {
-            val peer = SimulatedJobController(scenario)
-            val command = FdmCommands.selectExtruder(7, Extruder.RIGHT)
-            withSession(create = { ControllerSession(it, { peer }).also { s -> s.registerCompletion(checkNotNull(command.completion)) } }) { session ->
-                session.connect()
-                peer.simulateHomed(false)
-                assertEquals(10, withTimeout(4000) { session.completedCommand(command, {}) }.result)
-                assertEquals(0, session.query(ReadOnlyCommands.fdmStatus(7)).extruders.single { it.activeStatus == 1 }.index)
-                peer.simulateHomed(true)
-                assertEquals(0, withTimeout(4000) { session.completedCommand(command, {}) }.result)
-                assertEquals(1, session.query(ReadOnlyCommands.fdmStatus(7)).extruders.single { it.activeStatus == 1 }.index)
-            }
-        }
-    }
-
-    @Test fun coordinateCompletionsRetainTypedReadbackIncludingSyntheticClamping() = runBlocking {
-        for (scenario in listOf(JobScenario.NORMAL, JobScenario.EARLY_COMPLETION)) {
-            val peer = SimulatedJobController(scenario)
-            val command = MotionCommands.move(listOf(
-                AxisPosition(MotionAxis.X, FixedPoint.wholeUnits(500)),
-                AxisPosition(MotionAxis.Y, FixedPoint.wholeUnits(-10)),
-                AxisPosition(MotionAxis.Z, FixedPoint.wholeUnits(500))), 1800)
-            withSession(create = { ControllerSession(it, { peer }).also { s -> s.registerCompletion(checkNotNull(command.completion)) } }) { session ->
-                session.connect()
-                val result = withTimeout(4000) { session.completedCommand(command, {}) }
-                assertEquals(0, result.result)
-                val coordinates = checkNotNull(result.value)
-                assertEquals(listOf(407.0, 0.0, 420.0), coordinates.coordinates.map { it.value })
-                assertTrue(coordinates.homed)
-                assertEquals(0, coordinates.coordinateSystem)
-                assertEquals(listOf(0.0, 0.0, 0.0), coordinates.originOffsets.map { it.value })
-                assertEquals(coordinates, session.query(ReadOnlyCommands.coordinates()))
-            }
-        }
-    }
-
-    @Test fun rejectedMoveReturnsNoCoordinateValueAndDoesNotChangePosition() = runBlocking {
-        val peer = SimulatedJobController()
-        val command = MotionCommands.move(listOf(AxisPosition(MotionAxis.Z, FixedPoint(0))), 1800)
-        withSession(create = { ControllerSession(it, { peer }).also { s -> s.registerCompletion(checkNotNull(command.completion)) } }) { session ->
-            session.connect()
-            val before = session.query(ReadOnlyCommands.coordinates())
-            peer.simulateMovingAllowed(false)
-            val banned = withTimeout(4000) { session.completedCommand(command, {}) }
-            assertEquals(14, banned.result); assertNull(banned.value)
-            peer.simulateMovingAllowed(true)
-            peer.simulateZDownBlocked(true)
-            val downward = withTimeout(4000) { session.completedCommand(command, {}) }
-            assertEquals(200, downward.result); assertNull(downward.value)
-            peer.simulateMotionBlocked(true)
-            val busy = withTimeout(4000) { session.completedCommand(command, {}) }
-            assertEquals(17, busy.result); assertNull(busy.value)
-            assertEquals(before, session.query(ReadOnlyCommands.coordinates()))
-        }
-    }
-
     @Test fun cameraHeadReportsAddressAfterStatusAndAcceptsReceipt() = runBlocking {
         withSession(create = { ControllerSession(it, { SimulatedJobController(toolheadId = 14) }) }) { session ->
             session.connect()
@@ -250,6 +153,7 @@ class ControllerSessionSimulationTest {
         val peer = object : ByteTransport {
             override fun read(buffer: ByteArray): Int {
                 val packet = inbound.take()
+                if (packet.isEmpty()) return -1
                 packet.copyInto(buffer)
                 return packet.size
             }

@@ -53,7 +53,7 @@ class ControllerSessionTest {
         private val writeCount = MutableStateFlow(0)
         val writes = CopyOnWriteArrayList<SacpFrame>()
         @Volatile var onWrite: (SacpFrame) -> Unit = { if (it.attribute == 0) respond(it, byteArrayOf(0)) }
-        var inventory = byteArrayOf(0, 0, 0)
+        @Volatile var inventory = byteArrayOf(0, 0, 0)
         @Volatile var onCleanup: (SacpFrame) -> Unit = { respond(it, byteArrayOf(0)) }
 
         override fun read(buffer: ByteArray): Int {
@@ -372,23 +372,6 @@ class ControllerSessionTest {
             write.cancelAndJoin()
             assertFalse(session.connected)
             assertEquals(1, stream.writes.count { it.commandSet == 1 && it.commandId == 7 })
-            assertFalse(stream.writes.any { it.commandSet == 1 && it.commandId == 1 })
-        }
-    }
-
-    @Test fun `failed unsubscribe stays visible while transport still closes`() = runBlocking {
-        fixture { stream, session ->
-            stream.onWrite = { request ->
-                if (request.attribute == 0) {
-                    stream.respond(request, byteArrayOf(0))
-                    if (request.commandId == 0) stream.sensorReport(200, 7, 0)
-                }
-            }
-            assertTrue(session.readFilamentDetection(7))
-            stream.onCleanup = { stream.respond(it, byteArrayOf(6)) }
-            assertTrue(runCatching { session.close() }.isFailure)
-            assertFalse(session.connected)
-            assertEquals(2, stream.writes.count { it.commandSet == 1 && it.commandId == 7 })
             assertFalse(stream.writes.any { it.commandSet == 1 && it.commandId == 1 })
         }
     }

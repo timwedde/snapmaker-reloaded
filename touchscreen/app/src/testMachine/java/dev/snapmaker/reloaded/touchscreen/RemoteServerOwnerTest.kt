@@ -121,7 +121,10 @@ class RemoteServerOwnerTest {
             val app = ApplicationProvider.getApplicationContext<Application>()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val foreground = CopyOnWriteArrayList<Boolean>()
-            val occupied = ServerSocket(0, 1, loopback)
+            val occupied = ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(loopback, 0), 1)
+            }
             val address = InetSocketAddress(loopback, occupied.localPort)
             val owner = RemoteServerOwner(app, scope, address, { foreground.add(it) })
             try {
@@ -134,7 +137,10 @@ class RemoteServerOwnerTest {
                 scope.coroutineContext[Job]!!.cancelAndJoin()
                 assertNull(owner.state.value.address)
                 assertEquals(listOf(true, false, true, false), foreground)
-                ServerSocket().use { it.bind(address) }
+                ServerSocket().use {
+                    it.reuseAddress = true
+                    it.bind(address)
+                }
             } finally { occupied.close(); scope.coroutineContext[Job]!!.cancelAndJoin() }
         }
     }

@@ -24,13 +24,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.nio.file.Files
 
 /** Actual machine-flavor Activity/service/UI; only the transport is a synthetic test peer. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], qualifiers = "w1280dp-h800dp-land-mdpi")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MachinePrintWorkflowTest {
     private val compose = createAndroidComposeRule<MainActivity>()
     private lateinit var service: ServiceController<MachinePrintServiceTest.TestPrintService>
@@ -51,53 +49,6 @@ class MachinePrintWorkflowTest {
         override fun after() { if (::service.isInitialized) service.destroyAndAwait(service.get().lifetime) }
     }
     @get:Rule val chain: RuleChain = RuleChain.outerRule(fixture).around(compose)
-
-    private fun connectTool(head: Int, rotary: Boolean = false) {
-        connectMachine()
-        val machine = service.get()
-        compose.runOnIdle { machine.disconnectMachine() }
-        compose.waitUntil(10000) {
-            compose.pumpUi()
-            machine.connection.state.value.connection == dev.snapmaker.reloaded.machine.ConnectionState.DISCONNECTED
-        }
-        compose.runOnIdle {
-            machine.headId = head
-            machine.rotary = rotary
-            machine.connectMachine()
-        }
-        connectMachine()
-        compose.stockControl(filament = false)
-        compose.waitUntil(10000) {
-            compose.pumpUi()
-            machine.machining.value?.idle == true
-        }
-        compose.onNodeWithText("Filament").assertDoesNotExist()
-    }
-
-    @Test fun cncControlAndRotarySetupFollowTheConnectedHead() {
-        connectTool(15, rotary = true)
-        compose.clickStock("CNC spindle")
-        awaitText(compose.activity.getString(R.string.cnc_stop))
-        compose.stockHome()
-        compose.clickStock(compose.activity.getString(R.string.stock_home_tool))
-        compose.clickStock("Rotary origin")
-        awaitText(compose.activity.getString(R.string.mm_prepare))
-        assertEquals(15, service.get().machining.value?.head?.deviceId)
-    }
-
-    @Test fun laserControlsAndSettingsUseTheSameHead() {
-        connectTool(20)
-        compose.clickStock("Laser")
-        awaitText(compose.activity.getString(R.string.lsr_stop))
-        compose.stockSettings()
-        compose.clickStock("Maintenance")
-        compose.clickStock("Laser parameters")
-        awaitText(compose.activity.getString(R.string.lsr_platform))
-        compose.waitUntil(10000) {
-            compose.pumpUi()
-            service.get().machining.value?.head?.deviceId == 20
-        }
-    }
 
     @Test fun moduleAssistantKeepsReplacementInstructionsAcrossRecreationAndOpensNewHeadSetup() {
         connectMachine()

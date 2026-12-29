@@ -11,6 +11,7 @@ import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 class EmergencyStopSessionTest {
@@ -46,7 +47,7 @@ class EmergencyStopSessionTest {
         @Volatile var holdNextButtonReply = false
         val buttonReplyHeld = CompletableDeferred<Unit>()
         val releaseButtonReply = CountDownLatch(1)
-        var opens = 0
+        val opens = AtomicInteger(0)
 
         private fun transport(controller: SimulatedJobController, log: MutableList<SacpFrame>) = intercept(
             target = controller,
@@ -95,7 +96,7 @@ class EmergencyStopSessionTest {
             },
         )
         val session: EmergencyStopSession = EmergencyStopSession(scope, transportFactory = {
-            when (opens++) {
+            when (opens.getAndIncrement()) {
                 0 -> transport(peer, requests)
                 1 -> transport(fresh, freshRequests)
                 else -> error("No automatic reconnect fixture")
@@ -144,12 +145,12 @@ class EmergencyStopSessionTest {
             assertFalse(f.session.state.value.connected)
             assertNull(f.session.state.value.pressed)
             assertTrue(f.peer.replacementState().transportClosed)
-            assertEquals(1, f.opens)
+            assertEquals(1, f.opens.get())
             rejects { f.session.restart() }
             f.session.reconnectAndVerify()
             assertEquals(EmergencyStopPhase.COMPLETE, f.session.state.value.phase)
             assertEquals(false, f.session.state.value.pressed)
-            assertEquals(2, f.opens)
+            assertEquals(2, f.opens.get())
             assertEquals(1, f.restartRequests())
         }
     }
@@ -183,7 +184,7 @@ class EmergencyStopSessionTest {
                 rejects { f.session.restart() }
                 assertEquals(EmergencyStopPhase.RECONNECT_REQUIRED, f.session.state.value.phase)
                 assertTrue(f.peer.replacementState().transportClosed)
-                assertEquals(1, f.opens)
+                assertEquals(1, f.opens.get())
                 rejects { f.session.restart() }
                 assertEquals(1, f.restartRequests())
                 f.session.reconnectAndVerify()
@@ -206,7 +207,7 @@ class EmergencyStopSessionTest {
             assertFalse(f.session.state.value.connected)
             assertEquals(EmergencyStopPhase.RECONNECT_REQUIRED, f.session.state.value.phase)
             assertEquals(1, f.restartRequests())
-            assertEquals(1, f.opens)
+            assertEquals(1, f.opens.get())
             assertTrue(f.peer.replacementState().transportClosed)
         }
     }
@@ -231,7 +232,7 @@ class EmergencyStopSessionTest {
                 }
                 assertFalse(f.session.state.value.connected)
                 assertNull(f.session.state.value.pressed)
-                assertEquals(2, f.opens)
+                assertEquals(2, f.opens.get())
                 assertEquals(1, f.restartRequests())
                 assertFalse(f.freshRequests.any { it.commandSet == 0x15 || it.isCommand(1, 3) })
             }

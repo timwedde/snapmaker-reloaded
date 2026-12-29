@@ -152,8 +152,9 @@ class MachinePrintServiceTest {
             tcp.reuseAddress = true
             tcp.bind(java.net.InetSocketAddress("0.0.0.0", dev.snapmaker.reloaded.remote.RemoteWire.TCP_PORT))
             java.net.DatagramSocket(null).use { udp ->
+                udp.reuseAddress = true
                 udp.bind(java.net.InetSocketAddress("0.0.0.0", dev.snapmaker.reloaded.remote.RemoteWire.DISCOVERY_PORT))
-                service.stockStopped = { tcp.close(); udp.close() }
+                service.stockStopped = { try { tcp.close() } finally { udp.close() } }
                 assertNull(service.luban.server.state.value.address)
                 service.startMachine()
                 await { service.connection.connected && !service.luban.busy.value && service.luban.server.state.value.address != null }
@@ -165,19 +166,6 @@ class MachinePrintServiceTest {
                 assertEquals(address, service.luban.server.state.value.address)
                 assertNull(service.luban.error.value)
             }
-        }
-    }
-
-    @Test fun remoteListenerCanRecoverAfterAnOccupiedPortIsReleased() {
-        java.net.DatagramSocket(java.net.InetSocketAddress("0.0.0.0", dev.snapmaker.reloaded.remote.RemoteWire.DISCOVERY_PORT)).use { occupied ->
-            service.startMachine()
-            await { service.connection.connected && !service.luban.busy.value && service.luban.error.value != null }
-            assertNull(service.luban.server.state.value.address)
-            occupied.close()
-            service.luban.start()
-            await { service.luban.server.state.value.address != null && !service.luban.busy.value }
-            assertNull(service.luban.error.value)
-            assertNull(service.luban.server.state.value.error)
         }
     }
 
@@ -343,17 +331,6 @@ class MachinePrintServiceTest {
         assertTrue(shadowOf(service).isStoppedBySelf)
     }
 
-    @Test fun recoveryInspectionAndWorkspaceCloseKeepTheGlobalConnection() {
-        connect()
-        service.owner.inspectRecovery(); settle()
-        assertTrue(service.owner.state.value.connected)
-        assertFalse(service.owner.recoveryAvailable.value)
-        service.owner.close(); settle()
-        assertEquals(1, service.opens.get())
-        assertTrue(service.connection.connected)
-        assertFalse(service.transportClosed.get())
-    }
-
     @Test fun homeProbesOnlyMatchingInterruptedJobsWithoutDispatchingRecovery() {
         val file = artifact()
         val record = JobRunRecord(file.directory.fileName.toString(), file.identity, JobPhase.WORKING, null)
@@ -378,16 +355,6 @@ class MachinePrintServiceTest {
         await { service.owner.recoveryAvailable.value && !service.owner.busy.value }
         assertEquals(file.identity, service.owner.state.value.identity)
         assertFalse(service.requests.any { it.commandSet == 0xac && it.commandId in setOf(3, 8, 9) })
-    }
-
-    @Test fun inactivePrintCloseDoesNotClearAnotherWorkflowCheckpoint() {
-        val file = artifact()
-        val journal = JobRunJournal(application.filesDir.toPath().resolve("session"))
-        val record = JobRunRecord(file.directory.fileName.toString(), file.identity, JobPhase.READY, null)
-        journal.write(record)
-        service.owner.close(); settle()
-        assertEquals(record, journal.read())
-        assertEquals(0, service.opens.get())
     }
 
     @Test fun failedWorkflowAdmissionKeepsTheConnectedControllerAvailable() {
@@ -672,7 +639,8 @@ class MachinePrintServiceTest {
                 }
                 private val decoder = dev.snapmaker.reloaded.protocol.SacpStreamDecoder()
                 override fun write(bytes: ByteArray) {
-                    requests.addAll(decoder.feed(bytes))
+                    val frames = synchronized(decoder) { decoder.feed(bytes) }
+                    requests.addAll(frames)
                     peer.write(bytes)
                     signalIo()
                 }

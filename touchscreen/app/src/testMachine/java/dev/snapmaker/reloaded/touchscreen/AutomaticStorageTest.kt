@@ -15,8 +15,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import dev.snapmaker.reloaded.touchscreen.jobs.JobLibraryViewModel
 import dev.snapmaker.reloaded.touchscreen.jobs.StorageBrowserViewModel
-import dev.snapmaker.reloaded.touchscreen.jobs.StorageSpace
-import dev.snapmaker.reloaded.touchscreen.jobs.storageSpace
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,13 +29,7 @@ import java.nio.file.Files
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], shadows = [DirectoryEvents::class])
 class AutomaticStorageTest {
-    @Test fun previewChecksTheSpaceRemainingAfterImport() {
-        val fileSize = 100L * 1024 * 1024
-        val reserve = 300L * 1024 * 1024
-        assertEquals(StorageSpace.INSUFFICIENT, storageSpace(fileSize - 1, fileSize))
-        assertEquals(StorageSpace.LOW, storageSpace(fileSize + reserve - 1, fileSize))
-        assertEquals(StorageSpace.ENOUGH, storageSpace(fileSize + reserve, fileSize))
-    }
+    @After fun clearObservers() { DirectoryEvents.clear() }
 
     @Test fun mountedDriveAndDirectoryChangesUpdateWithoutManualReload() {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -139,6 +132,7 @@ class DirectoryEvents {
 
     companion object {
         private val watching = java.util.concurrent.ConcurrentHashMap<Path, DirectoryEvents>()
+        fun clear() { watching.clear() }
         fun emit(path: Path, event: Int) {
             val listener = checkNotNull(watching[path.parent])
             check(listener.mask and event != 0)

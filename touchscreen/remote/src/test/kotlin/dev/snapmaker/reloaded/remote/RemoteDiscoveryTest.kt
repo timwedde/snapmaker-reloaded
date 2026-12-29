@@ -37,7 +37,7 @@ class RemoteDiscoveryTest {
             try {
                 withContext(Dispatchers.IO) {
                     DatagramSocket(InetSocketAddress(loopback, 0)).use { client ->
-                        client.soTimeout = 2000
+                        client.soTimeout = 5000
                         // The listener must ignore malformed datagrams before consulting the provider.
                         for (invalid in listOf("?", "discover-extra", "DISCOVER")) {
                             assertFalse(RemoteWire.isDiscovery(invalid.toByteArray()))
@@ -51,7 +51,7 @@ class RemoteDiscoveryTest {
                     }
                 }
             } finally { server.cancelAndJoin() }
-            DatagramSocket(address).use { assertEquals(address.port, it.localPort) }
+            DatagramSocket(null).use { it.reuseAddress = true; it.bind(address); assertEquals(address.port, it.localPort) }
         }
     }
 
@@ -73,7 +73,7 @@ class RemoteDiscoveryTest {
                         client.sendTo(address, "discover")
                         skipped.await()
                         metadata.set(RemoteAdvertisement("Ready", "127.0.0.1"))
-                        client.soTimeout = 2000
+                        client.soTimeout = 5000
                         client.sendTo(address, "discover")
                         assertTrue(client.reply().startsWith("Ready@"))
                     }

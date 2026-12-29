@@ -9,21 +9,22 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 class MaintenanceOffsetsTest {
     private class Fixture(scenario: JobScenario = JobScenario.NORMAL, toolheadId: Int = 13) :
         BaseSessionFixture(scenario = scenario, toolheadId = toolheadId) {
         val written = CompletableDeferred<Unit>()
-        var effects = 0
-        var liveCompletionsAcknowledged = 0
+        val effects = AtomicInteger(0)
+        val liveCompletionsAcknowledged = AtomicInteger(0)
         private val transport = intercept(
             log = null,
             onOutgoing = { frame ->
                 if (frame.attribute == 0 && (frame.isCommand(0xa0, 0x15) || frame.isCommand(0x10, 7))) {
-                    effects++
+                    effects.incrementAndGet()
                     written.complete(Unit)
                 }
-                if (frame.attribute == 1 && frame.isCommand(0xa0, 0x19)) liveCompletionsAcknowledged++
+                if (frame.attribute == 1 && frame.isCommand(0xa0, 0x19)) liveCompletionsAcknowledged.incrementAndGet()
                 frame
             },
         )
@@ -43,8 +44,8 @@ class MaintenanceOffsetsTest {
             val expected = FixedPoint(250)
             assertEquals(baseline.copy(liveZ = baseline.liveZ + (Extruder.LEFT to expected)), fixture.session.state.value.offsets)
             assertEquals(coordinates, fixture.session.state.value.coordinates)
-            assertEquals(1, fixture.liveCompletionsAcknowledged)
-            assertEquals(1, fixture.effects)
+            assertEquals(1, fixture.liveCompletionsAcknowledged.get())
+            assertEquals(1, fixture.effects.get())
         }
     }
 
@@ -66,7 +67,7 @@ class MaintenanceOffsetsTest {
             assertEquals(baseline.rightNozzle!![MotionAxis.Z], right[MotionAxis.Z])
             assertEquals(FixedPoint(26080), right[MotionAxis.X])
             rejects { fixture.session.setRightNozzleOffset(MotionAxis.Z, FixedPoint(-1500)) }
-            assertEquals(2, fixture.effects)
+            assertEquals(2, fixture.effects.get())
             assertNull(fixture.session.state.value.offsets)
         }
     }
@@ -80,7 +81,7 @@ class MaintenanceOffsetsTest {
             fixture.peer.reportFault(FaultNotification.Raised(MachineFault(0, 0, 1), listOf(8)))
             fixture.session.state.first { it.faults?.restrictions == listOf(8) }
             rejects { fixture.session.setLiveZOffset(Extruder.LEFT, FixedPoint(100)) }
-            assertEquals(0, fixture.effects)
+            assertEquals(0, fixture.effects.get())
             assertNull(fixture.session.state.value.offsets)
         }
     }

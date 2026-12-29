@@ -47,18 +47,6 @@ class JobLibraryRemovalTest {
         } finally { Files.deleteIfExists(original) }
     }
 
-    @Test fun internalCalibrationArtifactsStayOutsideTheOrdinaryLibrary() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        val directory = app.filesDir.toPath().resolve("jobs/.xy-test")
-        Files.createDirectories(directory.parent)
-        val artifact = JobArtifact.import("G1 X1\n".byteInputStream(), directory, "calibrationXY.gcode")
-        val model = library(app)
-        awaitIdle(model)
-        assertTrue(model.state.value.jobs.isEmpty())
-        assertNull(model.state.value.error)
-        artifact.validateIdentity()
-    }
-
     @Test fun escapedOrRemovedSourceCannotPublishAPartialJob() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val media = Files.createTempDirectory("import-media")

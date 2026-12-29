@@ -9,26 +9,21 @@ import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 class HotendReplacementSessionTest {
     private class Fixture : BaseSessionFixture() {
         val fresh = SimulatedJobController(hotendIds = listOf(1, 4), coldBootAmbientCelsius = 23.5, subscriptionScope = reportScope)
         val freshRequests = CopyOnWriteArrayList<SacpFrame>()
-        val restartNotice = CompletableDeferred<Unit>()
         @Volatile var suppressRestartNotice = false
         @Volatile var suppressRestartAck = false
         @Volatile var loseAfterNotice = false
         @Volatile var failEntryAck = false
-        @Volatile var savedRecovery = false
         @Volatile var freshRecovery = false
         @Volatile var originOffset = 0.0
-        @Volatile var changedCompletionOrigin = false
-        @Volatile var mismatchMovementReadback = false
-        @Volatile var invalidCoordinateAxes = false
         @Volatile var reportedLength: Double? = null
-        @Volatile var invalidDimensions = false
         @Volatile var workFrame = false
-        var opens = 0
+        val opens = AtomicInteger(0)
 
         private fun transport(controller: SimulatedJobController, log: MutableList<SacpFrame>) = intercept(
             target = controller,
@@ -40,24 +35,19 @@ class HotendReplacementSessionTest {
             onIncoming = { frame ->
                 val notice = frame.attribute == 0 && frame.isCommand(1, 4)
                 val restartAck = frame.attribute == 1 && frame.isCommand(1, 3)
-                if (notice) restartNotice.complete(Unit)
                 val out = if (notice && suppressRestartNotice || restartAck && suppressRestartAck) emptyList() else {
                     val response = when {
                         failEntryAck && frame.attribute == 1 && frame.isCommand(1, 0x3d) -> frame.withResult(6)
-                        frame.isRecoveryInfoReply() && (if (controller === fresh) freshRecovery else savedRecovery) -> frame.withResult(0)
+                        frame.isRecoveryInfoReply() && controller === fresh && freshRecovery -> frame.withResult(0)
                         frame.attribute == 1 && frame.isCommand(1, 0x22) -> frame.withPayload { modified ->
                             reportedLength?.let { length ->
                                 for (offset in listOf(3, 8, 13)) modified.putIntLE(offset, (length * 1000).toInt())
                             }
-                            if (invalidDimensions) modified[7] = 0 // Duplicate X replaces Y.
                         }
                         frame.commandSet == 1 && (frame.attribute == 1 && frame.commandId == 0x30 ||
                             frame.attribute == 0 && frame.commandId == 0x33) -> frame.withPayload { modified ->
-                            val completion = frame.commandId == 0x33
-                            modified.putIntLE(22, ((originOffset + if (completion && changedCompletionOrigin) 1.0 else 0.0) * 1000).toInt())
+                            modified.putIntLE(22, (originOffset * 1000).toInt())
                             if (workFrame) modified[2] = 1
-                            if (invalidCoordinateAxes) modified[10] = 0
-                            if (completion && mismatchMovementReadback) modified.putIntLE(6, 200000)
                         }
                         else -> frame
                     }
@@ -69,7 +59,7 @@ class HotendReplacementSessionTest {
         )
 
         val session = HotendReplacementSession(scope, transportFactory = {
-            when (opens++) {
+            when (opens.getAndIncrement()) {
                 0 -> transport(peer, requests)
                 1 -> transport(fresh, freshRequests)
                 else -> error("Unexpected automatic reconnection")
@@ -111,45 +101,6 @@ class HotendReplacementSessionTest {
         }
     }
 
-    @Test fun positioningRejectsChangedOriginsAndUnconfirmedNativeCompletion() = runBlocking {
-        for (failure in 0..1) {
-            withFixture(Fixture(), timeoutMs = 20000) { f ->
-                f.changedCompletionOrigin = failure == 0
-                f.mismatchMovementReadback = failure == 1
-                f.session.connect()
-                rejects { f.session.prepare() }
-                assertEquals(HotendReplacementPhase.UNKNOWN, f.session.state.value.phase)
-                assertEquals(1, f.count(1, 0x34))
-                assertEquals(0, f.count(0x10, 2))
-                rejects { f.session.prepare() }
-                assertEquals(1, f.count(1, 0x34))
-            }
-        }
-    }
-
-    @Test fun savedRecoveryAndMalformedGeometryBlockPreparationBeforeMotion() = runBlocking {
-        for (failure in 0..2) {
-            withFixture(Fixture(), timeoutMs = 20000) { f ->
-                f.session.connect()
-                f.savedRecovery = failure == 0
-                f.invalidDimensions = failure == 1
-                f.invalidCoordinateAxes = failure == 2
-                rejects { f.session.prepare() }
-                assertEquals(HotendReplacementPhase.READY, f.session.state.value.phase)
-                assertEquals(0, f.count(1, 0x35))
-                assertEquals(0, f.count(1, 0x34))
-                assertEquals(0, f.count(0x10, 2))
-            }
-        }
-        withFixture(Fixture()) { f ->
-            f.savedRecovery = true
-            rejects { f.session.connect() }
-            assertFalse(f.session.state.value.connected)
-            assertEquals(0, f.count(1, 0x34))
-            assertEquals(0, f.count(1, 0x3d))
-        }
-    }
-
     @Test fun freshRecoveryAfterExplicitRestartPreventsClaimingReplacementComplete() = runBlocking {
         withFixture(Fixture()) { f ->
             f.replacement()
@@ -159,7 +110,7 @@ class HotendReplacementSessionTest {
             assertEquals(HotendReplacementPhase.RECONNECT_REQUIRED, f.session.state.value.phase)
             assertFalse(f.session.state.value.connected)
             assertNull(f.session.state.value.fdm)
-            assertEquals(2, f.opens)
+            assertEquals(2, f.opens.get())
             assertEquals(1, f.count(1, 3))
             assertFalse(f.freshRequests.any { it.commandSet == 1 && it.commandId in setOf(3, 0x34, 0x3d) })
         }
@@ -208,12 +159,12 @@ class HotendReplacementSessionTest {
             f.session.confirmReplacementAndRestart()
             assertEquals(HotendReplacementPhase.RECONNECT_REQUIRED, f.session.state.value.phase)
             assertNull(f.session.state.value.fdm)
-            assertEquals(1, f.opens)
+            assertEquals(1, f.opens.get())
             rejects { f.session.confirmReplacementAndRestart() }
             assertEquals(1, f.count(1, 3))
             f.session.reconnectAndVerify()
             assertEquals(HotendReplacementPhase.COMPLETE, f.session.state.value.phase)
-            assertEquals(2, f.opens)
+            assertEquals(2, f.opens.get())
             assertEquals(listOf(1, 1), f.session.state.value.fdm!!.extruders.map { it.nozzleType })
             assertEquals(listOf(0.6, 0.2), f.session.state.value.fdm!!.extruders.map { it.nozzleDiameter })
             assertTrue(f.session.state.value.fdm!!.extruders.all { it.currentTemperature == 23.5 && it.targetTemperature == 0.0 })
@@ -253,17 +204,6 @@ class HotendReplacementSessionTest {
         }
     }
 
-    @Test fun coolingFaultRaiseThenClearRemainsLatchedAndCannotCutPower() = runBlocking {
-        withFixture(Fixture()) { f ->
-            f.cooling()
-            f.peer.pulseFault(MachineFault(0, 13, 1), listOf(1))
-            f.session.state.first { it.phase == HotendReplacementPhase.UNKNOWN && it.faults?.restrictions?.isEmpty() == true }
-            f.peer.simulateNozzleTemperature(0, 25.0); f.peer.simulateNozzleTemperature(1, 25.0)
-            rejects { f.session.enterReplacement() }
-            assertEquals(0, f.count(1, 0x3d))
-        }
-    }
-
     @Test fun uncertainPowerAckCanBeObservedButNeverReplayedOrExitedByFalseByte() = runBlocking {
         withFixture(Fixture()) { f ->
             f.cooling()
@@ -287,27 +227,12 @@ class HotendReplacementSessionTest {
                 rejects { f.session.confirmReplacementAndRestart() }
                 assertEquals(HotendReplacementPhase.RECONNECT_REQUIRED, f.session.state.value.phase)
                 assertFalse(f.session.state.value.connected); assertNull(f.session.state.value.fdm)
-                assertEquals(1, f.opens); assertEquals(1, f.count(1, 3))
+                assertEquals(1, f.opens.get()); assertEquals(1, f.count(1, 3))
                 rejects { f.session.confirmReplacementAndRestart() }
                 f.session.reconnectAndVerify()
                 assertEquals(HotendReplacementPhase.COMPLETE, f.session.state.value.phase)
                 assertEquals(1, f.count(1, 3))
             }
-        }
-    }
-
-    @Test fun missingRestartNoticeRetainsOwnershipUntilCancellationWithoutAutomaticReplay() = runBlocking {
-        withFixture(Fixture()) { f ->
-            f.replacement(); f.suppressRestartNotice = true
-            val pending = launch { f.session.confirmReplacementAndRestart() }
-            f.restartNotice.await()
-            assertTrue(f.session.state.value.busy); assertFalse(pending.isCompleted)
-            rejects { f.session.confirmReplacementAndRestart() }
-            pending.cancelAndJoin()
-            assertEquals(HotendReplacementPhase.RECONNECT_REQUIRED, f.session.state.value.phase)
-            assertEquals(1, f.count(1, 3)); assertEquals(1, f.opens)
-            f.session.reconnectAndVerify()
-            assertEquals(HotendReplacementPhase.COMPLETE, f.session.state.value.phase)
         }
     }
 

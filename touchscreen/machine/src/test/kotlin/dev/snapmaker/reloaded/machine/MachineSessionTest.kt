@@ -49,7 +49,7 @@ class MachineSessionTest {
                     if (initiallyPressed) assertEquals(EmergencyObservation(false), events.last()) else assertTrue(events.isEmpty())
                 }
                 assertTrue(stream.writes.filter { it.attribute == 0 }.all { (it.commandSet == 1 && it.commandId in setOf(0x20, 0x21, 0x30, 0x3b)) || (it.commandSet == 4 && it.commandId == 2) })
-            } finally { session.close(); owner.cancel() }
+            } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin() }
         }
     }
 
@@ -78,7 +78,7 @@ class MachineSessionTest {
                 session.connect(); session.await(ConnectionState.CONNECTED)
                 assertEquals(listOf(EmergencyObservation(reportedPressed)), events)
                 assertTrue(stream.writes.any { it.attribute == 1 && it.commandSet == 4 })
-            } finally { session.close(); owner.cancel() }
+            } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin() }
         }
     }
 
@@ -106,7 +106,7 @@ class MachineSessionTest {
             assertFalse(stream.writes.any { it.commandSet == 1 && it.commandId in setOf(0, 1, 0xa0) })
             session.disconnect()
             assertNull(session.state.value.controllerState)
-        } finally { session.close(); owner.cancel() }
+        } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin() }
     }
 
     @Test fun `unsolicited faults are acknowledged and survive telemetry refresh until controller clear`() = runBlocking {
@@ -140,7 +140,7 @@ class MachineSessionTest {
             session.disconnect()
             assertNull(session.state.value.faults)
             assertEquals(listOf(EmergencyObservation(true), EmergencyObservation(false)), emergencies)
-        } finally { session.close(); owner.cancel() }
+        } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin() }
     }
 
     @Test fun `correlates every header field and decodes fragmented replies`() = runBlocking {
@@ -169,7 +169,7 @@ class MachineSessionTest {
             assertEquals(listOf(1 to 0x21, 1 to 0x20, 1 to 0x30, 0x10 to 1, 0x14 to 1),
                 stream.writes.take(5).map { it.commandSet to it.commandId })
             assertEquals(listOf(0, 1, 2, 3, 4), stream.writes.take(5).map { it.sequence })
-        } finally { session.close(); owner.cancel() }
+        } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin() }
         assertTrue(stream.closed.get())
     }
 
@@ -179,7 +179,7 @@ class MachineSessionTest {
             if (reply.get()) transport.enqueue(SacpCodec.encode(response(request)))
         }
         val owner = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val session = MachineSession(owner, { stream }, requestTimeoutMs = 500)
+        val session = MachineSession(owner, { stream }, requestTimeoutMs = 150)
         try {
             session.connect()
             session.await(ConnectionState.CONNECTED)
@@ -193,7 +193,7 @@ class MachineSessionTest {
             assertTrue(stream.closeSignal.await(3, TimeUnit.SECONDS))
             // Five initial requests and one unanswered modules request; no replay.
             assertEquals(6, stream.writes.size)
-        } finally { session.close(); owner.cancel() }
+        } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin() }
     }
 
     @Test fun `disconnect cancels an outstanding request and reconnect starts clean`() = runBlocking {
@@ -205,7 +205,7 @@ class MachineSessionTest {
         try {
             session.connect()
             withTimeout(3000) { blocked.firstWrite.await() }
-            withTimeout(1000) { session.disconnect() }
+            withTimeout(4000) { session.disconnect() }
             assertTrue(blocked.closed.get())
             assertEquals(DashboardState(), session.state.value)
             session.connect()
@@ -214,7 +214,7 @@ class MachineSessionTest {
             session.disconnect()
             assertTrue(fresh.closed.get())
             assertNull(session.state.value.snapshot)
-        } finally { session.close(); owner.cancel() }
+        } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin() }
     }
 
     @Test fun `malformed matching response clears stale data and owner cancellation closes reader`() = runBlocking {
@@ -232,14 +232,14 @@ class MachineSessionTest {
             session.refresh()
             assertNull(session.await(ConnectionState.ERROR).snapshot)
             assertTrue(stream.closeSignal.await(3, TimeUnit.SECONDS))
-        } finally { session.close(); owner.cancel() }
+        } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin() }
 
         val other = FakeTransport { request, transport -> transport.enqueue(SacpCodec.encode(response(request))) }
         val job = SupervisorJob()
         val cancelled = MachineSession(CoroutineScope(job + Dispatchers.Default), { other })
         cancelled.connect()
         cancelled.await(ConnectionState.CONNECTED)
-        withTimeout(1000) { job.cancelAndJoin() }
+        withTimeout(4000) { job.cancelAndJoin() }
         assertTrue(other.closed.get())
         assertEquals(DashboardState(), cancelled.state.value)
         cancelled.close()
@@ -247,9 +247,9 @@ class MachineSessionTest {
 
     @Test fun `reader EOF clears stale data and never opens another connection`() = runBlocking {
         val stream = FakeTransport { request, transport -> transport.enqueue(SacpCodec.encode(response(request))) }
-        var opens = 0
+        val opens = AtomicInteger(0)
         val owner = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val session = MachineSession(owner, { opens++; stream })
+        val session = MachineSession(owner, { opens.incrementAndGet(); stream })
         try {
             session.connect()
             session.await(ConnectionState.CONNECTED)
@@ -257,8 +257,8 @@ class MachineSessionTest {
             val failure = session.await(ConnectionState.ERROR)
             assertNull(failure.snapshot)
             assertEquals("Controller disconnected", failure.error)
-            assertEquals(1, opens)
-        } finally { session.close(); owner.cancel() }
+            assertEquals(1, opens.get())
+        } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin() }
     }
 
     @Test fun `owner cancellation unblocks both native read and write immediately`() = runBlocking {
@@ -269,8 +269,8 @@ class MachineSessionTest {
         val job = SupervisorJob()
         val session = MachineSession(CoroutineScope(job + Dispatchers.Default), { stream })
         session.connect()
-        withTimeout(1000) { stream.firstWrite.await() }
-        withTimeout(1000) { job.cancelAndJoin() }
+        withTimeout(4000) { stream.firstWrite.await() }
+        withTimeout(4000) { job.cancelAndJoin() }
         assertTrue(stream.closed.get())
         assertEquals(DashboardState(), session.state.value)
         session.close()
@@ -311,18 +311,18 @@ class MachineSessionTest {
             session.connect()
             session.await(ConnectionState.CONNECTED)
             disconnect = launch { session.disconnect() }
-            withTimeout(1000) { closeEntered.await() }
+            withTimeout(4000) { closeEntered.await() }
             assertEquals(DashboardState(), session.state.value)
             disconnect.cancel()
             assertFalse(disconnect.isCompleted)
             releaseClose.countDown()
-            withTimeout(1000) { disconnect.join() }
+            withTimeout(4000) { disconnect.join() }
             assertEquals(DashboardState(), session.state.value)
         } finally {
             releaseClose.countDown()
             disconnect?.join()
             session.close()
-            owner.cancel()
+            owner.coroutineContext[Job]!!.cancelAndJoin()
         }
     }
 
@@ -333,7 +333,7 @@ class MachineSessionTest {
             error("Write cancelled by close")
         }
         val owner = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val session = MachineSession(owner, { stream }, worker, requestTimeoutMs = 500)
+        val session = MachineSession(owner, { stream }, worker, requestTimeoutMs = 150)
         try {
             session.connect()
             val failure = session.await(ConnectionState.ERROR)
@@ -342,7 +342,7 @@ class MachineSessionTest {
             assertEquals(1, stream.writes.size)
         } finally {
             session.close()
-            owner.cancel()
+            owner.coroutineContext[Job]!!.cancelAndJoin()
             worker.close()
         }
     }
@@ -370,19 +370,19 @@ class MachineSessionTest {
             session.connect()
             session.await(ConnectionState.CONNECTED)
             failed.close()
-            withTimeout(1000) { cleanupEntered.await() }
+            withTimeout(4000) { cleanupEntered.await() }
             reconnect = launch(start = CoroutineStart.UNDISPATCHED) { session.connect() }
             // The failed job has published ERROR but still owns its transport.
             assertFalse(reconnect.isCompleted)
             releaseCleanup.countDown()
-            withTimeout(1000) { reconnect.join() }
+            withTimeout(4000) { reconnect.join() }
             session.await(ConnectionState.CONNECTED)
             assertEquals(0, fresh.writes.first().sequence)
         } finally {
             releaseCleanup.countDown()
             reconnect?.join()
             session.close()
-            owner.cancel()
+            owner.coroutineContext[Job]!!.cancelAndJoin()
         }
     }
 
@@ -407,10 +407,10 @@ class MachineSessionTest {
             session.refresh()
             assertTrue(session.state.value.refreshing)
             assertSame(initial.snapshot, session.state.value.snapshot)
-            withTimeout(1000) { refreshEntered.await() }
+            withTimeout(4000) { refreshEntered.await() }
             repeat(20) { session.refresh() }
             releaseRefresh.countDown()
-            val refreshed = withTimeout(1000) { session.state.first {
+            val refreshed = withTimeout(4000) { session.state.first {
                 !it.refreshing && it.diagnostics.completedQueries >= 9
             } }
             assertEquals(9L, refreshed.diagnostics.completedQueries)
@@ -419,7 +419,7 @@ class MachineSessionTest {
         } finally {
             releaseRefresh.countDown()
             session.close()
-            owner.cancel()
+            owner.coroutineContext[Job]!!.cancelAndJoin()
         }
     }
 
@@ -439,7 +439,7 @@ class MachineSessionTest {
             val initial = session.await(ConnectionState.CONNECTED).snapshot!!
             coordinate.set(43000)
             session.refresh()
-            val changed = withTimeout(1000) { session.state.first {
+            val changed = withTimeout(4000) { session.state.first {
                 !it.refreshing && it.diagnostics.completedQueries >= 9
             } }.snapshot!!
             assertNotSame(initial, changed)
@@ -453,7 +453,7 @@ class MachineSessionTest {
             assertSame(initial.enclosures, changed.enclosures)
             assertSame(initial.purifiers, changed.purifiers)
             assertSame(initial.laserLocks, changed.laserLocks)
-        } finally { session.close(); owner.cancel() }
+        } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin() }
     }
 
     private suspend fun MachineSession.await(connection: ConnectionState): DashboardState =

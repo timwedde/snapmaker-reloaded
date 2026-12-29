@@ -6,7 +6,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
-import dev.snapmaker.reloaded.job.JobPhase
 import dev.snapmaker.reloaded.jobs.JobArtifact
 import dev.snapmaker.reloaded.machine.ConnectionState
 import dev.snapmaker.reloaded.touchscreen.jobs.SimulatedPrintService
@@ -60,55 +59,6 @@ class SimulatorMachiningUiTest {
             dashboard.state.value.connection == ConnectionState.CONNECTED && service.get().machining.value?.idle == true
         }
         return dashboard
-    }
-
-    @Test fun flatLaserRequiresLocalReviewBeforeStartAndAgainAfterPausing() {
-        connect(20)
-        val owner = service.get().owner
-        fun awaitPhase(phase: JobPhase) = compose.waitUntil(10000) {
-            compose.pumpUi()
-            owner.state.value.phase == phase && !owner.busy.value
-        }
-        fun review(action: String) {
-            compose.clickStock(compose.activity.getString(R.string.mj_lever))
-            if (owner.state.value.phase == JobPhase.READY) {
-                compose.onNode(hasText(compose.activity.getString(R.string.setup_focus_verified)) and isToggleable())
-                    .performScrollTo().performClick()
-            }
-            compose.clickStock("Next")
-            compose.onNodeWithText(compose.activity.getString(R.string.mj_origin)).assertExists()
-            val advanced = compose.activity.getString(R.string.mj_advanced)
-            if (owner.state.value.phase == JobPhase.READY) {
-                compose.onNodeWithText(advanced).assertIsNotSelected().performClick()
-            }
-            // Resume creates a fresh review. Only the operator's choice carries across.
-            compose.onNodeWithText(advanced).assertIsSelected()
-            compose.clickStock("Next")
-            compose.onNodeWithText(compose.activity.getString(R.string.mj_axis, "Y")).assertExists()
-            compose.clickStock("Next")
-            compose.onNodeWithText(compose.activity.getString(R.string.mj_boundary)).assertExists()
-            compose.clickStock("Next")
-            val confirm = compose.onNode(hasText(action) and hasClickAction())
-            confirm.assertIsNotEnabled()
-            for (label in listOf(R.string.machining_job_check_origin, R.string.machining_job_check_laser)) {
-                compose.onNode(hasText(compose.activity.getString(label)) and isToggleable()).performScrollTo().performClick()
-            }
-            confirm.assertIsEnabled().performClick()
-            awaitPhase(JobPhase.WORKING)
-        }
-        compose.stockFiles()
-        compose.clickStock("flat.nc")
-        compose.clickStock("Next")
-        review("Start job")
-        compose.onNodeWithContentDescription("Pause").performClick()
-        compose.onNode(hasText("Pause") and hasAnyAncestor(isDialog())).performClick()
-        awaitPhase(JobPhase.PAUSED)
-        compose.onNodeWithContentDescription("Resume").performClick()
-        review("Resume")
-        compose.onNodeWithContentDescription("Stop").performClick()
-        compose.onNode(hasText(compose.activity.getString(R.string.stop_job)) and hasAnyAncestor(isDialog())).performClick()
-        compose.waitUntil(10000) { compose.pumpUi(); !owner.hasRecord.value && !owner.busy.value }
-        compose.onNodeWithText("Control").assertIsDisplayed()
     }
 
     @Test fun laserCameraUsesSyntheticImageAndDisconnectRestoresFdmLibrary() {

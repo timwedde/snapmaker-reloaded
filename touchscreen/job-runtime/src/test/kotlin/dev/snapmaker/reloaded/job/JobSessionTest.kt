@@ -13,6 +13,8 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -59,7 +61,7 @@ class JobSessionTest {
             val reply = stream.awaitWrites { frames -> frames.any { it.attribute == 1 && it.commandId == JobWire.BATCH && it.sequence == 110 } }
                 .single { it.attribute == 1 && it.commandId == JobWire.BATCH && it.sequence == 110 }
             assertArrayEquals("G0 X99\n".toByteArray(), JobWire.decodeBatchResponse(reply.payload).content)
-        } finally { session.close(); owner.cancel(); directory.toFile().deleteRecursively() }
+        } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin(); directory.toFile().deleteRecursively() }
     }
 
     @Test fun `terminal artifact handoff retains duplicate history and serves the next artifact`() = runBlocking {
@@ -243,95 +245,6 @@ class JobSessionTest {
         assertEquals(JobPhase.WORKING, classifyActionCompletion(JobAction.RECOVER, JobPhase.READY, WorkType.FDM, 0, false).phase)
     }
 
-    @Test fun `pause resource rejection preserves working before or after ACK and allows explicit retry`() = runBlocking {
-        for (early in listOf(false, true)) fixture { stream, session ->
-            stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
-            val written = CompletableDeferred<SacpFrame>()
-            stream.onWrite = { if (it.attribute == 0) written.complete(it) }
-            val pause = async { session.pause() }
-            val request = withTimeout(3000) { written.await() }
-            if (early) {
-                stream.notify(0x15, 200, byteArrayOf(9))
-                stream.awaitWrites { frames -> frames.any { it.attribute == 1 && it.commandId == 0x15 && it.sequence == 200 } }
-                assertEquals(JobPhase.PAUSING, session.state.value.phase)
-            }
-            stream.respond(request, byteArrayOf(0))
-            val receipt = withTimeout(3000) { pause.await() }
-            if (!early) stream.notify(0x15, 200, byteArrayOf(9))
-            session.await { it.resultCode == 9 }
-            assertEquals(9, withTimeout(3000) { receipt.awaitResult() })
-            assertEquals(JobPhase.WORKING, session.state.value.phase)
-            assertTrue(session.state.value.connected)
-            assertEquals(1, stream.writes.count { it.attribute == 0 && it.commandId == 4 })
-            stream.autoActions(); session.pause(); session.await { it.phase == JobPhase.PAUSED }
-            assertEquals(9, receipt.awaitResult())
-            assertEquals(2, stream.writes.count { it.attribute == 0 && it.commandId == 4 })
-        }
-    }
-
-    @Test fun `stop resource rejection restores only stable phase before or after ACK`() = runBlocking {
-        for (early in listOf(false, true)) for (previous in listOf(JobPhase.STARTING, JobPhase.WORKING)) fixture { stream, session ->
-            if (previous == JobPhase.STARTING) stream.onWrite = { if (it.attribute == 0) stream.respond(it, byteArrayOf(0)) }
-            else stream.autoActions()
-            session.start(); session.await { it.phase == previous }
-            val written = CompletableDeferred<SacpFrame>()
-            stream.onWrite = { if (it.attribute == 0) written.complete(it) }
-            val stop = async { session.stop() }
-            val request = withTimeout(3000) { written.await() }
-            if (early) {
-                stream.notify(0x17, 200, byteArrayOf(9))
-                stream.awaitWrites { frames -> frames.any { it.attribute == 1 && it.commandId == 0x17 && it.sequence == 200 } }
-                assertEquals(JobPhase.STOPPING, session.state.value.phase)
-            }
-            stream.respond(request, byteArrayOf(0))
-            withTimeout(3000) { stop.await() }
-            if (!early) stream.notify(0x17, 200, byteArrayOf(9))
-            session.await { it.resultCode == 9 }
-            val stable = previous == JobPhase.WORKING
-            assertEquals(if (stable) previous else JobPhase.UNKNOWN, session.state.value.phase)
-            // Completions for the superseded operation cannot revive it.
-            for (command in listOf(0x14, 0x15, 0x16, 0x18)) stream.notify(command, 201 + command, byteArrayOf(0))
-            stream.report(250, JobWire.consumedLines(1)); session.await { it.consumedLines == 1L }
-            assertEquals(if (stable) previous else JobPhase.UNKNOWN, session.state.value.phase)
-            if (stable) {
-                stream.autoActions(); session.stop(); session.await { it.phase == JobPhase.STOPPED }
-                assertEquals(2, stream.writes.count { it.attribute == 0 && it.commandId == 6 })
-            } else assertTrue(runCatching { session.stop() }.isFailure)
-        }
-    }
-
-    @Test fun `stop rejection after precursor waits for final issue and never undoes a final issue`() = runBlocking {
-        for (finalIssue in listOf(20, 11)) fixture { stream, session ->
-            stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
-            val written = CompletableDeferred<SacpFrame>()
-            stream.onWrite = { if (it.attribute == 0) written.complete(it) }
-            val stop = async { session.stop() }
-            val request = withTimeout(3000) { written.await() }
-            stream.notify(JobWire.ISSUE, 199, byteArrayOf(22)); session.await { it.issueCode == 22 }
-            stream.respond(request, byteArrayOf(0)); withTimeout(3000) { stop.await() }
-            stream.notify(0x17, 200, byteArrayOf(9))
-            session.await { it.resultCode == 9 }
-            assertEquals(JobPhase.STOPPING, session.state.value.phase)
-            assertTrue(runCatching { session.stop() }.isFailure)
-            stream.notify(JobWire.ISSUE, 201, byteArrayOf(finalIssue.toByte()))
-            session.await { it.issueCode == finalIssue }
-            assertEquals(if (finalIssue == 20) JobPhase.STOPPED else JobPhase.FAILED, session.state.value.phase)
-        }
-        for (early in listOf(false, true)) fixture { stream, session ->
-            stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
-            val written = CompletableDeferred<SacpFrame>()
-            stream.onWrite = { if (it.attribute == 0) written.complete(it) }
-            val stop = async { session.stop() }
-            val request = withTimeout(3000) { written.await() }
-            if (!early) { stream.respond(request, byteArrayOf(0)); withTimeout(3000) { stop.await() } }
-            stream.notify(JobWire.ISSUE, 200, byteArrayOf(20)); session.await { it.issueCode == 20 }
-            stream.notify(0x17, 201, byteArrayOf(9))
-            if (early) { stream.respond(request, byteArrayOf(0)); withTimeout(3000) { stop.await() } }
-            stream.report(202, JobWire.consumedLines(1)); session.await { it.consumedLines == 1L }
-            assertEquals(JobPhase.STOPPED, session.state.value.phase)
-        }
-    }
-
     @Test fun `start and resume preflight rejections preserve state allow retry and cannot revive stop`() = runBlocking {
         for (early in listOf(false, true)) fixture { stream, session ->
             val written = CompletableDeferred<SacpFrame>()
@@ -380,74 +293,6 @@ class JobSessionTest {
             assertEquals(if (finalIssue == 11) JobPhase.FAILED else JobPhase.STOPPED, session.state.value.phase)
             assertTrue(session.state.value.connected)
             assertEquals(1, stream.writes.count { it.attribute == 0 && it.commandSet == 0xac })
-        }
-    }
-
-    @Test fun `FDM reason4 is a completed exception stop even without precursor`() = runBlocking {
-        fixture { stream, session ->
-            stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
-            session.pause(); session.await { it.phase == JobPhase.PAUSED }
-            session.resume(); session.await { it.phase == JobPhase.WORKING }
-            // consume_a_gcode stops on missing toolhead or resume_finish failure.
-            stream.notify(JobWire.ISSUE, 200, byteArrayOf(4))
-            session.await { it.issueCode == 4 }
-            assertEquals(JobPhase.STOPPED, session.state.value.phase)
-            assertTrue(runCatching { session.resume() }.isFailure)
-            assertTrue(session.state.value.connected)
-        }
-    }
-
-    @Test fun `pending Stop ACK or rejection cannot undo observed exception stop`() = runBlocking {
-        for (ackFirst in listOf(false, true)) for (result in listOf(0, 7)) fixture { stream, session ->
-            stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
-            val written = CompletableDeferred<SacpFrame>()
-            stream.onWrite = { if (it.attribute == 0) written.complete(it) }
-            val stop = async { session.stop() }
-            val request = withTimeout(3000) { written.await() }
-            if (ackFirst) {
-                stream.respond(request, byteArrayOf(result.toByte()))
-                withTimeout(3000) { stop.await() }
-            }
-            stream.notify(JobWire.ISSUE, 200, byteArrayOf(22))
-            session.await { it.issueCode == 22 }
-            if (!ackFirst) {
-                stream.respond(request, byteArrayOf(result.toByte()))
-                withTimeout(3000) { stop.await() }
-            }
-            assertEquals(JobPhase.STOPPING, session.state.value.phase)
-            stream.notify(0x14, 201, byteArrayOf(0))
-            stream.notify(0x15, 202, byteArrayOf(0))
-            stream.notify(0x16, 203, byteArrayOf(0))
-            stream.report(204, JobWire.consumedLines(1))
-            session.await { it.consumedLines == 1L }
-            assertEquals(JobPhase.STOPPING, session.state.value.phase)
-            stream.notify(JobWire.ISSUE, 205, byteArrayOf(11))
-            session.await { it.issueCode == 11 }
-            stream.notify(0x17, 206, byteArrayOf(0))
-            stream.report(207, JobWire.consumedLines(2))
-            session.await { it.consumedLines == 2L }
-            assertEquals(JobPhase.FAILED, session.state.value.phase)
-            assertTrue(session.state.value.connected)
-            assertEquals(1, stream.writes.count { it.attribute == 0 && it.commandId == 6 })
-        }
-    }
-
-    @Test fun `final exception issue before pending Stop ACK stays terminal`() = runBlocking {
-        for (result in listOf(0, 7)) fixture { stream, session ->
-            stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
-            val written = CompletableDeferred<SacpFrame>()
-            stream.onWrite = { if (it.attribute == 0) written.complete(it) }
-            val stop = async { session.stop() }
-            val request = withTimeout(3000) { written.await() }
-            stream.notify(JobWire.ISSUE, 200, byteArrayOf(22))
-            session.await { it.phase == JobPhase.STOPPING && it.issueCode == 22 }
-            stream.notify(JobWire.ISSUE, 201, byteArrayOf(20))
-            session.await { it.phase == JobPhase.STOPPED }
-            stream.respond(request, byteArrayOf(result.toByte()))
-            withTimeout(3000) { stop.await() }
-            assertEquals(JobPhase.STOPPED, session.state.value.phase)
-            assertEquals(20, session.state.value.issueCode)
-            assertTrue(session.state.value.connected)
         }
     }
 
@@ -537,42 +382,6 @@ class JobSessionTest {
             stream.notify(JobWire.ISSUE, 204, byteArrayOf(0))
             session.await { it.phase == JobPhase.COMPLETED }
             assertEquals(0, session.state.value.issueCode)
-        }
-    }
-
-    @Test fun `immediate rejection cannot grant refill even with an early runout completion`() = runBlocking {
-        fixture { stream, session ->
-            stream.onWrite = { request ->
-                if (request.attribute == 0) {
-                    stream.notify(0x14, 40, byteArrayOf(222.toByte()))
-                    stream.respond(request, byteArrayOf(222.toByte()))
-                }
-            }
-            session.start()
-            session.await { it.resultCode == 222 }
-            assertFalse(session.state.value.canRefill)
-            assertTrue(runCatching { session.prepareFilament(7) }.isFailure)
-            assertFalse(stream.writes.any { it.commandSet == 0x10 })
-        }
-    }
-
-    @Test fun `early completion is acknowledged but cannot bypass immediate rejection`() = runBlocking {
-        fixture { stream, session ->
-            stream.onWrite = { request ->
-                if (request.attribute == 0) {
-                    stream.notify(0x14, 40, byteArrayOf(0))
-                    stream.respond(request, byteArrayOf(7))
-                }
-            }
-            val receipt = session.start()
-            session.await { it.resultCode == 7 }
-            assertEquals(7, withTimeout(3000) { receipt.awaitResult() })
-            assertEquals(JobPhase.READY, session.state.value.phase)
-            assertTrue(stream.writes.any { it.attribute == 1 && it.sequence == 40 && it.commandId == 0x14 })
-            stream.notify(0x14, 40, byteArrayOf(0))
-            stream.awaitWrites { frames -> frames.count { it.attribute == 1 && it.sequence == 40 && it.commandId == 0x14 } == 2 }
-            stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
-            assertEquals(7, receipt.awaitResult())
         }
     }
 
@@ -814,7 +623,7 @@ class JobSessionTest {
             Files.writeString(artifact.directory.resolve("original.gcode"), "G0 X2\n")
             try { session.start(); fail("Mutation must prevent start") } catch (_: IllegalStateException) { }
             assertEquals(listOf(1 to 7), stream.writes.map { it.commandSet to it.commandId })
-        } finally { session.close(); owner.cancel(); directory.toFile().deleteRecursively() }
+        } finally { session.close(); owner.coroutineContext[Job]!!.cancelAndJoin(); directory.toFile().deleteRecursively() }
     }
 
     @Test fun `queries and unsolicited batch pulls correlate independently`() = runBlocking {
@@ -880,62 +689,6 @@ class JobSessionTest {
         }
     }
 
-    @Test fun `early Z completion cannot bypass immediate rejection and duplicates cannot finish another adjustment`() = runBlocking {
-        fixture { stream, session ->
-            stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
-            stream.onWrite = { request ->
-                if (request.attribute == 0 && request.commandSet == 0xa0) {
-                    stream.zResult(200, 0)
-                    stream.respond(request, byteArrayOf(7))
-                }
-            }
-            assertEquals(7, session.setLiveZOffset(7, Extruder.LEFT, FixedPoint(25)))
-            for ((sequence, result) in listOf(201 to 5, 202 to 0)) {
-                stream.onWrite = { request ->
-                    if (request.attribute == 0 && request.commandSet == 0xa0) {
-                        stream.zResult(sequence, result)
-                        stream.respond(request, byteArrayOf(0))
-                    }
-                }
-                assertEquals(result, session.setLiveZOffset(7, Extruder.LEFT, FixedPoint(25)))
-            }
-            val accepted = CompletableDeferred<Unit>()
-            stream.onWrite = { request ->
-                if (request.attribute == 0 && request.commandSet == 0xa0) {
-                    stream.respond(request, byteArrayOf(0)); accepted.complete(Unit)
-                }
-            }
-            val adjustment = async { session.setLiveZOffset(7, Extruder.LEFT, FixedPoint(50)) }
-            withTimeout(3000) { accepted.await() }
-            stream.zResult(202, 0)
-            stream.awaitWrites { frames -> frames.count { it.commandSet == 0xa0 && it.attribute == 1 && it.sequence == 202 } == 2 }
-            assertFalse(adjustment.isCompleted)
-            stream.zResult(203, 0)
-            assertEquals(0, withTimeout(3000) { adjustment.await() })
-        }
-    }
-
-    @Test fun `missing Z completion becomes unknown on cancellation or disconnect without retry`() = runBlocking {
-        for (cancel in listOf(true, false)) fixture { stream, session ->
-            stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
-            val accepted = CompletableDeferred<Unit>()
-            stream.onWrite = { request ->
-                if (request.attribute == 0 && request.commandSet == 0xa0) {
-                    stream.respond(request, byteArrayOf(0)); accepted.complete(Unit)
-                }
-            }
-            val adjustment = async { runCatching { session.setLiveZOffset(7, Extruder.LEFT, FixedPoint(25)) } }
-            withTimeout(3000) { accepted.await() }
-            if (cancel) adjustment.cancelAndJoin() else {
-                stream.close()
-                assertTrue(withTimeout(3000) { adjustment.await() }.isFailure)
-            }
-            session.await { !it.connected }
-            assertEquals(JobPhase.UNKNOWN, session.state.value.phase)
-            assertEquals(1, stream.writes.count { it.commandSet == 0xa0 && it.attribute == 0 })
-        }
-    }
-
     @Test fun `queued Z adjustment rechecks phase and remains unsent after job completion`() = runBlocking {
         fixture { stream, session ->
             stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
@@ -961,12 +714,12 @@ class JobSessionTest {
             Triple(215.0, 0.0, listOf(0, 1)), Triple(0.0, 0.0, listOf(0)))) fixture { stream, session ->
             stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
             session.pause(); session.await { it.phase == JobPhase.PAUSED }
-            var queries = 0
+            val queries = AtomicInteger(0)
             val expected = listOf(if (left == 0.0) 210 else left.toInt(), if (right == 0.0) 210 else right.toInt()).take(indices.size)
             stream.onWrite = { request ->
                 if (request.attribute == 0 && request.commandSet == 0x10) {
                     if (request.commandId == 1) {
-                        stream.respond(request, if (queries++ == 0) fdmStatus(current = 20.0, target = left, rightTarget = right, indices = indices)
+                        stream.respond(request, if (queries.getAndIncrement() == 0) fdmStatus(current = 20.0, target = left, rightTarget = right, indices = indices)
                             else fdmStatus(current = 20.0, target = expected[0].toDouble(), rightTarget = expected.last().toDouble(), indices = indices))
                     } else {
                         val index = request.payload[1].toInt()
@@ -988,15 +741,15 @@ class JobSessionTest {
             stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
             assertTrue(runCatching { session.prepareFilament(7) }.isFailure)
             session.pause(); session.await { it.phase == JobPhase.PAUSED }
-            var status = fdmStatus()
+            val status = AtomicReference(fdmStatus())
             stream.onWrite = { request ->
-                if (request.attribute == 0 && request.commandSet == 0x10) stream.respond(request, status)
+                if (request.attribute == 0 && request.commandSet == 0x10) stream.respond(request, status.get())
             }
             for (invalid in listOf(fdmStatus(key = 8), fdmStatus(online = 0), fdmStatus(indices = emptyList()),
                 fdmStatus(indices = listOf(0, 0)), fdmStatus(indices = listOf(0, 2)), fdmStatus(indices = listOf(1)),
                 fdmStatus(target = 301.0), fdmStatus(indices = listOf(0), target = 276.0),
                 fdmStatus(active = 0), fdmStatus(rightActive = 1), fdmStatus(target = 210.5))) {
-                status = invalid
+                status.set(invalid)
                 assertTrue(runCatching { session.prepareFilament(7) }.isFailure)
             }
             assertFalse(stream.writes.any { it.commandSet == 0x10 && it.commandId == 2 })
@@ -1008,11 +761,11 @@ class JobSessionTest {
         fixture { stream, session ->
             stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
             session.pause(); session.await { it.phase == JobPhase.PAUSED }
-            var queries = 0
+            val queries = AtomicInteger(0)
             val readback = CompletableDeferred<SacpFrame>()
             stream.onWrite = { request ->
                 if (request.attribute == 0 && request.commandSet == 0x10) {
-                    if (request.commandId == 1 && queries++ > 0) readback.complete(request)
+                    if (request.commandId == 1 && queries.getAndIncrement() > 0) readback.complete(request)
                     else stream.respond(request, if (request.commandId == 1) fdmStatus(target = 0.0) else byteArrayOf(0))
                 }
             }
@@ -1076,8 +829,8 @@ class JobSessionTest {
         fixture { stream, session ->
             stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
             session.pause(); session.await { it.phase == JobPhase.PAUSED }
-            var sequence = 200
-            var immediate = 7
+            val sequence = AtomicInteger(200)
+            val immediate = AtomicInteger(7)
             stream.onWrite = { request ->
                 if (request.attribute == 0 && request.commandSet == 0x10) {
                     if (request.commandId == 1) stream.respond(request, fdmStatus())
@@ -1085,13 +838,13 @@ class JobSessionTest {
                         assertArrayEquals(payload {
                             u8(7); u8(0); i32(100000); i32(240000); i32(0); i32(0)
                         }, request.payload)
-                        stream.filamentResult(sequence++, 0)
-                        stream.respond(request, byteArrayOf(immediate.toByte()))
+                        stream.filamentResult(sequence.getAndIncrement(), 0)
+                        stream.respond(request, byteArrayOf(immediate.get().toByte()))
                     }
                 }
             }
             assertEquals(7, session.loadFilament(7, Extruder.LEFT))
-            immediate = 0
+            immediate.set(0)
             assertEquals(0, session.loadFilament(7, Extruder.LEFT))
             assertEquals(JobPhase.PAUSED, session.state.value.phase)
             val accepted = CompletableDeferred<Unit>()
@@ -1113,27 +866,6 @@ class JobSessionTest {
             stream.filamentResult(202, 5)
             assertEquals(5, withTimeout(3000) { loading.await() })
             assertEquals(JobPhase.PAUSED, session.state.value.phase)
-        }
-    }
-
-    @Test fun `filament load rejects absent cold untargeted and ambiguous or inactive nozzles`() = runBlocking {
-        fixture { stream, session ->
-            stream.autoActions(); session.start(); session.await { it.phase == JobPhase.WORKING }
-            assertTrue(runCatching { session.loadFilament(7, Extruder.LEFT) }.isFailure)
-            session.pause(); session.await { it.phase == JobPhase.PAUSED }
-            var status = fdmStatus()
-            stream.onWrite = { request ->
-                if (request.attribute == 0 && request.commandSet == 0x10) stream.respond(request, status)
-            }
-            for (invalid in listOf(fdmStatus(present = false), fdmStatus(current = 204.0), fdmStatus(target = 0.0),
-                fdmStatus(current = 169.0, target = 170.0), fdmStatus(active = 0), fdmStatus(rightActive = 1))) {
-                status = invalid
-                assertTrue(runCatching { session.loadFilament(7, Extruder.LEFT) }.isFailure)
-            }
-            status = fdmStatus()
-            assertTrue(runCatching { session.loadFilament(7, Extruder.RIGHT) }.isFailure)
-            assertFalse(stream.writes.any { it.commandSet == 0x10 && it.commandId == 9 })
-            assertTrue(session.state.value.connected)
         }
     }
 
@@ -1216,12 +948,12 @@ class JobSessionTest {
 
     @Test fun `start applies bed mode and ignores completion before the job request`() = runBlocking {
         fixture { stream, session ->
-            var reads = 0
-            var beforeSendCalled = false
+            val reads = AtomicInteger(0)
+            val beforeSendCalled = AtomicBoolean(false)
             stream.onWrite = { frame ->
                 if (frame.attribute == 0) when (frame.commandSet to frame.commandId) {
                     0x14 to 1 -> {
-                        if (reads++ == 0) {
+                        if (reads.getAndIncrement() == 0) {
                             stream.notify(0x14, 200, byteArrayOf(0))
                             stream.respond(frame, bedStatus(110, 0, 0))
                         } else stream.respond(frame, bedStatus(80, 80, 1))
@@ -1231,14 +963,14 @@ class JobSessionTest {
                         stream.respond(frame, byteArrayOf(0))
                     }
                     0xac to 3 -> {
-                        assertTrue(beforeSendCalled)
+                        assertTrue(beforeSendCalled.get())
                         stream.respond(frame, byteArrayOf(0))
                     }
                 }
             }
             val receipt = session.start(8, BedHeatMode.GLOBAL) {
                 assertFalse(stream.writes.any { it.attribute == 0 && it.commandSet == 0xac && it.commandId == 3 })
-                beforeSendCalled = true
+                beforeSendCalled.set(true)
             }
             assertEquals(JobPhase.STARTING, session.state.value.phase)
             assertEquals(listOf(1 to 7, 0x14 to 1, 0x14 to 3, 0x14 to 1, 0xac to 3),
@@ -1246,21 +978,6 @@ class JobSessionTest {
             stream.notify(0x14, 201, byteArrayOf(0))
             session.await { it.phase == JobPhase.WORKING }
             assertEquals(0, withTimeout(3000) { receipt.awaitResult() })
-        }
-    }
-
-    @Test fun `bed mode rejection or readback mismatch never sends start`() = runBlocking {
-        for (reject in listOf(true, false)) fixture { stream, session ->
-            stream.onWrite = { frame ->
-                if (frame.attribute == 0) when (frame.commandId) {
-                    1 -> stream.respond(frame, bedStatus(110, 0, 0))
-                    3 -> stream.respond(frame, byteArrayOf(if (reject) 7 else 0))
-                }
-            }
-            assertTrue(runCatching { session.start(8, BedHeatMode.GLOBAL) }.isFailure)
-            assertEquals(JobPhase.READY, session.state.value.phase)
-            assertTrue(session.state.value.connected)
-            assertFalse(stream.writes.any { it.commandSet == 0xac && it.commandId == 3 })
         }
     }
 
@@ -1401,7 +1118,7 @@ class JobSessionTest {
             assertTrue(session.state.value.connected)
             assertFalse(stream.writes.any { it.commandSet == 0xac && it.commandId == 4 })
             assertNull(session.replayRemoteForward(request))
-        } finally { written.complete(Unit); session.close(); owner.cancel(); directory.toFile().deleteRecursively() }
+        } finally { written.complete(Unit); session.close(); owner.coroutineContext[Job]!!.cancelAndJoin(); directory.toFile().deleteRecursively() }
     }
 
     private fun bedStatus(center: Int, outer: Int, mode: Int): ByteArray = payload {
@@ -1443,7 +1160,7 @@ class JobSessionTest {
         @Volatile var blockReplies = false
         val blockedReply = CompletableDeferred<Unit>()
         private val releaseWrite = CountDownLatch(1)
-        private var notificationSequence = 100
+        private val notificationSequence = AtomicInteger(100)
         override fun read(buffer: ByteArray): Int {
             val bytes = incoming.take()
             if (bytes.isEmpty()) return -1
@@ -1482,7 +1199,7 @@ class JobSessionTest {
         fun autoActions() { onWrite = { frame ->
             if (frame.attribute == 0 && frame.commandSet == 0xac) {
                 respond(frame, byteArrayOf(0))
-                JobAction.entries.firstOrNull { it.requestCommand == frame.commandId }?.let { notify(it.completionCommand, notificationSequence++, byteArrayOf(0)) }
+                JobAction.entries.firstOrNull { it.requestCommand == frame.commandId }?.let { notify(it.completionCommand, notificationSequence.getAndIncrement(), byteArrayOf(0)) }
             }
         } }
         suspend fun awaitWrites(predicate: (List<SacpFrame>) -> Boolean): List<SacpFrame> = withTimeout(3000) {

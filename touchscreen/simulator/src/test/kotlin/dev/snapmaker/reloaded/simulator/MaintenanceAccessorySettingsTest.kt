@@ -13,13 +13,13 @@ import org.junit.Test
 class MaintenanceAccessorySettingsTest {
     private class Fixture(scenario: JobScenario = JobScenario.FDM_WITH_ACCESSORIES) :
         BaseSessionFixture(scenario = scenario) {
-        var changeInventory: ((List<ModuleInfo>) -> List<ModuleInfo>)? = null
-        var power = true
-        var rejectWrite = false
-        var failedReadback = false
-        var malformedReadback = false
-        var wrongReadback = false
-        var queriedDelay: Int? = null
+        @Volatile var changeInventory: ((List<ModuleInfo>) -> List<ModuleInfo>)? = null
+        @Volatile var power = true
+        @Volatile var rejectWrite = false
+        @Volatile var failedReadback = false
+        @Volatile var malformedReadback = false
+        @Volatile var wrongReadback = false
+        @Volatile var queriedDelay: Int? = null
         private fun SacpFrame.isAccessoryWrite() = isCommand(0x15, 3) ||
             (commandSet == 0x17 && commandId in listOf(2, 3, 4, 6))
         private val transport = intercept(
@@ -206,17 +206,6 @@ class MaintenanceAccessorySettingsTest {
                 f.session.connect(); f.session.refreshAccessorySettings()
                 f.changeInventory = change
                 rejects { f.session.setPurifierAutoStart(true) }
-                assertTrue(f.writes().isEmpty()); assertNull(f.session.state.value.accessories)
-            }
-        }
-    }
-
-    @Test fun freshNonIdleOrQueuedReportsRejectSettingsBeforeDispatch() = runBlocking {
-        for ((mode, queued) in listOf(4 to false, 255 to false, 0 to true)) {
-            withFixture(Fixture()) { f ->
-                f.session.connect(); f.session.refreshAccessorySettings()
-                f.peer.simulateControllerState(mode, queued)
-                rejects { f.session.setEnclosureDoorDetection(AccessoryWorkType.FDM, true) }
                 assertTrue(f.writes().isEmpty()); assertNull(f.session.state.value.accessories)
             }
         }

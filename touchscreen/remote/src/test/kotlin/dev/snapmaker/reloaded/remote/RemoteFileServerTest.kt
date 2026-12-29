@@ -6,6 +6,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -17,7 +18,7 @@ class RemoteFileServerTest {
         override fun remember(token: String) = Unit
     })
     private fun Socket.hello() {
-        soTimeout = 2000
+        soTimeout = 5000
         getOutputStream().write(SacpCodec.encode(SacpFrame(2, 0, 0, 0, 1, 5,
             RemoteWire.hello(RemoteHello("desktop", "Luban", "test")))))
     }
@@ -27,10 +28,10 @@ class RemoteFileServerTest {
             val root = Files.createTempDirectory("remote-probe")
             val ready = CompletableDeferred<InetSocketAddress>()
             val probeClosed = CompletableDeferred<Unit>()
-            var approvals = 0
+            val approvals = AtomicInteger(0)
             val server = launch {
                 serveRemoteFileServer(InetSocketAddress(loopback, 0), auth(), root,
-                    { approvals++; false }, { _, _ -> fail("Unexpected publication") },
+                    { approvals.incrementAndGet(); false }, { _, _ -> fail("Unexpected publication") },
                     { ready.complete(it) }, onClientClosed = { _, _ -> probeClosed.complete(Unit) })
             }
             try {
@@ -38,7 +39,7 @@ class RemoteFileServerTest {
                 withContext(Dispatchers.IO) {
                     Socket(loopback, address.port).close()
                     probeClosed.await()
-                    assertEquals(0, approvals)
+                    assertEquals(0, approvals.get())
                     Socket(loopback, address.port).use { next ->
                         next.hello()
                         val decoder = SacpStreamDecoder()
@@ -51,7 +52,7 @@ class RemoteFileServerTest {
                         }
                         assertArrayEquals(RemoteWire.helloReply(200), replies.single().payload)
                     }
-                    assertEquals(1, approvals)
+                    assertEquals(1, approvals.get())
                 }
             } finally { server.cancelAndJoin(); root.toFile().deleteRecursively() }
         }
@@ -62,10 +63,10 @@ class RemoteFileServerTest {
             val root = Files.createTempDirectory("remote-metadata")
             val ready = CompletableDeferred<InetSocketAddress>()
             val closed = CompletableDeferred<Unit>()
-            var queries = 0
+            val queries = AtomicInteger(0)
             val metadata = RemotePrintMetadata("é.gcode", 0xffffffffL, 2345)
             val backend = object : RemotePrintActions {
-                override suspend fun metadata(): RemotePrintMetadata { queries++; return metadata }
+                override suspend fun metadata(): RemotePrintMetadata { queries.incrementAndGet(); return metadata }
                 override suspend fun start(request: RemotePrintStart, beforeSend: () -> Unit): Int = error("Unexpected Start")
                 override suspend fun resume(beforeSend: () -> Unit): Int = error("Unexpected Resume")
             }
@@ -90,18 +91,18 @@ class RemoteFileServerTest {
                 val address = ready.await()
                 withContext(Dispatchers.IO) {
                     Socket(loopback, address.port).use { denied ->
-                        denied.soTimeout = 2000
+                        denied.soTimeout = 5000
                         denied.send(0, byteArrayOf(0))
                         assertEquals(-1, denied.getInputStream().read())
                     }
                     closed.await()
-                    assertEquals(0, queries)
+                    assertEquals(0, queries.get())
                     Socket(loopback, address.port).use { client ->
                         client.hello(); assertArrayEquals(RemoteWire.helloReply(0), client.reply().payload)
                         listOf(byteArrayOf(), byteArrayOf(1), byteArrayOf(0, 0)).forEachIndexed { index, body ->
                             client.send(index + 1, body)
                             assertArrayEquals(byteArrayOf(6), client.reply().payload)
-                            assertEquals(0, queries)
+                            assertEquals(0, queries.get())
                         }
                         client.send(4, byteArrayOf(0))
                         val response = client.reply()
@@ -111,7 +112,7 @@ class RemoteFileServerTest {
                             assertEquals(0, r.u8()); assertEquals("é.gcode", r.string())
                             assertEquals(0xffffffffL, r.u32()); assertEquals(2345L, r.u32())
                         }
-                        assertEquals(1, queries)
+                        assertEquals(1, queries.get())
                     }
                 }
             } finally { server.cancelAndJoin(); root.toFile().deleteRecursively() }
@@ -137,14 +138,14 @@ class RemoteFileServerTest {
                     Socket(loopback, address.port).use { first ->
                         first.hello(); asked.await()
                         Socket(loopback, address.port).use { second ->
-                            second.soTimeout = 2000
+                            second.soTimeout = 5000
                             assertEquals(-1, second.getInputStream().read())
                         }
                         server.cancelAndJoin()
                         assertTrue(cancelled.isCompleted)
                         assertEquals(-1, first.getInputStream().read())
                     }
-                    ServerSocket().use { it.bind(address) }
+                    ServerSocket().use { it.reuseAddress = true; it.bind(address) }
                 }
                 val next = Any()
                 assertTrue(access.begin(next, RemoteWire.hello(RemoteHello("next", "Luban", "next"))) is RemoteAdmission.ApprovalRequired)

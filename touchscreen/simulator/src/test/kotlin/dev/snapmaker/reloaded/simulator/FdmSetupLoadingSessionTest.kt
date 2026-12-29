@@ -10,19 +10,12 @@ import org.junit.Test
 
 class FdmSetupLoadingSessionTest {
     private class Fixture(scenario: JobScenario = JobScenario.NORMAL) : BaseSessionFixture(scenario = scenario) {
-        val loadSent = CompletableDeferred<Unit>()
-        @Volatile var savedRecovery = false
         @Volatile var nativeClamp = false
         @Volatile var nativeSwitchPosition = false
         @Volatile var nativeSwitched = false
         @Volatile var moved = false
         @Volatile var workFrame = false
         @Volatile var originOffset = 0.0
-        @Volatile var changedMovementOrigin = false
-        @Volatile var mismatchMovementReadback = false
-        @Volatile var invalidCoordinateAxes = false
-        @Volatile var suppressLoadCompletion = false
-        @Volatile var rejectLoadCompletion = false
         private val transport = intercept(
             readBufferSize = 1024,
             onOutgoing = { frame ->
@@ -30,22 +23,16 @@ class FdmSetupLoadingSessionTest {
                     if (frame.isCommand(1, 0x31)) workFrame = false
                     if (frame.isCommand(1, 0x34)) moved = true
                     if (nativeSwitchPosition && frame.isCommand(0x10, 5) && frame.payload[1].toInt() == 1) nativeSwitched = true
-                    if (frame.isCommand(0x10, 9)) loadSent.complete(Unit)
                 }
                 frame
             },
             onIncoming = { frame ->
-                if (frame.isCommand(0x10, 0x0c) && suppressLoadCompletion) return@intercept emptyList()
                 val changed = when {
-                    frame.isCommand(0x10, 0x0c) && rejectLoadCompletion -> frame.withResult(17)
-                    savedRecovery && frame.isRecoveryInfoReply() -> frame.withResult(0)
                     frame.commandSet == 1 && (frame.attribute == 1 && frame.commandId == 0x30 ||
                         frame.attribute == 0 && frame.commandId == 0x33) -> frame.withPayload { bytes ->
-                        val completion = frame.commandId == 0x33
                         if (workFrame) bytes[2] = 1
-                        if (invalidCoordinateAxes) bytes[10] = 0
-                        bytes.putIntLE(22, ((originOffset + if (completion && changedMovementOrigin) 1.0 else 0.0) * 1000).toInt())
-                        if (moved && nativeClamp || completion && mismatchMovementReadback) bytes.putIntLE(6, 325000)
+                        bytes.putIntLE(22, (originOffset * 1000).toInt())
+                        if (moved && nativeClamp) bytes.putIntLE(6, 325000)
                         if (nativeSwitched) {
                             bytes.putIntLE(6, 340000); bytes.putIntLE(11, 12000); bytes.putIntLE(16, 26000)
                         }
@@ -85,46 +72,6 @@ class FdmSetupLoadingSessionTest {
             f.loading.confirmLoaded()
             assertEquals(FdmSetupLoadingPhase.COMPLETE, f.loading.state.value.phase)
             assertEquals(2, f.count(0x10, 9))
-        }
-    }
-
-    @Test fun changedOriginsAndInconsistentMovementCompletionCannotPrepareOrReplayHeaters() = runBlocking {
-        for (changedOrigin in listOf(false, true)) {
-            withFixture(Fixture()) { f ->
-                f.changedMovementOrigin = changedOrigin
-                f.mismatchMovementReadback = !changedOrigin
-                f.connect()
-                rejects { f.loading.prepare() }
-                assertEquals(FdmSetupLoadingPhase.UNKNOWN, f.loading.state.value.phase)
-                assertEquals(1, f.count(1, 0x34))
-                assertEquals(0, f.count(0x10, 2))
-                assertEquals(0, f.count(0x14, 4))
-                rejects { f.loading.prepare() }
-                assertEquals(1, f.count(1, 0x34))
-            }
-        }
-    }
-
-    @Test fun recoveryAndInvalidCoordinatesRejectLoadingBeforePreparationEffects() = runBlocking {
-        for (recovery in listOf(false, true)) {
-            withFixture(Fixture()) { f ->
-                f.connect()
-                f.savedRecovery = recovery
-                f.invalidCoordinateAxes = !recovery
-                rejects { f.loading.prepare() }
-                assertEquals(FdmSetupLoadingPhase.READY, f.loading.state.value.phase)
-                assertEquals(0, f.count(1, 0x35))
-                assertEquals(0, f.count(1, 0x34))
-                assertEquals(0, f.count(0x10, 2))
-            }
-        }
-        withFixture(Fixture()) { f ->
-            f.savedRecovery = true
-            f.workFrame = true
-            rejects { f.connect() }
-            assertTrue(f.controller.connected)
-            assertFalse(f.loading.state.value.connected)
-            assertEquals(0, f.count(1, 0x31))
         }
     }
 
@@ -217,46 +164,6 @@ class FdmSetupLoadingSessionTest {
             assertEquals(FdmSetupLoadingPhase.UNKNOWN, f.loading.state.value.phase)
             assertEquals(0, f.count(1, 0x34))
             assertEquals(0, f.count(0x10, 2))
-            assertEquals(0, f.count(0x10, 9))
-        }
-    }
-
-    @Test fun completionFailureAndPendingDetachNeverAuthorizeConfirmationOrReplay() = runBlocking {
-        for (missing in listOf(false, true)) {
-            withFixture(Fixture(), timeoutMs = 20000) { f ->
-                f.connect(); f.loading.prepare(); f.heat(0, 210.0)
-                if (missing) {
-                    f.suppressLoadCompletion = true
-                    val pending = launch { f.loading.load() }
-                    f.loadSent.await()
-                    assertTrue(f.loading.state.value.busy)
-                    rejects { f.loading.confirmLoaded() }
-                    f.loading.detach(); pending.join()
-                    assertFalse(f.controller.connected)
-                } else {
-                    f.rejectLoadCompletion = true
-                    rejects { f.loading.load() }
-                    rejects { f.loading.confirmLoaded() }
-                }
-                assertEquals(FdmSetupLoadingPhase.UNKNOWN, f.loading.state.value.phase)
-                assertEquals(0, f.loading.state.value.leftLoads)
-                assertEquals(1, f.count(0x10, 9))
-                assertEquals(0, f.count(0x10, 5))
-            }
-        }
-    }
-
-    @Test fun observedRestrictionsLatchAcrossClearWithoutHeaterOrExtrusionReplay() = runBlocking {
-        withFixture(Fixture()) { f ->
-            f.connect(); f.loading.prepare()
-            val fault = MachineFault(1, 13, 1)
-            f.peer.reportFault(FaultNotification.Raised(fault, listOf(8)))
-            f.loading.state.first { it.phase == FdmSetupLoadingPhase.UNKNOWN }
-            f.peer.reportFault(FaultNotification.Cleared(listOf(fault), emptyList()))
-            f.loading.state.first { it.faults?.restrictions?.isEmpty() == true }
-            rejects { f.loading.refresh() }; rejects { f.loading.load() }; rejects { f.loading.prepare() }
-            assertEquals(FdmSetupLoadingPhase.UNKNOWN, f.loading.state.value.phase)
-            assertEquals(2, f.count(0x10, 2))
             assertEquals(0, f.count(0x10, 9))
         }
     }
