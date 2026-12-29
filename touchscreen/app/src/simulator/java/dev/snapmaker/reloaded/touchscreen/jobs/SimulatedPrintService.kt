@@ -13,6 +13,7 @@ import dev.snapmaker.reloaded.touchscreen.Connections
 import dev.snapmaker.reloaded.touchscreen.MachineConnection
 import dev.snapmaker.reloaded.touchscreen.R
 import dev.snapmaker.reloaded.touchscreen.machining.MachiningMachine
+import dev.snapmaker.reloaded.touchscreen.machining.activeHead
 import dev.snapmaker.reloaded.touchscreen.remote.LubanOwner
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -101,8 +102,9 @@ open class SimulatedPrintService : BasePrintService() {
                 guardMachiningInventory(lease == Lease.PRINT && connection.connected, connection.state.value.snapshot?.modules, review)
             },
         )
-        luban = LubanOwner(this, scope, owner, requireFdm = {
-            check(connection.state.value.connection == ConnectionState.DISCONNECTED) { "Disconnect machining before remote access" }
+        luban = LubanOwner(this, scope, owner, headId = {
+            if (connection.state.value.connection == ConnectionState.DISCONNECTED) 13
+            else checkNotNull(connection.state.value.snapshot?.modules?.activeHead()).deviceId
         }).also { it.start() }
 
         maintenanceSimulation = MaintenanceSimulation(simulationScope)

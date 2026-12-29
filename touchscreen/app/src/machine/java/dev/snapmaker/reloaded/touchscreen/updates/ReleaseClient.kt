@@ -83,7 +83,7 @@ internal class ReleaseClient(
     }
 
     /** Import only named, signed siblings. Never flash or install directly from removable storage. */
-    fun importLocal(directory: File, expectedBundleSha256: String? = null,
+    fun importLocal(directory: File, expectedBundleSha256: String? = null, requireController: Boolean = false,
         progress: (Long, Long) -> Unit = { _, _ -> }): ReleaseInfo {
         val root = directory.toPath()
         if (!Files.isDirectory(root, NOFOLLOW_LINKS)) throw ReleaseVerificationException()
@@ -98,7 +98,7 @@ internal class ReleaseClient(
         val present = UpdateComponent.entries.filterTo(mutableSetOf()) {
             Files.exists(root.resolve(release.asset(it).name), NOFOLLOW_LINKS)
         }
-        if (present.isEmpty() || (expectedBundleSha256 != null &&
+        if (present.isEmpty() || (requireController && UpdateComponent.CONTROLLER !in present) || (expectedBundleSha256 != null &&
             (UpdateComponent.CONTROLLER !in present || release.bundle.sha256 != expectedBundleSha256)))
             throw ReleaseVerificationException()
 

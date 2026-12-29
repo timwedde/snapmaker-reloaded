@@ -75,7 +75,9 @@ abstract class BasePrintService : Service() {
         modules: List<ModuleInfo>?,
         review: MachiningReview,
     ) {
-        check(admitted && !destroying && luban.server.state.value.client == null)
+        check(admitted && !destroying)
+        check(luban.server.state.value.client == null ||
+            review.checkpoint == null && luban.backend.attachedToMachining(review.head.deviceId))
         check((application as ArtisanApplication).emergency.state.value.observation == null)
         val inventory = checkNotNull(modules)
         check(inventory.activeHead() == review.head && review.enclosure in inventory &&

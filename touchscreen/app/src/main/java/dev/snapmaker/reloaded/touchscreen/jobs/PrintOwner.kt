@@ -583,6 +583,34 @@ class PrintOwner(
         }
     }
 
+    /** Release the action slot while the operator checks the setup. The session binds confirmation
+     * to this exact review and repeats inventory, position and safety checks at dispatch. */
+    internal suspend fun remoteMachining(artifact: JobArtifact?, guard: () -> Unit,
+        approve: suspend (MachiningReview) -> Boolean): Int {
+        val review = retainedAction {
+            guard()
+            val job = checkNotNull(session)
+            val state = job.state.value
+            if (recoveryMode.value || mutableMachiningReview.value != null || state.emergencyStopReported ||
+                !state.connected) throw PrintAdmissionBusy()
+            if (artifact != null) {
+                if (state.phase !in PREPARABLE_PHASES || state.phase == JobPhase.READY && state.identity != artifact.identity)
+                    throw PrintAdmissionBusy()
+                prepareJob(artifact.directory, artifact.identity)
+            } else if (state.phase != JobPhase.PAUSED) throw PrintAdmissionBusy()
+            guard()
+            job.reviewMachining().also { check(it.checkpoint == null); guardMachining(it) }
+        }
+        guard()
+        if (!approve(review)) return 201
+        return retainedAction {
+            guard()
+            check(!recoveryMode.value && mutableMachiningReview.value == null)
+            guardMachining(review)
+            checkNotNull(session).confirmMachining(review, guardMachining, guard)
+        }.awaitResult()
+    }
+
     fun cancelMachiningReview() { mutableMachiningReview.value = null }
 
     fun confirmMachining(review: MachiningReview) = action {
@@ -661,6 +689,12 @@ class PrintOwner(
         return retainedAction(policy) { requireNotNull(session).prepareRemoteForward(frame, beforeSend) }
     }
     fun observeRemoteFrame(frame: SacpFrame) { session?.observeRemoteFrame(frame) }
+    internal suspend fun <T> remoteLaser(block: suspend (ControllerSession) -> T): T = retainedAction {
+        val job = checkNotNull(session)
+        check(canSelectRemoteFile && !job.state.value.emergencyStopReported)
+        block(job.controllerSession)
+    }
+
     fun remoteDisconnected(reason: String) { session?.remoteDisconnected(reason) }
 
     fun pause() = action { requireNotNull(session).pause() }

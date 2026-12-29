@@ -75,7 +75,7 @@ internal fun FirmwareSettingsPanel(product: ProductInfo?) {
                 Text(stringResource(R.string.fw_offline), fontSize = 24.sp, lineHeight = 32.sp)
             }
         })
-    if (browse) FirmwareBrowser(app) { browse = false }
+    if (browse) FirmwareBrowser(app, product) { browse = false }
 }
 
 @Composable
@@ -87,7 +87,7 @@ private fun FirmwareVersion(label: String, version: String?) {
 }
 
 @Composable
-private fun FirmwareBrowser(app: Application, close: () -> Unit) {
+private fun FirmwareBrowser(app: Application, product: ProductInfo?, close: () -> Unit) {
     val importRelease = rememberReleaseImport()
     val (granted, requestPermission) = rememberStoragePermission(StorageSources.requiresPermission, app)
     val volumeRevision = rememberVolumeRevision(app)
@@ -135,7 +135,7 @@ private fun FirmwareBrowser(app: Application, close: () -> Unit) {
                             error != 0 -> FirmwareFailure(error) { retryRevision++ }
                             discovering -> CircularProgressIndicator()
                             files == null || directory == null -> FirmwareEmpty()
-                            image != null -> FirmwareInspection(files, image, back)
+                            image != null -> FirmwareInspection(files, image, product, back, close)
                             else -> key(directory) {
                                 var entries by remember { mutableStateOf<List<FirmwareFile>?>(null) }
                                 val sort = order
@@ -229,7 +229,7 @@ private fun FirmwareFailure(message: Int, retry: () -> Unit) {
 }
 
 @Composable
-private fun FirmwareInspection(files: FirmwareFiles, path: Path, back: () -> Unit) {
+private fun FirmwareInspection(files: FirmwareFiles, path: Path, product: ProductInfo?, back: () -> Unit, close: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     key(attempt) {
         var progress by remember { mutableIntStateOf(0) }
@@ -257,6 +257,7 @@ private fun FirmwareInspection(files: FirmwareFiles, path: Path, back: () -> Uni
             else -> Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 FirmwareVersion(stringResource(R.string.fw_package), bundle.version)
+                StockControllerRecovery(files, path, bundle, product, close)
                 Text(stringResource(R.string.fw_limit), color = Color(0xFFFFAB00), fontSize = 23.sp, lineHeight = 31.sp)
                 bundle.payloads.forEach { payload ->
                     StockSettingsDivider()

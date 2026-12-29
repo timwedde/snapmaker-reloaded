@@ -22,5 +22,8 @@ fun LubanPanel(owner: LubanOwner) {
 fun LubanDialogs(owner: LubanOwner, showDialogs: Boolean) {
     val state by owner.server.state.collectAsStateWithLifecycle()
     val approval by owner.server.approvals.request.collectAsStateWithLifecycle()
-    if (showDialogs) RemoteConnectionPanels(state, approval, owner.server.approvals::respond, owner::disconnect)
+    val prompt by owner.backend.machining.prompt.collectAsStateWithLifecycle()
+    val request = prompt
+    if (showDialogs && request != null && state.client != null) RemoteMachiningDialog(owner.backend.machining, request)
+    else if (showDialogs) RemoteConnectionPanels(state, approval, owner.server.approvals::respond, owner::disconnect)
 }

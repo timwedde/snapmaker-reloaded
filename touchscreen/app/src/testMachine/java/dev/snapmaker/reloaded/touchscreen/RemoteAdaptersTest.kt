@@ -56,7 +56,10 @@ class RemoteAdaptersTest {
                 RemoteFileReceiver.create(RemoteFile(name, bytes.size.toLong(), 1, md5), parent.resolve("transfer")).use { receiver ->
                     receiver.accept(RemoteChunk(md5, 0, bytes))
                     val verified = receiver.finish()
-                    assertThrows(IllegalArgumentException::class.java) { publisher.publish(verified) {} }
+                    val job = publisher.publish(verified) {}
+                    val head = if (name == "mill.cnc") 15 else 20
+                    assertEquals(job.directory, RemotePrintFiles(root).resolve(RemotePrintStart(head, name, md5))!!.directory)
+                    assertNull(RemotePrintFiles(root).resolve(RemotePrintStart(if (head == 15) 20 else 15, name, md5)))
                 }
             }
             val stored = RemoteFileReceiver.create(RemoteFile("remote.gcode", bytes.size.toLong(), 1, md5), parent.resolve("transfer")).use { receiver ->
@@ -64,7 +67,7 @@ class RemoteAdaptersTest {
                 val verified = receiver.finish()
                 Files.write(verified.path, "changed".toByteArray())
                 assertTrue(runCatching { publisher.publish(verified) {} }.isFailure)
-                Files.list(root).use { assertEquals(0L, it.count()) }
+                Files.list(root).use { assertEquals(2L, it.count()) }
                 Files.write(verified.path, bytes)
                 publisher.publish(verified) {}
             }

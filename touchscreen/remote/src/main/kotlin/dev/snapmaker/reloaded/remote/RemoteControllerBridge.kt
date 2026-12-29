@@ -93,6 +93,11 @@ internal class RemoteControllerBridge private constructor(scope: CoroutineScope,
                 bridge.guard()
                 bridge.pump { for (frame in bridge.toController) {
                     val caller = currentCoroutineContext()
+                    if (actions?.allows(frame) == false) {
+                        if (frame.attribute == 0) connection.forwardController(frame.copy(receiverId = 0, senderId = 1,
+                            attribute = 1, payload = byteArrayOf(201.toByte())), bridge::guard)
+                        continue
+                    }
                     val action = actions?.prepare(frame) { caller.ensureActive(); bridge.guard() }
                     if (action?.duplicate == true) {
                         action.cachedReply?.let { connection.forwardController(it, bridge::guard) }

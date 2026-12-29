@@ -75,10 +75,8 @@ open class MachinePrintService : BasePrintService() {
                 guardMachiningInventory(lease == Lease.PRINT, connection.state.value.snapshot?.modules, review)
             },
         )
-        luban = LubanOwner(this, scope, owner, requireFdm = {
-            check(connection.state.value.snapshot?.modules?.activeHead()?.deviceId in setOf(0, 13)) {
-                "Remote controller access requires an FDM head"
-            }
+        luban = LubanOwner(this, scope, owner, headId = {
+            checkNotNull(connection.state.value.snapshot?.modules?.activeHead()).deviceId
         }) { activate("files") }
         val leaseByRoute = mapOf(
             "maintenance" to Lease.MAINTENANCE,
@@ -364,7 +362,7 @@ open class MachinePrintService : BasePrintService() {
             lease == Lease.HOTEND_REPLACEMENT && hotendReplacement.state.value.phase == HotendReplacementPhase.RECONNECT_REQUIRED
         if (!connection.connected && !verifyingRestart) closeCurrentWorkflow()
         connection.connectAndAwait()
-        luban.start()
+        if (connection.connected) luban.start()
         if (connection.connected) when (lease) {
             Lease.EMERGENCY_STOP -> if (emergencyStop.state.value.phase == EmergencyStopPhase.RECONNECT_REQUIRED) emergencyStop.reconnectAndVerify()
             Lease.MODULE_REPLACEMENT -> when (moduleReplacement.state.value.phase) {

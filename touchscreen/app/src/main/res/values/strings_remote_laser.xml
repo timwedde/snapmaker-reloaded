@@ -1,0 +1,7 @@
+<resources>
+    <string name="remote_laser_title">Luban laser request</string>
+    <string name="remote_laser_capture">Home if needed, move to X %1$.3f, Y %2$.3f, Z %3$.3f mm at %4$d mm/min and take a photo? Clear the travel path and close the enclosure.</string>
+    <string name="remote_laser_measure">Home if needed and use the laser to measure material thickness at X %1$.3f, Y %2$.3f mm? Clear the travel path and close the enclosure.</string>
+    <string name="remote_laser_calibrate">Replace the camera calibration for the installed laser with the points supplied by Luban?</string>
+    <string name="remote_laser_vector">Save X %1$.3f, Y %2$.3f, Z %3$.3f mm as the camera calibration position for the installed laser?</string>
+</resources>

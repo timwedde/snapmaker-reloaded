@@ -16,6 +16,7 @@ suspend fun serveRemoteConnection(socket: Socket, authorization: RemoteAuthoriza
     controller: (suspend () -> ControllerSession)? = null,
     print: RemotePrintActions? = null,
     controllerActions: RemoteControllerActions? = null,
+    laser: RemoteLaserActions? = null,
     onAuthorized: (RemoteClientName) -> Unit = {},
     publish: (VerifiedRemoteFile, checkActive: () -> Unit) -> Unit) {
     val connection = RemoteTcpConnection(socket)
@@ -24,8 +25,10 @@ suspend fun serveRemoteConnection(socket: Socket, authorization: RemoteAuthoriza
             val handlers = Job(coroutineContext[Job])
             val work = CoroutineScope(coroutineContext + handlers + Dispatchers.IO)
             val finished = CompletableDeferred<Unit>()
+            val camera = laser?.let { RemoteLaserSession(it, connection) }
             val ledger = RemoteRequestLedger(buildSet {
                 addAll(setOf(1 to 5, 1 to 1, 1 to 6, 0xb0 to 0, 0xb0 to 0x0b))
+                if (camera != null) addAll(RemoteLaserSession.commands)
                 if (print != null) { add(0xb0 to 8); add(0xb0 to 0x0a); add(0xac to 0x1a) }
             })
             val upload = RemoteUploadSession(authorization, connection)
@@ -67,6 +70,19 @@ suspend fun serveRemoteConnection(socket: Socket, authorization: RemoteAuthoriza
                     }
                     1 to 1 -> respond(call, byteArrayOf(0))
                     1 to 6 -> { respond(call, byteArrayOf(0)); finished.complete(Unit) }
+                    in RemoteLaserSession.commands -> {
+                        authorized()
+                        val lifetime = currentCoroutineContext()
+                        val guard = {
+                            lifetime.ensureActive()
+                            check(!socket.isClosed)
+                            authorized()
+                            controllerActions?.checkAccess()
+                            Unit
+                        }
+                        checkNotNull(camera).handle(call.frame.commandId, call.frame.payload,
+                            checkNotNull(authorization.clientName(connection)), guard) { respond(call, it) }
+                    }
                     0xb0 to 0x0b -> { authorized(); respond(call, byteArrayOf(0)) }
                     0xac to 0x1a -> {
                         authorized()

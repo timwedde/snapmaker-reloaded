@@ -14,11 +14,12 @@ import kotlinx.coroutines.flow.*
 
 /** The existing print service owns both TCP and UART; losing a client never closes the print. */
 class LubanOwner(context: Context, private val scope: CoroutineScope, private val print: PrintOwner,
-    private val requireFdm: () -> Unit = {},
+    private val headId: () -> Int,
     private val prepareConnection: suspend () -> Unit = {}) {
     private val appContext = context.applicationContext
     private val wifi = appContext.getSystemService(WifiManager::class.java)
     private val files = RemotePrintFiles(context.filesDir.toPath().resolve("jobs"))
+    internal val backend = RetainedRemotePrint(print, files, headId)
     val server = RemoteServerOwner(context, scope, InetSocketAddress("0.0.0.0", RemoteWire.TCP_PORT), {}) { job ->
         scope.launch(Dispatchers.Main.immediate) {
             android.widget.Toast.makeText(appContext, appContext.getString(
@@ -42,9 +43,8 @@ class LubanOwner(context: Context, private val scope: CoroutineScope, private va
     fun start() {
         if (server.state.value.address != null) return
         act {
-            val backend = RetainedRemotePrint(print, files, requireFdm)
             server.start(controller = {
-                requireFdm()
+                headId()
                 prepareConnection()
                 withContext(Dispatchers.Main.immediate) {
                     (appContext as ArtisanApplication).closeDiagnostics?.invoke()
@@ -53,6 +53,7 @@ class LubanOwner(context: Context, private val scope: CoroutineScope, private va
                     mutableProduct.value = controller.query(ReadOnlyCommands.productInfo())
                 }
             }, print = backend, orcaPort = 8080,
+                laser = RetainedRemoteLaser(appContext, print, server.approvals, headId),
                 discoveryBind = InetSocketAddress("0.0.0.0", RemoteWire.DISCOVERY_PORT), advertisement = {
                     @Suppress("DEPRECATION")
                     val address = wifi.connectionInfo.ipAddress

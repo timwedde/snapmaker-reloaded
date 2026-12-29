@@ -20,7 +20,7 @@ suspend fun serveRemoteFileServer(bind: InetSocketAddress, authorization: Remote
     onClientClosed: (Socket, Exception?) -> Unit = { _, _ -> },
     onAuthorized: (Socket, RemoteClientName) -> Unit = { _, _ -> },
     controller: (suspend () -> ControllerSession)? = null, print: RemotePrintActions? = null,
-    controllerActions: RemoteControllerActions? = null) = withContext(Dispatchers.IO) {
+    controllerActions: RemoteControllerActions? = null, laser: RemoteLaserActions? = null) = withContext(Dispatchers.IO) {
     require(bind.address is Inet4Address) { "Remote server requires a resolved IPv4 bind address" }
     ServerSocket().use { listener ->
         coroutineScope {
@@ -54,7 +54,7 @@ suspend fun serveRemoteFileServer(bind: InetSocketAddress, authorization: Remote
                             try {
                                 socket.keepAlive = true
                                 serveRemoteConnection(socket, authorization, stagingRoot, approve,
-                                    controller = controller, print = print, controllerActions = controllerActions,
+                                    controller = controller, print = print, controllerActions = controllerActions, laser = laser,
                                     onAuthorized = { onAuthorized(socket, it) }, publish = publish)
                             } catch (failure: Exception) {
                                 ensureActive()

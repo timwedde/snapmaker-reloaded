@@ -35,7 +35,7 @@ class OrcaIntegrationTest {
             val server = RemoteServerOwner(app, service, InetSocketAddress("127.0.0.1", 0), {})
             try {
                 owner.busy.first { !it }
-                val backend = RetainedRemotePrint(owner, RemotePrintFiles(library))
+                val backend = RetainedRemotePrint(owner, RemotePrintFiles(library)) { 13 }
                 server.start(print = backend, orcaPort = 0)
                 val state = server.state.first { it.orcaPort != null || it.error != null }
                 check(state.error == null) { state.error!! }

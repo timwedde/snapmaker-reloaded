@@ -219,4 +219,103 @@ class RemoteFileEndpointTest {
             } finally { serving.cancelAndJoin(); directory.toFile().deleteRecursively() }
         } }
     }
+
+    private class Camera : RemoteLaserActions {
+        var prompts = 0
+        var captures = 0
+        lateinit var retainedGuard: () -> Unit
+        val image = ByteArray(61443) { it.toByte() }
+        var geometry: LaserGeometry? = null
+        var position = LaserVector(265.0, 205.0, 330.0)
+        override suspend fun confirm(client: RemoteClientName, change: LaserChange): Boolean = ++prompts > 1
+        override suspend fun capture(change: LaserChange.Capture, guard: () -> Unit): ByteArray {
+            guard()
+            assertEquals(LaserChange.Capture(LaserVector(12.345, 45.0, 170.0), 3000, 10), change)
+            retainedGuard = guard
+            captures++
+            return image
+        }
+        override suspend fun measure(change: LaserChange.Measure, guard: () -> Unit): Double {
+            guard()
+            assertEquals(LaserPoint(12.345, 45.0), change.position)
+            return 7.156
+        }
+        override suspend fun geometry(head: Int) = checkNotNull(geometry).also { assertEquals(14, head) }
+        override suspend fun calibrate(change: LaserChange.Calibrate, guard: () -> Unit) { guard(); geometry = change.geometry }
+        override suspend fun vector(head: Int) = position
+        override suspend fun setVector(change: LaserChange.SetVector, guard: () -> Unit) { guard(); position = change.position }
+        override suspend fun calibrationPhoto(head: Int) = image
+    }
+
+    @Test fun cameraApprovalReplayAndReverseTransferStayBoundToTheAuthenticatedSocket() = runBlocking {
+        withTimeout(10000) { pair { socket, peer ->
+            val camera = Camera()
+            val directory = Files.createTempDirectory("remote-camera")
+            val serving = async { serveRemoteConnection(socket, access(), directory, { true }, laser = camera) { _, _ -> fail() } }
+            try {
+                peer.send(hello()); peer.next()
+                var sequence = 0
+                fun call(id: Int, bytes: ByteArray) {
+                    peer.send(request(++sequence, 0xb0, id, bytes))
+                }
+                fun expect(vararg result: Byte) = assertArrayEquals(result, peer.next().payload)
+                val move = payload { u8(7); i32(12345); i32(45000); i32(170000); u16(3000); u8(10) }
+                call(4, move + 0); expect(6)
+                call(4, move); expect(200.toByte())
+                assertEquals(0, camera.captures)
+                call(4, move); expect(0)
+                peer.send(request(sequence, 0xb0, 4, move)); expect(0)
+                assertEquals(1, camera.captures)
+                assertThrows(CancellationException::class.java) { camera.retainedGuard() }
+                assertEquals(2, camera.prompts)
+                call(5, byteArrayOf(7))
+                val offer = peer.next()
+                val file = RemoteWire.decodeFile(offer.payload)
+                assertEquals("7.jpg", file.fileName)
+                assertEquals(2, file.packages)
+                peer.answer(offer)
+                call(1, RemoteWire.requestChunk(md5, 0)); expect(6)
+                val chunks = (0..1).map { index ->
+                    call(1, RemoteWire.requestChunk(file.md5, index))
+                    checkNotNull(RemoteWire.decodeChunkReply(peer.next().payload).chunk).bytes
+                }
+                assertArrayEquals(camera.image, chunks[0] + chunks[1])
+                call(2, payload { u8(0); string("other.jpg"); string(file.md5) }); expect(6)
+                call(2, payload { u8(0); string(file.fileName); string(file.md5) }); expect(0)
+                assertArrayEquals(payload { u8(0); string(file.fileName); string(file.md5) }, peer.next().payload)
+                call(6, byteArrayOf(1))
+                val calibration = peer.next()
+                val descriptor = RemoteWire.decodeFile(calibration.payload)
+                assertEquals("10WLaserCalibration.jpg", descriptor.fileName)
+                peer.answer(calibration)
+                call(2, payload { u8(1); string(descriptor.fileName); string(descriptor.md5) })
+                expect(0)
+                expect(201.toByte())
+                call(9, payload { i32(12345); i32(45000); u16(123) })
+                assertArrayEquals(payload { u8(0); i32(7156) }, peer.next().payload)
+                val geometry = payload { repeat(2) { u8(4); repeat(4) { i32(1000 * it); i32(5000 * it) } } }
+                call(7, byteArrayOf(1) + geometry); expect(0)
+                call(3, byteArrayOf(1)); assertArrayEquals(byteArrayOf(0) + geometry, peer.next().payload)
+                val vector = payload { i32(265500); i32(205000); i32(170000) }
+                call(0x90, byteArrayOf(4, 14) + vector); expect(0)
+                call(0x91, byteArrayOf(4, 14)); assertArrayEquals(byteArrayOf(0) + vector, peer.next().payload)
+                peer.send(request(++sequence, 1, 6)); peer.next(); serving.await()
+            } finally { serving.cancelAndJoin(); directory.toFile().deleteRecursively() }
+        } }
+    }
+
+    @Test fun cameraRequestsBeforeAdmissionCannotPromptOrMove() = runBlocking {
+        withTimeout(5000) { pair { socket, peer ->
+            val camera = Camera()
+            val directory = Files.createTempDirectory("remote-camera-auth")
+            try {
+                val serving = async { runCatching {
+                    serveRemoteConnection(socket, access(), directory, { true }, laser = camera) { _, _ -> fail() }
+                } }
+                peer.send(request(1, 0xb0, 9, ByteArray(10)))
+                assertTrue(serving.await().isFailure)
+                assertEquals(0, camera.prompts)
+            } finally { directory.toFile().deleteRecursively() }
+        } }
+    }
 }

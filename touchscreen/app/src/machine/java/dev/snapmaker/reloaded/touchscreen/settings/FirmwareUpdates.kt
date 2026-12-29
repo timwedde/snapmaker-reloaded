@@ -22,7 +22,11 @@ import dev.snapmaker.reloaded.touchscreen.R
 import dev.snapmaker.reloaded.touchscreen.jobs.MachinePrintViewModel
 import dev.snapmaker.reloaded.touchscreen.updates.*
 import dev.snapmaker.reloaded.touchscreen.updates.UpdateComponent.*
+import dev.snapmaker.reloaded.firmware.ControllerFlasher
+import dev.snapmaker.reloaded.firmware.FirmwareBundle
+import dev.snapmaker.reloaded.firmware.FirmwareFiles
 import java.io.File
+import java.nio.file.Path
 
 @Composable
 private fun rememberUpdates(): MachineUpdates? {
@@ -42,6 +46,7 @@ internal fun FirmwareUpdates(product: ProductInfo?, version: String, details: ()
     val release = state.release
     val available = release?.available(updates.code, product).orEmpty()
     val pending = updates.blocksConnection
+    val controller = state.bootloader ?: product
     val busy = state.step != null
     var review by remember(release) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 30.dp),
@@ -55,6 +60,7 @@ internal fun FirmwareUpdates(product: ProductInfo?, version: String, details: ()
         val status = when {
             state.step == UpdateStep.CHECKING -> stringResource(R.string.up_checking)
             message != null -> stringResource(message)
+            state.bootloader != null -> stringResource(R.string.up_recovery)
             pending -> stringResource(R.string.up_interrupted)
             release == null -> stringResource(R.string.up_source)
             available.isNotEmpty() -> stringResource(R.string.up_available, release.versionName)
@@ -67,10 +73,18 @@ internal fun FirmwareUpdates(product: ProductInfo?, version: String, details: ()
             StockSecondaryButton(if (pending) updates::retryProbe else updates::checkLatest, enabled = !busy) {
                 Text(stringResource(if (pending) R.string.up_retry else R.string.up_find), fontSize = 24.sp)
             }
-            if (release != null && (state.recovery || !pending && available.isNotEmpty())) {
+            if (release != null && !pending && available.isNotEmpty()) {
                 StockPrimaryButton({ review = true }, enabled = !busy) {
-                    Text(stringResource(if (state.recovery) R.string.up_repair else R.string.up_review), fontSize = 24.sp)
+                    Text(stringResource(R.string.up_review), fontSize = 24.sp)
                 }
+            }
+        }
+        if (!pending && controller == null) StockSecondaryButton(updates::retryProbe, enabled = !busy) {
+            Text(stringResource(R.string.up_retry), fontSize = 24.sp)
+        }
+        if (release != null && controller != null && updates.canRepair(release, controller)) {
+            RecoveryButton(controller, release.controllerVersion, false, !busy) {
+                updates.recoverSigned(controller, release)
             }
         }
         Text(stringResource(R.string.up_usb), color = Color(0xFFC9C9C9), fontSize = 22.sp, lineHeight = 30.sp)
@@ -82,7 +96,7 @@ internal fun FirmwareUpdates(product: ProductInfo?, version: String, details: ()
         }
     }
     if (review && release != null && !busy) UpdateReview(updates, release, version, product,
-        if (state.recovery) setOf(CONTROLLER) else available) { review = false }
+        available) { review = false }
 }
 
 @Composable
@@ -150,4 +164,46 @@ internal fun UpdateOverlay(updates: MachineUpdates, product: ProductInfo?) {
                 }, onDismiss = updates::dismissContinuation)
         } else LaunchedEffect(Unit) { updates.dismissContinuation() }
     }
+}
+
+@Composable
+internal fun StockControllerRecovery(files: FirmwareFiles, path: Path, bundle: FirmwareBundle,
+    product: ProductInfo?, close: () -> Unit) {
+    val target = ControllerFlasher.stockController(bundle)?.controller ?: return
+    val updates = rememberUpdates() ?: return
+    val state by updates.state.collectAsStateWithLifecycle()
+    val expected = state.bootloader ?: product
+    if (expected == null) {
+        Text(stringResource(R.string.up_stock_probe))
+        StockSecondaryButton({ close(); updates.retryProbe() }, enabled = state.step == null) {
+            Text(stringResource(R.string.up_retry))
+        }
+    } else RecoveryButton(expected, target.version, true, state.step == null) {
+        close()
+        updates.recoverStock(expected, files, path)
+    }
+}
+
+@Composable
+private fun RecoveryButton(expected: ProductInfo, target: String, stock: Boolean, enabled: Boolean, confirm: () -> Unit) {
+    val action = recoveryAction(expected, target) ?: return
+    var review by remember(expected, target) { mutableStateOf(false) }
+    val label = stringResource(when (action) {
+        RecoveryAction.REINSTALL -> R.string.up_reinstall
+        RecoveryAction.ROLLBACK -> R.string.up_rollback
+        RecoveryAction.RESTORE -> R.string.up_repair
+    })
+    StockSecondaryButton({ review = true }, enabled = enabled) {
+        Text("$label · $target", fontSize = 24.sp)
+    }
+    if (review && enabled) StockConfirmDialog(label, confirmLabel = label, onDismiss = { review = false },
+        onConfirm = { review = false; confirm() }, textContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(stringResource(R.string.up_target, expected.serialNumber, expected.firmwareVersion, target))
+                Text(stringResource(if (stock) R.string.up_stock_warning else R.string.up_signed_warning))
+                if (action == RecoveryAction.ROLLBACK || ControllerFlasher.isBootloader(expected))
+                    Text(stringResource(R.string.up_rollback_warning), color = Color(0xFFFFAB00))
+                Text(stringResource(R.string.up_warning), color = Color(0xFFFFAB00))
+            }
+        })
 }

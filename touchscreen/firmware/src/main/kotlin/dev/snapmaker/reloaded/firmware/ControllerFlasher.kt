@@ -22,7 +22,7 @@ import kotlin.time.TimeSource
 
 /**
  * Blocking A400 application update on an exclusively owned UART. The caller verifies the signed
- * release, stages the bundle, interlocks the machine and retains a recovery record before dispatch.
+ * release or selects a pinned stock image, interlocks the machine and journals before dispatch.
  * Only the application partition can be written. Never retry a start command automatically.
  */
 object ControllerFlasher {
@@ -37,10 +37,26 @@ object ControllerFlasher {
     /** Only probe an exclusive port on a known machine. A reply can hold the bootloader at startup. */
     fun probe(transport: ByteTransport): ProductInfo = Link(transport).use { it.identify() }
 
-    fun inspect(bundle: Path, expectedVersion: String, expectedImageSha256: String): ControllerImage =
-        checkedImage(bundle, expectedVersion, expectedImageSha256).first
+    class Prepared internal constructor(val image: ControllerImage, val sha256: String,
+        internal val chunks: FirmwareChunkSupplier)
 
-    private fun checkedImage(path: Path, version: String, sha256: String): Pair<ControllerImage, FirmwareChunkSupplier> {
+    // The full Artisan version differs from the controller version. Only this known-good
+    // application payload is trusted without a Reloaded release signature.
+    private const val STOCK_IMAGE = "a9fbcab68476323716949ed34959a6dee15640e87b4ab30b4d7e9bbfb13b92a0"
+
+    fun stockController(bundle: FirmwareBundle): InspectedPayload? =
+        bundle.payloads.singleOrNull { it.entry.kind == PayloadKind.CONTROLLER }?.takeIf {
+            bundle.flags == 0L && bundle.version == "Artisan_V2.8.0_20260210" &&
+                it.controller?.version == "V2.3.3" && it.sha256 == STOCK_IMAGE
+        }
+
+    fun prepareStock(files: FirmwareFiles, path: Path, progress: (Int) -> Unit, checkCancelled: () -> Unit): Prepared {
+        val bundle = files.inspect(path, progress, checkCancelled)
+        val payload = requireNotNull(stockController(bundle)) { "Unrecognized stock application" }
+        return snapshot(path, payload, STOCK_IMAGE)
+    }
+
+    fun prepareSigned(path: Path, version: String, sha256: String): Prepared {
         require(Files.size(path) in (48L + 256 + 10)..(48L + 256 + MAX_BODY)) { "Invalid controller bundle size" }
         val outer = FirmwareBundleReader.inspect(path)
         val payload = outer.payloads.singleOrNull()
@@ -49,6 +65,12 @@ object ControllerFlasher {
         val image = requireNotNull(payload.controller) { "Missing A400 application image" }
         require(image.version == version && payload.sha256 == sha256) { "Controller image differs from signed manifest" }
 
+        return snapshot(path, payload, sha256)
+    }
+
+    private fun snapshot(path: Path, payload: InspectedPayload, sha256: String): Prepared {
+        val image = requireNotNull(payload.controller)
+        require(image.bodyLength in 10L..MAX_BODY.toLong())
         // Do not reopen a mutable file for each chunk after the controller has erased its application.
         val bytes = ByteArray(payload.entry.length.toInt())
         RandomAccessFile(path.toFile(), "r").use { file ->
@@ -65,20 +87,19 @@ object ControllerFlasher {
             reset and 1 == 1 && reset.toLong() in image.runAddress + 8 until image.runAddress + image.bodyLength) {
             "Invalid A400 application vectors"
         }
-        return image to FirmwareChunkSupplier(bytes, payload)
+        return Prepared(image, sha256, FirmwareChunkSupplier(bytes, payload))
     }
 
     /** A successful return still requires reconnecting and verifying the running application version. */
-    fun flash(transport: ByteTransport, bundle: Path, expectedVersion: String, expectedImageSha256: String,
-        recovery: Boolean = false, expectedSerialNumber: Long,
+    fun flash(transport: ByteTransport, prepared: Prepared, expected: ProductInfo,
         clock: TimeSource = TimeSource.Monotonic, onProgress: (Int) -> Unit = {}) {
-        val (image, chunks) = checkedImage(bundle, expectedVersion, expectedImageSha256)
         Link(transport, clock).use { link ->
             val product = link.identify()
-            check(product.serialNumber == expectedSerialNumber) { "Controller identity changed" }
-            check(isBootloader(product) == recovery) { "Controller mode changed. Reconnect before updating." }
+            check(product.serialNumber in 1L..0xfffffffeL && product == expected) {
+                "Controller identity, version or mode changed. Reconnect before updating."
+            }
             onProgress(0)
-            link.transfer(image.bodyLength, chunks, onProgress)
+            link.transfer(prepared.image.bodyLength, prepared.chunks, onProgress)
         }
         onProgress(100)
     }

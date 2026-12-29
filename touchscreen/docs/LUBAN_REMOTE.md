@@ -19,8 +19,9 @@ Upstream audit reference: `Snapmaker/Luban@db573f5dff3c6db2361e198d120fb34810881
 |---|---|---|
 | `01:05` / `01:01` / `01:06` | Screen `2` | Hello (`0` ok, `200` denied, `201` disabled, `6` bad), heartbeat, disconnect. |
 | `b0:00` / `b0:01` / `b0:02` | Screen `2` | G-code upload (`10` concurrent chunk pulls in flight, `RemoteFileReceiver` verifies exact length + MD5 + SHA-256, `JobImporter` atomic `.import` stage into library). |
-| `b0:08` / `b0:0a` / `b0:0b` | Screen `2` | Start (direct `PrintOwner` without extra confirmation, matching `PrintA400Activity`), screen Resume, ack. |
-| `ac:04` / `ac:05` / `ac:06` | Ctrl `1` | Controller-addressed Pause / Resume / Stop intercepted through `PrintOwner`/journal while preserving peer `0` identity, native ACKs, and completions. |
+| `b0:08` / `b0:0a` / `b0:0b` | Screen `2` | Start, screen Resume and acknowledgement. FDM uses the existing direct path. CNC and laser require local review of the prepared machine for each Start and Resume. Disconnect to change positioning. |
+| `b0:03–07`, `09`, `90/91` | Screen `2` | Camera geometry, capture and photo transfer, 10 W thickness measurement and camera position. Motion and calibration writes require local approval. |
+| `ac:04` / `ac:05` / `ac:06` | Ctrl `1` | For machining, allow Pause and Stop and require screen Resume. FDM controller-addressed Pause / Resume / Stop are intercepted through `PrintOwner`/journal while preserving peer `0` identity, native ACKs, and completions. |
 | `ac:1a` | Screen `2` | Selected print-file metadata (`SacpClient.filePeerId` defaults to Screen; stock lacks this case). |
 
 - **`RemotePrintFiles`:** Matches `(filename, MD5)` via `readUnverifiedIdentity()`, rejects conflicting SHA-256 duplicates, and calls full `JobArtifact.open()` before starting.

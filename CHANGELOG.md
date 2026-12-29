@@ -20,6 +20,8 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Get setup prompts for new toolheads and rotary configurations, and handle print interruptions from Home.
 - Export recent controller and touchscreen diagnostics to USB and clear cached diagnostics.
 - Reset controller and touchscreen settings across tool types, including saved Wi-Fi networks and trusted clients.
+- Send laser and CNC jobs from Luban and confirm starts and resumes on the touchscreen. Use Luban for camera capture, calibration and 10 W thickness measurement.
+- Detect controller recovery mode at startup. Restore, reinstall or roll back controller firmware from verified USB media with explicit confirmation.
 
 ### Fixed
 

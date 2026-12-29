@@ -46,6 +46,7 @@ class RemoteServerOwner(context: Context, private val scope: CoroutineScope, pri
     }
 
     suspend fun start(controller: (suspend () -> ControllerSession)? = null, print: RetainedRemotePrint? = null,
+        laser: RemoteLaserActions? = null,
         discoveryBind: InetSocketAddress? = null,
         orcaPort: Int? = null,
         advertisement: () -> RemoteAdvertisement? = { null }): InetSocketAddress = lifecycle.withLock {
@@ -78,7 +79,7 @@ class RemoteServerOwner(context: Context, private val scope: CoroutineScope, pri
                             bound.await()
                         }
                         serveRemoteFileServer(bind, access, staging, approvals::approve,
-                            controller = controller, print = print, controllerActions = print,
+                            controller = controller, print = print, controllerActions = print, laser = laser,
                             publish = { file, guard ->
                                 val job = publisher.publish(file, guard)
                                 notifyImported(job)

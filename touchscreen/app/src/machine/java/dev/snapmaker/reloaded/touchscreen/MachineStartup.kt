@@ -30,6 +30,7 @@ internal fun machineStartup(): FlameRecovery? {
     }
     val state by service.connection.state.collectAsStateWithLifecycle()
     dev.snapmaker.reloaded.touchscreen.settings.UpdateOverlay(service.updates, state.snapshot?.product)
+    val update by service.updates.state.collectAsStateWithLifecycle()
     val routeError by service.routeError.collectAsStateWithLifecycle()
     val emergency by service.emergencyStop.state.collectAsStateWithLifecycle()
     val replacement by service.hotendReplacement.state.collectAsStateWithLifecycle()
@@ -45,7 +46,7 @@ internal fun machineStartup(): FlameRecovery? {
             replacement.phase == HotendReplacementPhase.RECONNECT_REQUIRED) service.connectMachine()
     }
     val flame by service.flameRestart.collectAsStateWithLifecycle()
-    val error = if (flame == FlameRestart.READY) routeError ?: state.error else null
+    val error = if (flame == FlameRestart.READY && !service.updates.blocksConnection && update.step == null) routeError ?: state.error else null
     var dismissed by remember { mutableStateOf<String?>(null) }
     if (error == null) dismissed = null
     if (error != null && dismissed != error) StockAlertDialog(onDismissRequest = { dismissed = error },

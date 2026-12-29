@@ -7,6 +7,9 @@ import androidx.compose.ui.res.stringResource
 import dev.snapmaker.reloaded.protocol.ProductInfo
 import dev.snapmaker.reloaded.touchscreen.R
 import java.io.File
+import java.nio.file.Path
+import dev.snapmaker.reloaded.firmware.FirmwareBundle
+import dev.snapmaker.reloaded.firmware.FirmwareFiles
 
 @Composable
 internal fun FirmwareUpdates(product: ProductInfo?, version: String, details: () -> Unit) {
@@ -16,3 +19,7 @@ internal fun FirmwareUpdates(product: ProductInfo?, version: String, details: ()
 
 @Composable
 internal fun rememberReleaseImport(): ((File) -> Unit)? = null
+
+@Composable
+internal fun StockControllerRecovery(files: FirmwareFiles, path: Path, bundle: FirmwareBundle,
+    product: ProductInfo?, close: () -> Unit) = Unit

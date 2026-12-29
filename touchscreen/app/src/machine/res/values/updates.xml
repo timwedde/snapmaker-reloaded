@@ -1,4 +1,5 @@
 <resources>
+    <string name="fw_limit">Only a recognized stock controller image can be restored here. Other payloads are listed for inspection. Select manifest.json to install a signed Reloaded release.</string>
     <string name="up_current">Touchscreen %1$s</string>
     <string name="up_latest">No newer components found.</string>
     <string name="up_find">Check for updates</string>
@@ -27,16 +28,23 @@
     <string name="up_invalid">Update verification failed. Nothing was installed.</string>
     <string name="up_network">Could not read the update. Check Wi-Fi and free space, then try again.</string>
     <string name="up_interrupted">Controller update unconfirmed. Keep power on and check the controller before retrying.</string>
-    <string name="up_recovery">The controller is in its bootloader. Restart the interrupted transfer using the verified bundle.</string>
+    <string name="up_recovery">The controller is in its bootloader. Use a verified controller image from Local Update or the interrupted release.</string>
     <string name="up_retry">Check controller</string>
-    <string name="up_repair">Restart transfer</string>
+    <string name="up_repair">Restore controller</string>
     <string name="up_continue">Touchscreen updated. Continue with the controller?</string>
     <string name="up_waiting">Connect the controller to check its version.</string>
     <string name="up_recovery_hint">Open Settings → Firmware Update to check the controller.</string>
     <string name="up_source">Check GitHub for touchscreen and controller updates.</string>
-    <string name="up_usb">For USB updates, select manifest.json in Local Update.</string>
+    <string name="up_usb">In Local Update, select manifest.json for a signed USB release or the original Artisan V2.8.0 .bin for stock controller recovery.</string>
     <string name="up_keep_power">Keep the machine powered on.</string>
     <string name="up_controller_install">Update controller</string>
     <string name="up_found">Update available in Settings → Firmware Update.</string>
     <string name="up_install">Install update</string>
+    <string name="up_reinstall">Reinstall controller</string>
+    <string name="up_rollback">Roll back controller</string>
+    <string name="up_target">Controller %1$d · %2$s → %3$s</string>
+    <string name="up_signed_warning">Only the controller application from the signed release will be written. The touchscreen and modules stay unchanged.</string>
+    <string name="up_stock_warning">Restore the original Snapmaker controller application. Reloaded controller features will be lost. The module firmware and APK in this bundle will be ignored.</string>
+    <string name="up_stock_probe">Check the controller first, then reopen this file.</string>
+    <string name="up_rollback_warning">Installing an older version can remove safety fixes or make settings and touchscreen features incompatible. Verify the selected version before continuing.</string>
 </resources>

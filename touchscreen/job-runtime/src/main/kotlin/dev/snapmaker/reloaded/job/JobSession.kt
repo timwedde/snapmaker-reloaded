@@ -359,7 +359,8 @@ class JobSession internal constructor(
         val action = JobAction.entries.singleOrNull { it.requestCommand == frame.commandId && it in REMOTE_FORWARD_ACTIONS }
             ?.takeIf { frame.commandSet == JobWire.COMMAND_SET }
         val previous = synchronized(lock) {
-            check(state.value.identity?.workType.let { it == null || it == WorkType.FDM } || action == JobAction.STOP) {
+            check(state.value.identity?.workType.let { it == null || it == WorkType.FDM } || action == JobAction.STOP ||
+                action == JobAction.PAUSE || frame.isMachiningQuery()) {
                 "Remote control unavailable during machining"
             }
             observeRemoteRequestSequence(frame.sequence)

@@ -91,16 +91,16 @@ fun RemoteConnectionPanels(state: RemoteServerState, approval: RemoteApprovalReq
     onApproval: (RemoteApprovalRequest, Boolean) -> Unit, onDisconnect: () -> Unit) {
     if (approval != null) {
         AlertDialog(onDismissRequest = { onApproval(approval, false) },
-            title = { Text(stringResource(R.string.remote_verification)) },
+            title = { Text(stringResource(if (approval.laserPrompt == null) R.string.remote_verification else R.string.remote_laser_title)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.remote_approval_help))
+                Text(approval.laserPrompt ?: stringResource(R.string.remote_approval_help))
                 RemoteClientDetails(approval.client)
             } },
             dismissButton = { TextButton(onClick = { onApproval(approval, false) }) {
                 Text(stringResource(R.string.remote_refuse))
             } },
             confirmButton = { TextButton(onClick = { onApproval(approval, true) }) {
-                Text(stringResource(R.string.connect))
+                Text(stringResource(if (approval.laserPrompt == null) R.string.connect else R.string.confirm_adjustment))
             } })
     } else if (state.hasClient && state.client != null && state.safeMode) {
         AlertDialog(onDismissRequest = {},

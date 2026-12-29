@@ -1,6 +1,7 @@
 package dev.snapmaker.reloaded.firmware
 
 import dev.snapmaker.reloaded.machine.ByteTransport
+import dev.snapmaker.reloaded.protocol.ProductInfo
 import dev.snapmaker.reloaded.protocol.SacpFrame
 import dev.snapmaker.reloaded.protocol.SacpCodec
 import dev.snapmaker.reloaded.protocol.SacpStreamDecoder
@@ -33,6 +34,9 @@ class ControllerFlasherTest {
         putInt(97, FirmwareBundleReader.complementChecksum(array().copyOf(97)).toInt())
         position(256); put(body)
     }.array()
+    private val running = ProductInfo(3, 1, 555, "V2.3.3-1210", "TEST")
+    private val loader = running.copy(hardwareVersion = 255, firmwareVersion = "v1.0.0-boot")
+    private val prepared by lazy { ControllerFlasher.prepareSigned(bundle, "V2.3.4", hash) }
     private val hash = MessageDigest.getInstance("SHA-256").digest(image).toHexString()
     private val bundle by lazy {
         val bytes = ByteBuffer.allocate(48 + image.size).apply {
@@ -114,24 +118,38 @@ class ControllerFlasherTest {
                 else -> fail()
             }
         }
-        ControllerFlasher.flash(peer, bundle, "V2.3.4", hash, expectedSerialNumber = 555, clock = peer.clock, onProgress = progress::add)
+        ControllerFlasher.flash(peer, prepared, running, clock = peer.clock, onProgress = progress::add)
         assertEquals(1, peer.starts)
         assertEquals(2, receipts)
         assertEquals(listOf(0, 49, 99, 100), progress)
+    }
+
+    @Test fun checksumValidUnsignedApplicationCannotMasqueradeAsStockRecovery() {
+        val bytes = Files.readAllBytes(bundle)
+        "Artisan_V2.8.0_20260210".encodeToByteArray().copyInto(bytes, 2)
+        "V2.3.3".encodeToByteArray().copyInto(bytes, 48 + 29)
+        val checksum = FirmwareBundleReader.complementChecksum(bytes.copyOfRange(48, 48 + 97))
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(48 + 97, checksum.toInt())
+        Files.write(bundle, bytes)
+        assertNotNull(FirmwareBundleReader.inspect(bundle).payloads.single().controller)
+        assertThrows(IllegalArgumentException::class.java) {
+            ControllerFlasher.prepareStock(FirmwareFiles(bundle.parent), bundle, {}, {})
+        }
     }
 
     @Test fun recoveryRequiresExactIdentityAndPinnedImageBeforeErase() {
         val application = Port { fail("Unexpected dispatch") }
         val boot = Port(boot = true) { fail("Unexpected dispatch") }
         val wrongModel = Port(model = 4) { fail("Unexpected dispatch") }
-        assertThrows(IllegalStateException::class.java) { ControllerFlasher.flash(application, bundle, "V2.3.4", hash, recovery = true, expectedSerialNumber = 555) }
-        assertThrows(IllegalStateException::class.java) { ControllerFlasher.flash(boot, bundle, "V2.3.4", hash, expectedSerialNumber = 555) }
-        assertThrows(IllegalStateException::class.java) { ControllerFlasher.flash(wrongModel, bundle, "V2.3.4", hash, expectedSerialNumber = 555) }
+        assertThrows(IllegalStateException::class.java) { ControllerFlasher.flash(application, prepared, loader) }
+        assertThrows(IllegalStateException::class.java) { ControllerFlasher.flash(boot, prepared, running) }
+        assertThrows(IllegalStateException::class.java) { ControllerFlasher.flash(wrongModel, prepared, running) }
+        assertThrows(IllegalStateException::class.java) { ControllerFlasher.flash(boot, prepared, loader.copy(serialNumber = 556)) }
         assertThrows(IllegalStateException::class.java) {
-            ControllerFlasher.flash(boot, bundle, "V2.3.4", hash, recovery = true, expectedSerialNumber = 556)
+            ControllerFlasher.flash(application, prepared, running.copy(firmwareVersion = "V3.2.2"))
         }
-        assertThrows(IllegalArgumentException::class.java) { ControllerFlasher.flash(application, bundle, "V2.3.5", hash, expectedSerialNumber = 555) }
-        assertThrows(IllegalArgumentException::class.java) { ControllerFlasher.flash(application, bundle, "V2.3.4", "0".repeat(64), expectedSerialNumber = 555) }
+        assertThrows(IllegalArgumentException::class.java) { ControllerFlasher.prepareSigned(bundle, "V2.3.5", hash) }
+        assertThrows(IllegalArgumentException::class.java) { ControllerFlasher.prepareSigned(bundle, "V2.3.4", "0".repeat(64)) }
     }
 
     @Test fun recoveryStartsAtZeroAndInterruptionDoesNotRetryOrReportSuccess() {
@@ -141,7 +159,7 @@ class ControllerFlasherTest {
         }
         val progress = mutableListOf<Int>()
         assertThrows(EOFException::class.java) {
-            ControllerFlasher.flash(peer, bundle, "V2.3.4", hash, true, 555, onProgress = progress::add)
+            ControllerFlasher.flash(peer, prepared, loader, onProgress = progress::add)
         }
         assertEquals(1, peer.starts)
         assertEquals(listOf(0), progress)
@@ -166,7 +184,7 @@ class ControllerFlasherTest {
                 }
             }
             assertThrows(if (error == "gap") IllegalArgumentException::class.java else IllegalStateException::class.java) {
-                ControllerFlasher.flash(peer, bundle, "V2.3.4", hash, expectedSerialNumber = 555)
+                ControllerFlasher.flash(peer, prepared, running)
             }
             assertEquals(error == "checksum", peer.finished)
             assertEquals(1, peer.starts)
