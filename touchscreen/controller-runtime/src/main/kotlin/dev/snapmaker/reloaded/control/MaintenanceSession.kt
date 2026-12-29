@@ -164,7 +164,7 @@ class MaintenanceSession(
         val movesActiveNozzle = activeNozzle == extruder.wireValue
         if (movesActiveNozzle) validateJogCoordinates(initial)
         val reply = session.completedCommand(command, guard = {
-            guardIdle(); guardRestrictions(if (movesActiveNozzle) setOf(0, 2, 8) else emptySet())
+            guardIdle(); guardRestrictions(if (movesActiveNozzle) movementRestrictions else emptySet())
             guardActiveNozzle(head, activeNozzle, reports)
         }, beforeSend = { gate.sent = true })
         result(reply.result)
@@ -230,7 +230,7 @@ class MaintenanceSession(
         val right = if (head.deviceId == 13) session.query(ReadOnlyCommands.rightNozzleOffsets(head.key)).associate {
             MotionAxis.entries.single { axis -> axis.wireValue == it.axis } to FixedPoint.fromUnits(it.value)
         } else null
-        check(session.query(ReadOnlyCommands.modules()).singleOrNull { it.status == 2 && it.deviceId in setOf(0, 13) } == head) {
+        check(session.query(ReadOnlyCommands.modules()).singleOnlineFdmHead() == head) {
             "Toolhead identity changed during offset readback"
         }
         return FdmMaintenanceOffsets(live.associate { Extruder.entries[it.extruder] to FixedPoint.fromUnits(it.millimeters) }, right)
@@ -412,7 +412,7 @@ class MaintenanceSession(
         val current = jogPosition(initial, axis)
         val target = FixedPoint(Math.addExact(current.milliunits, distance.milliunits))
         freshIdle()
-        val completion = completed(MotionCommands.move(listOf(AxisPosition(axis, target)), 1800), setOf(0, 2, 8))
+        val completion = completed(MotionCommands.move(listOf(AxisPosition(axis, target)), 1800), movementRestrictions)
         val readback = readCoordinates()
         for (coordinates in listOf(completion, readback)) requireStableFrame(initial, coordinates)
         // Native limits apply to the whole destination, including unrequested axes.
@@ -441,7 +441,7 @@ class MaintenanceSession(
     suspend fun home() = action {
         observe()
         freshIdle()
-        completed(MotionCommands.home(HomeAxis.ALL), setOf(0, 2, 8, 14))
+        completed(MotionCommands.home(HomeAxis.ALL), homeRestrictions)
         check(readCoordinates().homed) { "Home result did not establish all-homed flags" }
     }
 
@@ -450,11 +450,11 @@ class MaintenanceSession(
         observe()
         if (state.value.coordinates?.homed != true) {
             freshIdle()
-            completed(MotionCommands.home(HomeAxis.ALL), setOf(0, 2, 8, 14))
+            completed(MotionCommands.home(HomeAxis.ALL), homeRestrictions)
             check(readCoordinates().homed) { "Home result did not establish all-homed flags" }
         }
         freshIdle()
-        immediate(MotionCommands.coordinateSystem(CoordinateSystem.MACHINE), setOf(0, 2, 8))
+        immediate(MotionCommands.coordinateSystem(CoordinateSystem.MACHINE), movementRestrictions)
         val initial = readCoordinates()
         validateJogCoordinates(initial)
         freshIdle()
@@ -462,7 +462,7 @@ class MaintenanceSession(
             AxisPosition(MotionAxis.X, FixedPoint(200000)),
             AxisPosition(MotionAxis.Y, FixedPoint(400000)),
             AxisPosition(MotionAxis.Z, FixedPoint(250000)),
-        ), 1800), setOf(0, 2, 8))
+        ), 1800), movementRestrictions)
         val readback = readCoordinates()
         requireStableFrame(initial, completion)
         requireStableFrame(initial, readback)
@@ -529,7 +529,7 @@ class MaintenanceSession(
         require(celsius == 0 || celsius in 160..maximum) { "Temperature must be 0 or 160–$maximum°C" }
         freshIdle()
         val command = FdmCommands.temperature(head.key, extruder, celsius)
-        immediate(command, if (celsius > 0) setOf(0, 1, 10) else emptySet())
+        immediate(command, if (celsius > 0) heatingRestrictions else emptySet())
         val status = readFdm(head)
         check(status.extruders.single { it.index == extruder.wireValue }.targetTemperature == celsius.toDouble()) {
             "Nozzle target readback mismatch"
@@ -545,7 +545,7 @@ class MaintenanceSession(
         val center = bed.zones.single { it.index == 0 }.targetTemperature
         val target = center.coerceAtMost(if (mode == BedHeatMode.GLOBAL) 80 else 110)
         freshIdle()
-        immediate(BedCommands.heatMode(bed.key, mode), if (target > 0) setOf(0, 4, 11) else emptySet())
+        immediate(BedCommands.heatMode(bed.key, mode), if (target > 0) bedHeatingRestrictions else emptySet())
         verifyBed(readBed(checkNotNull(bedModule)), mode.wireValue, target)
     }
 
@@ -555,7 +555,7 @@ class MaintenanceSession(
         val maximum = if (bed.workMode == BedHeatMode.GLOBAL.wireValue) 80 else 110
         require(celsius in 0..maximum) { "Bed temperature must be 0–$maximum°C" }
         freshIdle()
-        immediate(BedCommands.temperatureWithMode(bed.key, celsius, null), if (celsius > 0) setOf(0, 4, 11) else emptySet())
+        immediate(BedCommands.temperatureWithMode(bed.key, celsius, null), if (celsius > 0) bedHeatingRestrictions else emptySet())
         verifyBed(readBed(checkNotNull(bedModule)), bed.workMode, celsius)
     }
 
@@ -566,11 +566,10 @@ class MaintenanceSession(
         }
     }
 
-    private suspend fun immediate(command: ControllerCommand<Unit>, restrictions: Set<Int>) {
-        result(session.immediateCommand(command) {
-            synchronized(session) { guardIdle(); guardRestrictions(restrictions); gate.sent = true }
-        })
-    }
+    private suspend fun immediate(command: ControllerCommand<Unit>, restrictions: Set<Int>) =
+        session.dispatchImmediate(command, gate, label = "maintenance", onResult = { update { copy(lastResult = it) } }) {
+            guardIdle(); guardRestrictions(restrictions)
+        }
 
     private suspend fun extrude(extruder: Extruder, loading: Boolean) = action {
         val head = observe()
@@ -667,21 +666,16 @@ class MaintenanceSession(
         check(gate.operation != null && state.value.busy) { "Maintenance operation is not reserved" }
     }
 
-    private suspend fun <T> completed(command: ControllerCommand<T>, restrictions: Set<Int> = setOf(0, 1, 2, 8)): T {
-        val reply = session.completedCommand(command,
-            guard = { guardIdle(); guardRestrictions(restrictions) }, beforeSend = { gate.sent = true })
-        result(reply.result)
-        return checkNotNull(reply.value) { "Missing maintenance completion value" }
-    }
+    private suspend fun <T> completed(command: ControllerCommand<T>, restrictions: Set<Int> = setOf(0, 1, 2, 8)): T =
+        session.dispatchCompleted(command, gate, label = "maintenance", onResult = { update { copy(lastResult = it) } },
+            guard = { guardIdle(); guardRestrictions(restrictions) })
 
     /** Null is unobserved, not permission: allowed only in the existing simulator/unwired scope.
      * Zero-target cooldown has no heating restriction, including for unknown ban codes.
      */
     private fun guardRestrictions(blocked: Set<Int>) {
-        if (blocked.isEmpty()) return
-        val observed = session.faults.value ?: return
-        check(observed.restrictions.none { isRestrictionBlocked(it, blocked) }) {
-            "Controller restrictions block maintenance: ${observed.restrictions}"
+        check(!session.faults.value.hasBlockedRestriction(blocked)) {
+            "Controller restrictions block maintenance: ${session.faults.value?.restrictions}"
         }
     }
 

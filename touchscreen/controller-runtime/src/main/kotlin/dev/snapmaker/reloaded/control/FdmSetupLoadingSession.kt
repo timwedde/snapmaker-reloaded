@@ -64,7 +64,7 @@ class FdmSetupLoadingSession(
     private var nozzleIdentity: List<Pair<Int, Double>>? = null
     private var positioningFrame: CoordinateInfo? = null
     private var reachedPosition: Map<Int, Double>? = null
-    private val restrictions = setOf(0, 1, 2, 4, 5, 8, 10, 11)
+    private val restrictions = levelingRestrictions + heatingRestrictions + bedHeatingRestrictions
     private val position = listOf(AxisPosition(MotionAxis.X, FixedPoint.wholeUnits(375)),
         AxisPosition(MotionAxis.Y, FixedPoint.wholeUnits(15)), AxisPosition(MotionAxis.Z, FixedPoint.wholeUnits(25)))
     private val events = ControllerSession.Events(
@@ -74,7 +74,7 @@ class FdmSetupLoadingSession(
                 error = error ?: "Connection lost: $reason")
         } },
         onFaults = { faults -> synchronized(session) {
-            if (affected && (faults.restrictions.any(::blocked) || faults.faults.any { it.owner == head?.deviceId || it.owner == bedModule?.deviceId }))
+            if (affected && (faults.hasBlockedRestriction(restrictions) || faults.faults.any { it.owner == head?.deviceId || it.owner == bedModule?.deviceId }))
                 unknown("Observed faults interrupted setup loading")
             mutableState.value = state.value.copy(faults = faults)
         } },
@@ -91,16 +91,9 @@ class FdmSetupLoadingSession(
     }
 
     suspend fun attach() = action(attaching = true) {
-        session.attachStage(events, isAttached = { attached }, onAttach = {
-            synchronized(session) {
-                attached = true
-                check(!gate.closed && session.connected) { "Controller disconnected during loading attachment" }
-                mutableState.value = state.value.copy(connected = true, faults = session.faults.value)
-            }
-        }, rollback = {
-            observers?.cancelAndJoin()
-            attached = false; update { copy(connected = false) }
-        }) {
+        session.attachStage(events, gate, { attached }, { attached = it },
+            onConnected = { mutableState.value = state.value.copy(connected = true, faults = it) },
+            onRollback = { observers?.cancelAndJoin(); update { copy(connected = false) } }) {
             observers = scope.launch {
                 launch { session.fdmReports.collect { packet -> synchronized(session) {
                     if (!gate.closed && attached && session.connected && gate.operation == null && packet != null) {
@@ -215,8 +208,7 @@ class FdmSetupLoadingSession(
         try {
             check(session.query(ReadOnlyCommands.productInfo()).model == 3) { "Machine model changed" }
             val modules = session.query(ReadOnlyCommands.modules())
-            check(modules.filter { it.status == 2 && it.deviceId in setOf(0, 13) }.singleOrNull() == head &&
-                modules.filter { it.status == 2 && it.deviceId == 515 }.singleOrNull() == bedModule) { "Setup module inventory changed" }
+            check(modules.singleOnlineFdmHead() == head && modules.singleOptionalOnlineBed() == bedModule) { "Setup module inventory changed" }
             val fdm = session.query(ReadOnlyCommands.fdmStatus(checkNotNull(head).key))
             check(validFdm(fdm)) { "Invalid setup nozzle readback" }
             val identity = fdm.extruders.sortedBy { it.index }.map { it.nozzleType to it.nozzleDiameter }
@@ -304,7 +296,6 @@ class FdmSetupLoadingSession(
             }
         }
     }
-    private fun blocked(code: Int) = isRestrictionBlocked(code, restrictions)
     private suspend fun freshIdle() = session.freshModeCheck(session) { guard() }
     private fun guard() {
         check(attached && !gate.closed && session.connected && gate.operation != null && state.value.phase != FdmSetupLoadingPhase.UNKNOWN) { "Setup loading unavailable" }
@@ -313,19 +304,15 @@ class FdmSetupLoadingSession(
         } != false) { "Observed faults or restrictions block setup loading" }
         requireFreshIdleReport(session)
     }
-    private fun markSent() { gate.sent = true; affected = true }
-    private fun result(code: Int) { update { copy(lastResult = code) }; check(code == 0) { "Controller reported setup loading failure ($code)" } }
     private suspend fun immediate(command: ControllerCommand<Unit>) {
         freshIdle()
-        result(session.immediateCommand(command) {
-            synchronized(session) { guard(); markSent() }
-        })
+        session.dispatchImmediate(command, gate, label = "setup loading", onResult = { update { copy(lastResult = it) } }) {
+            guard(); affected = true
+        }
     }
-    private suspend fun <T> completed(command: ControllerCommand<T>, before: () -> Unit = {}): T {
-        val reply = session.completedCommand(command, guard = { guard(); before() }, beforeSend = ::markSent)
-        result(reply.result)
-        return checkNotNull(reply.value) { "Missing setup loading completion" }
-    }
+    private suspend fun <T> completed(command: ControllerCommand<T>, before: () -> Unit = {}): T =
+        session.dispatchCompleted(command, gate, label = "setup loading", onResult = { update { copy(lastResult = it) } },
+            guard = { guard(); before() }, beforeSend = { affected = true })
     private fun loadingCommand(key: Int) = FdmCommands.extrude(key, ExtrusionOrder.EXTRUDE_THEN_RETRACT,
         ExtrusionStep(160, 240), ExtrusionStep(16, 1500))
     private fun unknown(reason: String) = update { copy(phase = FdmSetupLoadingPhase.UNKNOWN, fdm = null, bed = null, coordinates = null, error = reason) }

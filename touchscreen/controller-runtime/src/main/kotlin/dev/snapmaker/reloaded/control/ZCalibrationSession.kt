@@ -47,7 +47,6 @@ class ZCalibrationSession(
     private var interrupted = false
     private var head: ModuleInfo? = null
     private var bed: ModuleInfo? = null
-    private val restrictions = setOf(0, 1, 2, 5, 8)
     private var allowedModes = setOf(ControllerMode.IDLE)
     private val events = ControllerSession.Events(
         onLost = { reason -> update {
@@ -69,15 +68,9 @@ class ZCalibrationSession(
     }
 
     suspend fun attach() = action(requireConnected = false) {
-        session.attachStage(events, isAttached = { attached }, onAttach = {
-            synchronized(session) {
-                attached = true
-                check(!gate.closed && session.connected) { "Controller disconnected during stage attachment" }
-                mutableState.value = state.value.copy(connected = true, faults = session.faults.value)
-            }
-        }, rollback = {
-            attached = false; update { copy(connected = false) }
-        }) {
+        session.attachStage(events, gate, { attached }, { attached = it },
+            onConnected = { mutableState.value = state.value.copy(connected = true, faults = it) },
+            onRollback = { update { copy(connected = false) } }) {
             val (h, b) = requireModel3FdmHardware(session, requireDualHead = true)
             head = h; bed = b
             session.subscribeControllerState()
@@ -96,7 +89,7 @@ class ZCalibrationSession(
         freshMode(ControllerMode.IDLE)
         session.requireNoRecovery()
         if (!checkNotNull(state.value.coordinates).homed) {
-            completed(MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE, setOf(0, 2, 8, 14))
+            completed(MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE, homeRestrictions)
             readback()
         }
         freshMode(ControllerMode.IDLE)
@@ -169,7 +162,7 @@ class ZCalibrationSession(
     }
     private suspend fun exit(save: Boolean) {
         val mode = checkNotNull(state.value.procedure).controllerMode
-        val bans = if (save) restrictions else setOf(0, 2, 8)
+        val bans = if (save) levelingRestrictions else movementRestrictions
         freshMode(mode, bans, allowUncertain = !save)
         update { allowedModes = setOf(mode, ControllerMode.IDLE); this }
         completed(CalibrationCommands.exit(save), mode, bans, allowUncertain = !save)
@@ -197,8 +190,7 @@ class ZCalibrationSession(
     private suspend fun readback(requireHomed: Boolean = true, expectedNozzle: Int? = null) {
         try {
             val modules = session.query(ReadOnlyCommands.modules())
-            check(modules.singleOrNull { it.status == 2 && it.deviceId in setOf(0, 13) } == head &&
-                modules.singleOptionalOnlineBed() == bed) { "Module inventory changed" }
+            check(modules.singleOnlineFdmHead() == head && modules.singleOptionalOnlineBed() == bed) { "Module inventory changed" }
             val fdm = session.query(ReadOnlyCommands.fdmStatus(checkNotNull(head).key))
             check(fdm.status == 2 && validDualExtruders(fdm.extruders) &&
                 (expectedNozzle == null || fdm.extruders.single { it.activeStatus == 1 }.index == expectedNozzle)) { "Invalid active-nozzle readback" }
@@ -229,7 +221,7 @@ class ZCalibrationSession(
     }
     private fun terminal() = state.value.phase in setOf(ZCalibrationPhase.ACCEPTED, ZCalibrationPhase.CANCELLED)
     private fun observeFaults(faults: FaultObservation) = update {
-        if ((entered || gate.sent) && (faults.hasBlockedRestriction(restrictions) ||
+        if ((entered || gate.sent) && (faults.hasBlockedRestriction(levelingRestrictions) ||
             faults.faults.any { it.owner == head?.deviceId && it.code == 13 })) interrupted = true
         val uncertain = interrupted && !terminal()
         copy(faults = faults, phase = if (uncertain) ZCalibrationPhase.UNKNOWN else phase,
@@ -240,7 +232,7 @@ class ZCalibrationSession(
         if (terminal()) copy(error = message ?: error)
         else copy(phase = ZCalibrationPhase.UNKNOWN, coordinates = null, fdm = null, error = message ?: error)
     }
-    private suspend fun freshMode(mode: ControllerMode, bans: Set<Int> = restrictions, allowUncertain: Boolean = false) =
+    private suspend fun freshMode(mode: ControllerMode, bans: Set<Int> = levelingRestrictions, allowUncertain: Boolean = false) =
         session.freshModeCheck(session) { guard(mode, bans, allowUncertain) }
     private fun guard(mode: ControllerMode, bans: Set<Int>, allowUncertain: Boolean = false) {
         check(!gate.closed && attached && session.connected && gate.operation != null) { "Z calibration unavailable" }
@@ -257,27 +249,14 @@ class ZCalibrationSession(
         }
         // Null fault state remains unobserved; native command guards still apply.
     }
-    private fun result(code: Int, immediate: Boolean) {
-        update { copy(lastResult = code) }
-        if (code == 17 && immediate) throw RejectedDispatch(code)
-        check(code == 0) { "Controller reported Z calibration failure ($code)" }
-    }
-    private suspend fun immediate(command: ControllerCommand<Unit>, mode: ControllerMode, bans: Set<Int> = restrictions, allowUncertain: Boolean = false) {
-        result(session.immediateCommand(command) {
-            synchronized(session) { guard(mode, bans, allowUncertain); gate.sent = true }
-        }, true)
-    }
-    private suspend fun <T> completed(command: ControllerCommand<T>, mode: ControllerMode, bans: Set<Int> = restrictions, allowUncertain: Boolean = false): T {
-        var immediate: Int? = null
-        val reply = session.completedCommand(command, guard = { guard(mode, bans, allowUncertain) }, beforeSend = { gate.sent = true },
-            onImmediate = { immediate = it })
-        if (immediate == 200 && command.commandSet == 1 && command.commandId == 0x34) {
-            update { copy(lastResult = 200) }
-            throw RejectedDispatch(200)
+    private suspend fun immediate(command: ControllerCommand<Unit>, mode: ControllerMode, bans: Set<Int> = levelingRestrictions, allowUncertain: Boolean = false) =
+        session.dispatchImmediate(command, gate, reject17 = true, label = "Z calibration", onResult = { update { copy(lastResult = it) } }) {
+            guard(mode, bans, allowUncertain)
         }
-        result(reply.result, immediate == 17)
-        return checkNotNull(reply.value) { "Missing Z calibration completion" }
-    }
+    private suspend fun <T> completed(command: ControllerCommand<T>, mode: ControllerMode, bans: Set<Int> = levelingRestrictions, allowUncertain: Boolean = false): T =
+        session.dispatchCompleted(command, gate, label = "Z calibration", onResult = { update { copy(lastResult = it) } },
+            rejectImmediate = { it == 17 || it == 200 && command.commandSet == 1 && command.commandId == 0x34 },
+            guard = { guard(mode, bans, allowUncertain) })
     private fun position(c: CoordinateInfo, axis: MotionAxis) = c.fixedAxis(axis)
     private fun update(block: ZCalibrationState.() -> ZCalibrationState) = synchronized(session) { mutableState.value = state.value.block() }
     private suspend fun action(requireConnected: Boolean = true, block: suspend () -> Unit) = gate.run(

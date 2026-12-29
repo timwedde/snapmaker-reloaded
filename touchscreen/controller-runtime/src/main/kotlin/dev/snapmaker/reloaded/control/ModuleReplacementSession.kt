@@ -5,10 +5,6 @@ import dev.snapmaker.reloaded.protocol.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-private val fdmIds = setOf(0, 13)
-private val cncIds = setOf(1, 15)
-private val headIds = fdmIds + cncIds + setOf(2, 14, 19, 20, 23)
-
 enum class ModuleReplacementPhase {
     DISCONNECTED, UNLOAD, READY, VERIFY_ENTRY, REPLACE, RESTARTING, RECONNECT_REQUIRED, REVIEW, COMPLETE
 }
@@ -26,9 +22,9 @@ data class ModuleReplacementState(
     val added get() = difference(after, before)
     val removed get() = difference(before, after)
     val newHead get() = added.singleOrNull { it.deviceId in headIds }
-    val guideHead get() = newHead ?: after.singleOrNull { it.deviceId in headIds && it.deviceId !in fdmIds }
+    val guideHead get() = newHead ?: after.singleOrNull { it.deviceId in headIds && it.deviceId !in fdmHeadIds }
         ?.takeIf { (added + removed).any { module -> module.deviceId == 6 } }
-    val printing get() = before.any { it.deviceId in fdmIds }
+    val printing get() = before.any { it.deviceId in fdmHeadIds }
 
     // Module keys are assigned at discovery. Match each physical module at most once.
     private fun difference(from: List<ModuleInfo>, other: List<ModuleInfo>): List<ModuleInfo> {
@@ -49,6 +45,8 @@ class ModuleReplacementSession(
 ) {
     private val current = MutableStateFlow(ModuleReplacementState())
     val state = current.asStateFlow()
+    private val lock = Any()
+    private val gate = SessionActionGate(lock)
     private var lease: ControllerLease? = null
     private var product: ProductInfo? = null
     private var pending: Job? = null
@@ -68,16 +66,25 @@ class ModuleReplacementSession(
     }
 
     private fun action(expected: ModuleReplacementPhase, block: suspend () -> Unit): Job? {
-        if (state.value.busy || state.value.phase != expected) return null
-        current.update { it.copy(busy = true, error = null) }
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            try { block() }
-            catch (failure: Exception) {
-                ensureActive()
-                current.update { it.copy(error = failure.message ?: "Module replacement failed") }
-            } finally { current.update { it.copy(busy = false) } }
+        synchronized(lock) {
+            if (gate.closed || gate.operation != null || state.value.busy || state.value.phase != expected) return null
+            current.update { it.copy(busy = true, error = null) }
         }
-        pending = job
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                gate.run(
+                    onFailure = { failure ->
+                        if (failure is Exception && failure !is CancellationException)
+                            current.update { it.copy(error = failure.message ?: "Module replacement failed") }
+                    },
+                    onFinally = { current.update { it.copy(busy = false) } },
+                    block = block,
+                )
+            } catch (failure: Exception) {
+                ensureActive()
+            }
+        }
+        synchronized(lock) { pending = job }
         job.start()
         return job
     }
@@ -136,20 +143,16 @@ class ModuleReplacementSession(
         guard(mode)
     }
 
-    private fun head(modules: List<ModuleInfo>) = checkNotNull(modules.singleOrNull {
-        it.deviceId in headIds
-    }?.takeIf { it.status == 2 }) { "Expected one online toolhead" }
-
     private fun initialPhase(modules: List<ModuleInfo>) =
-        if (head(modules).deviceId in fdmIds) ModuleReplacementPhase.UNLOAD else ModuleReplacementPhase.READY
+        if (modules.onlyHead().deviceId in fdmHeadIds) ModuleReplacementPhase.UNLOAD else ModuleReplacementPhase.READY
 
     private suspend fun checkOutput(tool: ModuleInfo) {
         when (tool.deviceId) {
-            in fdmIds -> {
+            in fdmHeadIds -> {
                 val fdm = wire.query(ReadOnlyCommands.fdmStatus(tool.key))
                 check(fdm.key == tool.key && fdm.status == 2 && validIndices(tool, fdm.extruders)) { "Invalid FDM readback" }
             }
-            in cncIds -> {
+            in cncHeadIds -> {
                 val cnc = wire.query(ReadOnlyCommands.cncStatus(tool.key))
                 check(cnc.status == 2 && cnc.runState == 0 && cnc.currentPower == 0 && cnc.currentRpm == 0L) {
                     "Stop the spindle first"
@@ -178,10 +181,10 @@ class ModuleReplacementSession(
         if (modules.any { it.deviceId == 517 }) check(!wire.query(ReadOnlyCommands.emergencyStopPressed())) {
             "Emergency stop is pressed"
         }
-        val tool = head(modules)
+        val tool = modules.onlyHead()
         check(modules.count { it.deviceId == 6 } <= 1 && modules.count { it.deviceId in setOf(5, 16) } <= 1)
         val beds = modules.count { it.deviceId == 515 }
-        check(beds <= 1 && (tool.deviceId !in fdmIds || beds == 1)) { "Check the heated bed inventory" }
+        check(beds <= 1 && (tool.deviceId !in fdmHeadIds || beds == 1)) { "Check the heated bed inventory" }
         checkOutput(tool)
         wire.requireNoRecovery()
         guard()
@@ -193,10 +196,10 @@ class ModuleReplacementSession(
 
     fun moveToPosition() = action(ModuleReplacementPhase.READY) {
         check(inventory() == state.value.before) { "Inventory changed before positioning" }
-        val tool = head(state.value.before)
+        val tool = state.value.before.onlyHead()
         val enclosure = state.value.before.singleOrNull { it.deviceId in setOf(5, 16) }
         suspend fun prepareMotion() {
-            if (tool.deviceId !in fdmIds) checkOutput(tool)
+            if (tool.deviceId !in fdmHeadIds) checkOutput(tool)
             if (enclosure != null) {
                 wire.subscribeEnclosureTelemetry()
                 withTimeout(3000) {
@@ -237,7 +240,7 @@ class ModuleReplacementSession(
     fun enter(keepEnclosure: Boolean) = action(ModuleReplacementPhase.READY) {
         val modules = inventory()
         check(modules == state.value.before) { "Inventory changed before replacement" }
-        val tool = head(modules)
+        val tool = modules.onlyHead()
         val bed = modules.singleOrNull { it.deviceId == 515 }
         val lastDryer = wire.dryerReports.value
         fun checkDryer(value: DryerReadings) {
@@ -256,7 +259,7 @@ class ModuleReplacementSession(
         val zones = bed?.let { wire.query(ReadOnlyCommands.bedStatus(it.key)) }
         check(zones?.key == bed?.key)
         val lastFdm = wire.fdmReports.value
-        val fdm = if (tool.deviceId in fdmIds) wire.query(ReadOnlyCommands.fdmStatus(tool.key)).also {
+        val fdm = if (tool.deviceId in fdmHeadIds) wire.query(ReadOnlyCommands.fdmStatus(tool.key)).also {
             check(it.key == tool.key && it.status == 2)
         } else null
         check(wire.query(ReadOnlyCommands.modules()) == modules) { "Inventory changed before power cut" }
@@ -292,12 +295,12 @@ class ModuleReplacementSession(
     private suspend fun verifyOffline() {
         fresh(ControllerMode.REPLACING_PARTS)
         verifyProduct()
-        val tool = head(state.value.before)
+        val tool = state.value.before.onlyHead()
         val modules = wire.query(ReadOnlyCommands.modules())
         // CNC rejects 11:01 offline. Laser 12:01 tries a CAN focal-length read.
         // Both deinit handlers publish MODULE_STATUS_OFFLINE in the retained inventory.
         check(modules.singleOrNull { it.deviceId in headIds } == tool.copy(status = 5)) { "Toolhead offline status unconfirmed" }
-        if (tool.deviceId in fdmIds) {
+        if (tool.deviceId in fdmHeadIds) {
             val status = wire.query(ReadOnlyCommands.fdmStatus(tool.key))
             check(status.key == tool.key && status.status == 5) { "FDM power-down unconfirmed" }
         }
@@ -362,14 +365,22 @@ class ModuleReplacementSession(
     }
 
     suspend fun close() {
-        watcherCancelled = true
-        scopeWatcher.cancel()
-        pending?.cancelAndJoin()
-        try { lease?.close() } finally {
-            if (lease != null) foreground(false)
-            lease = null
-            product = null
-            current.value = ModuleReplacementState()
-        }
+        var launched: Job? = null
+        gate.close("Module replacement closed",
+            onClosing = {
+                watcherCancelled = true
+                scopeWatcher.cancel()
+                launched = pending; pending = null
+            },
+            onFinally = {
+                launched?.cancelAndJoin()
+                try { lease?.close() } finally {
+                    if (lease != null) foreground(false)
+                    lease = null
+                    product = null
+                    current.value = ModuleReplacementState()
+                }
+            },
+        )
     }
 }

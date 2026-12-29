@@ -1,6 +1,7 @@
 package dev.snapmaker.reloaded.job
 
 import dev.snapmaker.reloaded.control.ControllerSession
+import dev.snapmaker.reloaded.control.onlyHead
 import dev.snapmaker.reloaded.controller.CncCommands
 import dev.snapmaker.reloaded.controller.CncControlMode
 import dev.snapmaker.reloaded.jobs.WorkType

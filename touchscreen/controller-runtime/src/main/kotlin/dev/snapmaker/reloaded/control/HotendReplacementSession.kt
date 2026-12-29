@@ -45,13 +45,11 @@ data class HotendReplacementState(
 }
 
 private val EXTRUSION_RESTRICTIONS = setOf(0, 1, 2, 8)
-private val HOME_RESTRICTIONS = movementRestrictions + 14
 private val FILAMENT_REMOVAL_RESTRICTIONS = heatingRestrictions + EXTRUSION_RESTRICTIONS
 private val ENTERING_OR_UNKNOWN_PHASES = setOf(HotendReplacementPhase.ENTERING_REPLACEMENT, HotendReplacementPhase.UNKNOWN)
 private val IDLE_OR_REPLACING_MODES = setOf(ControllerMode.IDLE, ControllerMode.REPLACING_PARTS)
 private val REPLACING_MODES = setOf(ControllerMode.REPLACING_PARTS)
 private val IDLE_MODES = setOf(ControllerMode.IDLE)
-private val SUPPORTED_BRASS_DIAMETERS = setOf(0.2, 0.4, 0.6, 0.8)
 
 /** Exclusive, operator-driven replacement. Closing never restores power or restarts the controller. */
 class HotendReplacementSession(
@@ -130,7 +128,7 @@ class HotendReplacementSession(
                         HotendReplacementPhase.FILAMENT_REMOVAL -> FILAMENT_REMOVAL_RESTRICTIONS
                         else -> emptySet()
                     }
-                    if (blocked(faults, restrictions) || blocked(faults, phaseRestrictions)) interrupted = true
+                    if (faults.hasBlockedRestriction(restrictions) || faults.hasBlockedRestriction(phaseRestrictions)) interrupted = true
                     mutableState.value = state.value.copy(faults = faults,
                         phase = if (interrupted) HotendReplacementPhase.UNKNOWN else state.value.phase)
                 }
@@ -200,7 +198,7 @@ class HotendReplacementSession(
         freshMode(wire, ControllerMode.IDLE)
         var coordinates = wire.query(ReadOnlyCommands.coordinates())
         if (!coordinates.homed) {
-            synchronized(lock) { restrictions = HOME_RESTRICTIONS }
+            synchronized(lock) { restrictions = homeRestrictions }
             completed(wire, MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE)
             synchronized(lock) { restrictions = movementRestrictions }
         }
@@ -435,12 +433,9 @@ class HotendReplacementSession(
     private fun head() = checkNotNull(state.value.head)
     private fun sameHead(a: ModuleInfo, b: ModuleInfo) = a.deviceId == b.deviceId && a.subIndex == b.subIndex &&
         a.serialNumber == b.serialNumber && a.hardwareVersion == b.hardwareVersion
-    private fun sameProduct(a: ProductInfo, b: ProductInfo) = a.model == b.model && a.hardwareVersion == b.hardwareVersion &&
-        a.serialNumber == b.serialNumber && a.productSerialNumber == b.productSerialNumber
     private fun validFdm(fdm: FdmStatus) = fdm.key == head().key && fdm.status == 2 &&
         validDualExtruders(fdm.extruders, checkFilamentAndActiveRange = true) &&
-        fdm.extruders.all { it.currentTemperature >= 0 && it.targetTemperature in 0.0..300.0 &&
-            (it.nozzleType == 2 && it.nozzleDiameter == 0.4 || it.nozzleType == 1 && it.nozzleDiameter in SUPPORTED_BRASS_DIAMETERS) }
+        fdm.extruders.all { it.currentTemperature >= 0 && it.targetTemperature in 0.0..300.0 && it.hasSupportedDualNozzle() }
     private fun cooled(fdm: FdmStatus) = fdm.extruders.all { it.targetTemperature == 0.0 && it.currentTemperature <= 45 }
     private fun moduleFans(fdm: FdmStatus, speed: Int) = listOf(0, 1).all { index ->
         fdm.fans.singleOrNull { it.index == index && it.type == index }?.speed == speed
@@ -473,15 +468,12 @@ class HotendReplacementSession(
         for (fan in listOf(FdmFan.LEFT_MODULE, FdmFan.RIGHT_MODULE))
             immediate(wire, FdmCommands.fan(head().key, fan, speed), allowInterrupted = allowInterrupted)
     }
-    private fun blocked(faults: FaultObservation?, codes: Set<Int>) = faults.hasBlockedRestriction(codes)
-    private suspend fun freshMode(wire: ControllerSession, mode: ControllerMode, allowInterrupted: Boolean = false) {
-        wire.nextControllerState()
-        synchronized(lock) { guard(wire, mode, allowInterrupted) }
-    }
+    private suspend fun freshMode(wire: ControllerSession, mode: ControllerMode, allowInterrupted: Boolean = false) =
+        wire.freshModeCheck(lock) { guard(wire, mode, allowInterrupted) }
     private fun guard(wire: ControllerSession, mode: ControllerMode, allowInterrupted: Boolean = false) {
         check(!gate.closed && session === wire && wire.connected && gate.operation != null) { "Replacement connection is not reserved" }
         check(allowInterrupted || !interrupted) { "Replacement outcome unknown after interruption" }
-        check(!blocked(state.value.faults, restrictions)) { "Controller restrictions block replacement" }
+        check(!state.value.faults.hasBlockedRestriction(restrictions)) { "Controller restrictions block replacement" }
         check(state.value.controller?.let { it.mode == mode && !it.motionQueued } == true) { "Controller must report ${mode.name} without queued motion" }
     }
     private suspend fun immediate(wire: ControllerSession, command: ControllerCommand<Unit>,

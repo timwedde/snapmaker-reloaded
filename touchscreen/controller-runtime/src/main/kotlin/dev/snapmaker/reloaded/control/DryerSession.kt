@@ -50,16 +50,9 @@ class DryerSession(private val scope: CoroutineScope, private val session: Contr
     )
 
     suspend fun attach() = action(attaching = true) {
-        session.attachStage(events, isAttached = { attached }, onAttach = {
-            synchronized(session) {
-                attached = true
-                check(!gate.closed && session.connected) { "Dryer disconnected during attachment" }
-                mutableState.value = state.value.copy(connected = true, faults = session.faults.value)
-            }
-        }, rollback = {
-            observer?.cancelAndJoin()
-            attached = false; update { copy(connected = false) }
-        }) {
+        session.attachStage(events, gate, { attached }, { attached = it },
+            onConnected = { mutableState.value = state.value.copy(connected = true, faults = it) },
+            onRollback = { observer?.cancelAndJoin(); update { copy(connected = false) } }) {
             session.subscribeControllerState()
             readback()
             session.subscribeDryerTelemetry()

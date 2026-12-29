@@ -54,3 +54,6 @@ object LaserCommands {
     private fun flag(id: Int, key: Int, value: Boolean) = command(0x12, id, payload { u8(key); u8(if (value) 1 else 0) })
     private fun fixed(id: Int, key: Int, value: FixedPoint) = command(0x12, id, payload { u8(key); fixed(value) })
 }
+
+/** ID 2 only. The A400 burns 21 lines, then sends a separate A8:05 request. */
+fun laserFocusSweep() = ControllerCommand(0xa8, 4, payload { i32(500) }, resultCompletion(0xa8, 5))

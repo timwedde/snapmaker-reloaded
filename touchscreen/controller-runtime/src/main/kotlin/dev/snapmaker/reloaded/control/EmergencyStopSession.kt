@@ -38,8 +38,7 @@ class EmergencyStopSession(
     private val mutableState = MutableStateFlow(EmergencyStopState())
     val state = mutableState.asStateFlow()
     private var session: ControllerSession? = null
-    private var operation: Job? = null
-    private var closed = false
+    private val gate = SessionActionGate(lock)
     private var restartDispatched = false
     private var newEmergency = false
     private var expectedProduct: ProductInfo? = null
@@ -55,7 +54,7 @@ class EmergencyStopSession(
         val previous = synchronized(lock) { observer.also { observer = null } }
         previous?.cancelAndJoin()
         synchronized(lock) {
-            if (closed) return
+            if (gate.closed) return
             observer = scope.launch {
                 for (ignored in observations) {
                     try { action(observeOnly = true) { readButton(checkNotNull(session)) } }
@@ -74,10 +73,10 @@ class EmergencyStopSession(
         wire = acquired.controller
         acquired.callbacks(
             onConnected = { synchronized(lock) {
-                if (session === wire && !closed) mutableState.value = state.value.copy(connected = true)
+                if (session === wire && !gate.closed) mutableState.value = state.value.copy(connected = true)
             } },
             onLost = { reason -> synchronized(lock) {
-                if (session === wire && !closed) {
+                if (session === wire && !gate.closed) {
                     releaseVersion = null
                     mutableState.value = state.value.copy(connected = false, pressed = null, controller = null,
                         phase = if (restartDispatched) EmergencyStopPhase.RECONNECT_REQUIRED else EmergencyStopPhase.UNKNOWN,
@@ -85,13 +84,13 @@ class EmergencyStopSession(
                 }
             } },
             onControllerState = { report -> synchronized(lock) {
-                if (session === wire && !closed) {
+                if (session === wire && !gate.closed) {
                     mutableState.value = state.value.copy(controller = report)
                     if (state.value.phase == EmergencyStopPhase.OBSERVING) observations.trySend(Unit)
                 }
             } },
             onFaults = { faults -> synchronized(lock) {
-                if (session === wire && !closed) {
+                if (session === wire && !gate.closed) {
                     val observed = faults.faults.filter { it.owner == 517 }.toSet()
                     if (observed != emergencyFaults) {
                         if (reconnecting && observed.isNotEmpty()) newEmergency = true
@@ -173,11 +172,7 @@ class EmergencyStopSession(
         try {
             checkNotNull(lease).connect()
             val product = identify(wire)
-            val expected = checkNotNull(expectedProduct)
-            check(product.model == expected.model && product.hardwareVersion == expected.hardwareVersion &&
-                product.serialNumber == expected.serialNumber && product.productSerialNumber == expected.productSerialNumber) {
-                "Controller identity changed after restart"
-            }
+            check(sameProduct(checkNotNull(expectedProduct), product)) { "Controller identity changed after restart" }
             wire.subscribeControllerState()
             val report = wire.nextControllerState()
             check(report.mode == ControllerMode.IDLE && !report.motionQueued) { "Fresh idle controller state is required after restart" }
@@ -239,13 +234,13 @@ class EmergencyStopSession(
             return pressed
         } catch (failure: Throwable) {
             synchronized(lock) {
-                if (session === wire && !closed) mutableState.value = state.value.copy(pressed = null)
+                if (session === wire && !gate.closed) mutableState.value = state.value.copy(pressed = null)
             }
             throw failure
         }
     }
     private fun guard(wire: ControllerSession) {
-        check(!closed && session === wire && wire.connected && operation != null) { "Emergency stop connection is unavailable" }
+        check(!gate.closed && session === wire && wire.connected && gate.operation != null) { "Emergency stop connection is unavailable" }
     }
     private fun publish(wire: ControllerSession, change: EmergencyStopState.() -> EmergencyStopState) = synchronized(wire) {
         synchronized(lock) {
@@ -254,42 +249,33 @@ class EmergencyStopSession(
         }
     }
     private suspend fun action(observeOnly: Boolean = false, block: suspend () -> Unit): Unit = actions.withLock {
-        if (observeOnly && synchronized(lock) { closed || state.value.phase != EmergencyStopPhase.OBSERVING }) return@withLock
-        val owner = checkNotNull(currentCoroutineContext()[Job])
-        synchronized(lock) {
-            check(!closed && operation == null) { "Emergency stop workflow is busy or closed" }
-            operation = owner
-            if (!observeOnly) mutableState.value = state.value.copy(busy = true, error = null)
-        }
-        try { block() }
-        catch (failure: Throwable) {
-            synchronized(lock) { mutableState.value = state.value.copy(error = failure.message ?: "Emergency stop action failed") }
-            throw failure
-        } finally { synchronized(lock) { operation = null; mutableState.value = state.value.copy(busy = false) } }
+        if (observeOnly && synchronized(lock) { gate.closed || state.value.phase != EmergencyStopPhase.OBSERVING }) return@withLock
+        gate.run(
+            onStarted = { if (!observeOnly) mutableState.value = state.value.copy(busy = true, error = null) },
+            onFailure = { failure -> synchronized(lock) { mutableState.value = state.value.copy(error = failure.message ?: "Emergency stop action failed") } },
+            onFinally = { mutableState.value = state.value.copy(busy = false) },
+            block = block,
+        )
     }
 
     /** Disconnect only. Closing never restarts the machine or touches print recovery. */
     suspend fun close() {
-        val (owner, wire, runningObserver) = synchronized(lock) {
-            if (closed) return
-            closed = true
-            val obs = observer
-            observer = null
-            val owned = Triple(operation, session, obs)
-            session = null
-            releaseVersion = null
-            mutableState.value = state.value.copy(connected = false, pressed = null, controller = null)
-            owned
-        }
-        withContext(NonCancellable) {
-            runningObserver?.cancel()
-            if (owner != null) {
-                owner.cancel(CancellationException("Emergency stop workflow closed"))
-                wire?.abort()
-                owner.join()
-            } else lease?.close()
-            runningObserver?.join()
-            observations.close()
-        }
+        var wire: ControllerSession? = null
+        var runningObserver: Job? = null
+        gate.close("Emergency stop workflow closed",
+            onClosing = {
+                runningObserver = observer; observer = null
+                runningObserver?.cancel()
+                wire = session; session = null
+                releaseVersion = null
+                mutableState.value = state.value.copy(connected = false, pressed = null, controller = null)
+            },
+            onAbort = { wire?.abort() },
+            onFinally = { hadOperation ->
+                if (!hadOperation) lease?.close()
+                runningObserver?.join()
+                observations.close()
+            },
+        )
     }
 }

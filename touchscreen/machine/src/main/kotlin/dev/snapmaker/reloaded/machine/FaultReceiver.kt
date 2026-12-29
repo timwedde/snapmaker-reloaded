@@ -1,5 +1,8 @@
 package dev.snapmaker.reloaded.machine
 
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+
 import dev.snapmaker.reloaded.protocol.*
 
 /** Presence records an emergency episode; null pressed means its input position is unknown. */
@@ -112,4 +115,9 @@ class FaultReceiver {
         }
         return observation
     }
+}
+
+/** Receives validated observations synchronously, before UI flows can conflate them. Must not block. */
+class EmergencyObserver(val onEmergency: (EmergencyObservation) -> Unit) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<EmergencyObserver>
 }

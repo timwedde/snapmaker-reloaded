@@ -34,8 +34,8 @@ class FdmSetupSession(
 
     private val mutableState = MutableStateFlow(FdmSetupState())
     val state = mutableState.asStateFlow()
-    private var operation: Job? = null
-    private var closed = false
+    private val controller = lease.controller
+    private val gate = SessionActionGate(controller)
     private var opened = false
     private var active: FdmSetupStage? = null
     private var identity: Identity? = null
@@ -43,7 +43,6 @@ class FdmSetupSession(
         val nozzles: List<Pair<Int, Double>>) {
         val key get() = FdmSetupKey(product.serialNumber, head.serialNumber)
     }
-    private val controller = lease.controller
 
     // Register every completion before opening the connection; dormant stages have no observers.
     val loading = FdmSetupLoadingSession(scope, controller)
@@ -53,7 +52,7 @@ class FdmSetupSession(
 
     private val observers = scope.launch {
         launch { controller.connectionStatus.dropWhile { !it }.collect { connected ->
-            if (opened && !connected) update { copy(connected = false, uncertain = !closed, error = error ?: "Controller disconnected") }
+            if (opened && !connected) update { copy(connected = false, uncertain = !gate.closed, error = error ?: "Controller disconnected") }
         } }
         launch { loading.state.collect {
             if (it.phase == FdmSetupLoadingPhase.UNKNOWN) interrupt(FdmSetupStage.LOADING, it.error)
@@ -93,14 +92,14 @@ class FdmSetupSession(
                 FdmSetupMilestone.COMPLETE -> FdmSetupStage.COMPLETE
             }
             synchronized(controller) {
-                check(!closed && controller.connected && !state.value.uncertain)
+                check(!gate.closed && controller.connected && !state.value.uncertain)
                 identity = initial
                 active = stage.takeUnless { it == FdmSetupStage.COMPLETE }
             }
             attach(stage)
             requireIdentity()
             freshIdle()
-            update { check(controller.connected && !uncertain && !closed)
+            update { check(controller.connected && !uncertain && !gate.closed)
                 copy(connected = true, stage = stage, completedMilestone = milestone) }
         } catch (failure: Throwable) {
             invalidate(failure.message ?: "Setup connection failed")
@@ -135,7 +134,7 @@ class FdmSetupSession(
             // Existing stage observers remain authoritative until their detach has joined them.
             detach(previous)
             confirmStage()
-            synchronized(controller) { active = null; check(!closed && controller.connected && !state.value.uncertain) }
+            synchronized(controller) { active = null; check(!gate.closed && controller.connected && !state.value.uncertain) }
             requireIdentity()
             freshIdle()
             controller.requireNoRecovery()
@@ -147,13 +146,13 @@ class FdmSetupSession(
             }
             if (milestone != null) {
                 progress.write(checkNotNull(identity).key, milestone)
-                update { check(controller.connected && !uncertain && !closed); copy(completedMilestone = milestone) }
+                update { check(controller.connected && !uncertain && !gate.closed); copy(completedMilestone = milestone) }
             }
             if (next != FdmSetupStage.COMPLETE) {
                 update { active = next; copy(stage = next) }
                 attach(next)
             }
-            update { check(controller.connected && !uncertain && !closed); copy(stage = next) }
+            update { check(controller.connected && !uncertain && !gate.closed); copy(stage = next) }
         } catch (failure: Throwable) {
             invalidate(failure.message ?: "Setup handoff interrupted")
             throw failure
@@ -195,23 +194,14 @@ class FdmSetupSession(
         val product = controller.query(ReadOnlyCommands.productInfo())
         check(product.model == 3) { "Setup requires Artisan model3" }
         val modules = controller.query(ReadOnlyCommands.modules())
-        val head = checkNotNull(modules.filter { it.deviceId in setOf(0, 13) && it.status == 2 }.singleOrNull()) {
-            "Setup requires exactly one online FDM toolhead"
-        }
-        check(head.deviceId == 13) { "Setup requires the dual-FDM toolhead" }
-        val bed = checkNotNull(modules.filter { it.deviceId == 515 && it.status == 2 }.singleOrNull()) {
-            "Setup requires exactly one online heated bed"
-        }
+        val head = modules.singleOnlineFdmHead().also { check(it.deviceId == 13) { "Setup requires the dual-FDM toolhead" } }
+        val bed = checkNotNull(modules.singleOptionalOnlineBed()) { "Setup requires exactly one online heated bed" }
         check(modules.count { it.key == head.key } == 1 && modules.count { it.key == bed.key } == 1) {
             "Ambiguous setup module keys"
         }
         val fdm = controller.query(ReadOnlyCommands.fdmStatus(head.key))
-        check(fdm.key == head.key && fdm.status == 2 && fdm.extruders.map { it.index }.sorted() == listOf(0, 1) &&
-            fdm.extruders.count { it.activeStatus == 1 } == 1 && fdm.extruders.all {
-                it.currentTemperature.isFinite() && it.targetTemperature.isFinite() &&
-                    (it.nozzleType == 2 && it.nozzleDiameter == 0.4 ||
-                        it.nozzleType == 1 && it.nozzleDiameter in listOf(0.2, 0.4, 0.6, 0.8))
-            }) { "Invalid or unavailable setup nozzle identity" }
+        check(fdm.key == head.key && fdm.status == 2 && validDualExtruders(fdm.extruders) &&
+            fdm.extruders.all { it.hasSupportedDualNozzle() }) { "Invalid or unavailable setup nozzle identity" }
         return Identity(product, head, bed, fdm.extruders.sortedBy { it.index }.map { it.nozzleType to it.nozzleDiameter })
     }
 
@@ -220,13 +210,9 @@ class FdmSetupSession(
         catch (failure: Throwable) { invalidate(failure.message ?: "Setup identity unavailable"); throw failure }
     }
 
-    private suspend fun freshIdle() {
-        controller.nextControllerState()
-        synchronized(controller) {
-            check(!closed && controller.connected && !state.value.uncertain) { "Setup connection is unavailable" }
-            val current = controller.controllerReports.value?.records?.singleOrNull()
-            check(current?.mode == ControllerMode.IDLE && !current.motionQueued) { "Setup handoff requires fresh idle with no queued motion" }
-        }
+    private suspend fun freshIdle() = controller.freshModeCheck(controller) {
+        check(!gate.closed && controller.connected && !state.value.uncertain) { "Setup connection is unavailable" }
+        requireFreshIdleReport(controller)
     }
 
     private fun childBusy() = when (active) {
@@ -238,28 +224,24 @@ class FdmSetupSession(
     }
 
     private fun interrupt(stage: FdmSetupStage, reason: String?) = synchronized(controller) {
-        if (!closed && active == stage) invalidate(reason ?: "Setup stage outcome unknown")
+        if (!gate.closed && active == stage) invalidate(reason ?: "Setup stage outcome unknown")
     }
     private fun invalidate(reason: String) = update { copy(uncertain = true, error = error ?: reason) }
     private fun update(block: FdmSetupState.() -> FdmSetupState) = synchronized(controller) {
         mutableState.value = state.value.block()
     }
 
-    private suspend fun action(requireConnected: Boolean = true, block: suspend () -> Unit) {
-        val owner = checkNotNull(currentCoroutineContext()[Job])
-        synchronized(controller) {
-            check(!closed && operation == null && !childBusy()) { "Setup or its active stage is busy or closed" }
+    private suspend fun action(requireConnected: Boolean = true, block: suspend () -> Unit) = gate.run(
+        checkStart = {
+            check(!childBusy()) { "Setup or its active stage is busy or closed" }
             check(!state.value.uncertain) { "Setup outcome is uncertain; close without replaying" }
             if (requireConnected) check(controller.connected && state.value.connected)
-            operation = owner
-            mutableState.value = state.value.copy(busy = true, error = null)
-        }
-        try { block() }
-        catch (failure: Throwable) {
-            update { copy(error = error ?: failure.message ?: "Setup action failed") }
-            throw failure
-        } finally { update { operation = null; copy(busy = false) } }
-    }
+        },
+        onStarted = { mutableState.value = state.value.copy(busy = true, error = null) },
+        onFailure = { failure -> update { copy(error = error ?: failure.message ?: "Setup action failed") } },
+        onFinally = { mutableState.value = state.value.copy(busy = false) },
+        block = block,
+    )
 
     private suspend fun detach(stage: FdmSetupStage) = when (stage) {
         FdmSetupStage.LOADING -> loading.detach()
@@ -279,23 +261,14 @@ class FdmSetupSession(
     }
 
     /** Connection teardown only; no implicit physical cancel, save, motion or cooldown. */
-    suspend fun close() {
-        val owner = synchronized(controller) {
-            if (closed) return
-            closed = true
-            operation
-        }
-        withContext(NonCancellable) {
-            try {
-                if (owner != null) { owner.cancel(); owner.join() }
-                active?.let { detach(it) }
-            } finally {
-                try { lease.close() }
-                finally {
-                    observers.cancelAndJoin()
-                    update { active = null; copy(connected = false) }
-                }
+    suspend fun close() = gate.close("Setup closed during operation", onFinally = {
+        try { active?.let { detach(it) } }
+        finally {
+            try { lease.close() }
+            finally {
+                observers.cancelAndJoin()
+                update { active = null; copy(connected = false) }
             }
         }
-    }
+    })
 }

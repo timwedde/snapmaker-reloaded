@@ -6,11 +6,8 @@ import dev.snapmaker.reloaded.controller.MotionAxis
 import dev.snapmaker.reloaded.protocol.AxisValue
 import dev.snapmaker.reloaded.protocol.ModuleInfo
 import dev.snapmaker.reloaded.protocol.ReadOnlyCommands
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withContext
 
 /** ACCEPTED means ACK plus RAM readback, not print alignment or durable module storage. */
 enum class XyOffsetPhase { READY, ACCEPTED, UNKNOWN }
@@ -39,7 +36,7 @@ class XyOffsetAdjustment(
     init { require(head.deviceId == 13 && head.status == 2) { "XY offsets require an online dual head" } }
     private val mutableState = MutableStateFlow(XyOffsetState())
     val state = mutableState.asStateFlow()
-    private var sent = false
+    private val gate = SessionActionGate(session, session::abort)
 
     /** Read the baseline once. Selection changes always use this baseline, never an earlier preview. */
     suspend fun load() = action {
@@ -71,7 +68,7 @@ class XyOffsetAdjustment(
             if (target == original.single { it.axis == axis }) continue
             val command = FdmCommands.rightNozzleOffset(head.key, MotionAxis.entries[axis], FixedPoint.fromUnits(target.value))
             val result = session.immediateCommand(command) {
-                synchronized(session) { checkReady(); sent = true }
+                synchronized(session) { checkReady(); gate.sent = true }
             }
             // Even a rejected CAN save can have changed RAM. Never infer rollback or retry it.
             check(result == 0) { "Nozzle-offset write reported failure ($result); RAM may have changed" }
@@ -117,19 +114,14 @@ class XyOffsetAdjustment(
     private fun update(block: XyOffsetState.() -> XyOffsetState) = synchronized(session) {
         mutableState.value = state.value.block()
     }
-    private suspend fun action(block: suspend () -> Unit) {
-        synchronized(session) {
-            checkReady()
-            check(!state.value.busy) { "An XY offset operation is already pending" }
-            sent = false
-            mutableState.value = state.value.copy(busy = true, error = null)
-        }
-        try { block() }
-        catch (failure: Throwable) {
-            if (sent) invalidate(failure.message ?: "Nozzle-offset write outcome is unknown")
+    private suspend fun action(block: suspend () -> Unit) = gate.run(
+        checkStart = { checkReady() },
+        onStarted = { mutableState.value = state.value.copy(busy = true, error = null) },
+        onFailure = { failure ->
+            if (synchronized(session) { gate.sent }) invalidate(failure.message ?: "Nozzle-offset write outcome is unknown")
             else update { copy(error = failure.message ?: "XY offset preparation failed") }
-            if (sent && failure is CancellationException) withContext(NonCancellable) { session.abort() }
-            throw failure
-        } finally { update { sent = false; copy(busy = false) } }
-    }
+        },
+        onFinally = { mutableState.value = state.value.copy(busy = false) },
+        block = block,
+    )
 }

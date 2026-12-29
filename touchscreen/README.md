@@ -32,12 +32,10 @@ The APK includes the [Lucide and Feather notices](app/src/main/assets/licenses/l
 
 ```text
 app (Android / Compose / Foreground Service / Lifecycle)
- ├── machine            (Kotlin JVM: read-only MachineSession, shared SacpConnection)
- │    └── protocol      (Kotlin JVM: SACP codec, payload packing, read-only & report decoders)
+ ├── machine            (Kotlin JVM: SACP codec/reports, MachineSession, SacpConnection, firmware flashing)
  ├── serial             (machine flavor only: Android JNI + C++17 POSIX termios /dev/ttyMSM2)
  ├── simulator          (simulator flavor only: synthetic SACP controller & job peer)
  ├── jobs               (Kotlin JVM: immutable JobArtifact, metadata, ExecutableLines)
- ├── firmware           (Kotlin JVM: bundle inspection & A400 controller flashing)
  ├── remote             (Kotlin JVM: Luban UDP/TCP discovery, auth, upload, bridge, Orca HTTP)
  └── job-runtime        (shared: JobSession, XyCalibrationSession, FdmSetupSession, journals)
       └── controller-runtime (shared: ControllerSession, workflow/calibration/maintenance sessions)
@@ -69,7 +67,7 @@ cd touchscreen
 ./gradlew :app:assembleMachineRelease             # Optimized ARM32 release APK
 release=app/build/outputs/apk/machine/release
 ../packaging/sign-apk.sh "$release/app-machine-release-unsigned.apk" "$release/app-machine-release-platform.apk"
-./gradlew :firmware:inspectBundle -Pbundle=<path> # Offline firmware bundle inspection
+./gradlew :machine:inspectBundle -Pbundle=<path> # Offline firmware bundle inspection
 ./gradlew :machine:inspectTrace -Ptrace=<path>    # Offline SACPLOG1 trace decoder
 ```
 

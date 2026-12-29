@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.*
 private val MANUAL_IDLE_MODES = setOf(ControllerMode.IDLE)
 private val MANUAL_ACTIVE_MODES = setOf(ControllerMode.MANUAL_BED_LEVELING)
 private val MANUAL_TRANSITION_MODES = setOf(ControllerMode.IDLE, ControllerMode.MANUAL_BED_LEVELING)
-private val MANUAL_HOME_RESTRICTIONS = setOf(0, 2, 8, 14)
 private val MANUAL_Z_STEPS = setOf(-5000, -1000, -100, -20, 20, 100, 1000, 5000)
 private val MANUAL_CANCELLABLE_PHASES = setOf(ManualBedCalibrationPhase.ACTIVE, ManualBedCalibrationPhase.UNKNOWN, ManualBedCalibrationPhase.FAILED)
 private val MANUAL_TERMINAL_PHASES = setOf(ManualBedCalibrationPhase.SAVED, ManualBedCalibrationPhase.CANCELLED, ManualBedCalibrationPhase.FAILED)
@@ -96,7 +95,7 @@ class ManualBedCalibrationSession(
         freshMode(ControllerMode.IDLE)
         session.requireNoRecovery()
         if (!coordinates.homed) {
-            completed(MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE, MANUAL_HOME_RESTRICTIONS)
+            completed(MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE, homeRestrictions)
             readCoordinates()
         }
         freshMode(ControllerMode.IDLE)
@@ -200,8 +199,7 @@ class ManualBedCalibrationSession(
 
     private suspend fun verifyHead(requireLeft: Boolean) = try {
         val tool = checkNotNull(head)
-        val current = session.query(ReadOnlyCommands.modules()).singleOrNull { it.status == 2 && (it.deviceId == 0 || it.deviceId == 13) }
-        check(current == tool) { "FDM toolhead changed or is unavailable" }
+        check(session.query(ReadOnlyCommands.modules()).singleOnlineFdmHead() == tool) { "FDM toolhead changed or is unavailable" }
         val status = session.query(ReadOnlyCommands.fdmStatus(tool.key))
         val count = if (tool.deviceId == 13) 2 else 1
         check(status.key == tool.key && status.status == 2 &&
@@ -257,27 +255,16 @@ class ManualBedCalibrationSession(
         }
     }
 
-    private fun result(value: Int, immediate: Boolean = false) {
-        update { copy(lastResult = value) }
-        if (value == 17 && immediate) throw RejectedDispatch()
-        check(value == 0) { "Controller reported calibration failure ($value)" }
-    }
-
     private suspend fun immediate(command: ControllerCommand<Unit>, mode: ControllerMode,
-        restrictions: Set<Int> = levelingRestrictions, allowUncertain: Boolean = false) {
-        result(session.immediateCommand(command) {
-            synchronized(session) { guard(mode, restrictions, allowUncertain); sentRestrictions = restrictions; gate.sent = true }
-        }, immediate = true)
-    }
+        restrictions: Set<Int> = levelingRestrictions, allowUncertain: Boolean = false) =
+        session.dispatchImmediate(command, gate, reject17 = true, label = "calibration", onResult = { update { copy(lastResult = it) } }) {
+            guard(mode, restrictions, allowUncertain); sentRestrictions = restrictions
+        }
 
     private suspend fun <T> completed(command: ControllerCommand<T>, mode: ControllerMode,
-        restrictions: Set<Int> = levelingRestrictions, allowUncertain: Boolean = false): T {
-        var immediateResult: Int? = null
-        val reply = session.completedCommand(command, guard = { guard(mode, restrictions, allowUncertain) },
-            beforeSend = { sentRestrictions = restrictions; gate.sent = true }, onImmediate = { immediateResult = it })
-        result(reply.result, immediate = immediateResult == 17)
-        return checkNotNull(reply.value) { "Missing command completion" }
-    }
+        restrictions: Set<Int> = levelingRestrictions, allowUncertain: Boolean = false): T =
+        session.dispatchCompleted(command, gate, label = "calibration", onResult = { update { copy(lastResult = it) } },
+            rejectImmediate = { it == 17 }, guard = { guard(mode, restrictions, allowUncertain) }, beforeSend = { sentRestrictions = restrictions })
 
     private fun observe(block: ManualBedCalibrationState.() -> ManualBedCalibrationState) = synchronized(session) {
         check(!gate.closed && session.connected) { "Calibration disconnected before readback" }
@@ -287,8 +274,6 @@ class ManualBedCalibrationSession(
     private fun update(block: ManualBedCalibrationState.() -> ManualBedCalibrationState) = synchronized(session) {
         mutableState.value = state.value.block()
     }
-
-    private fun blocked(code: Int, restrictions: Set<Int>) = isRestrictionBlocked(code, restrictions)
 
     /** Latch uncertainty during owned calibration; a later clear never resumes the route. */
     private fun observeControllerState(report: ControllerStateReport): Unit = synchronized(session) {
@@ -302,7 +287,7 @@ class ManualBedCalibrationSession(
     private fun observeFaults(reported: FaultObservation) {
         val faults = if (!gate.closed && session.connected) reported else null
         if (!terminal() && (entered || gate.sent) && faults?.restrictions?.any {
-            blocked(it, levelingRestrictions) || it in sentRestrictions
+            isRestrictionBlocked(it, levelingRestrictions) || it in sentRestrictions
         } == true) interrupted = true
         mutableState.value = state.value.copy(faults = faults,
             phase = if (interrupted && !terminal()) ManualBedCalibrationPhase.UNKNOWN else state.value.phase)

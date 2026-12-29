@@ -8,10 +8,16 @@ import dev.snapmaker.reloaded.jobs.JobMetadataReader
 import dev.snapmaker.reloaded.jobs.WorkType
 import dev.snapmaker.reloaded.machine.ByteTransport
 import dev.snapmaker.reloaded.machine.EmergencyObservation
-import dev.snapmaker.reloaded.control.ControllerSession
 import dev.snapmaker.reloaded.control.ControllerLease
-import dev.snapmaker.reloaded.protocol.*
 import dev.snapmaker.reloaded.control.ControllerRequestHistory
+import dev.snapmaker.reloaded.control.ControllerSession
+import dev.snapmaker.reloaded.control.freshModeCheck
+import dev.snapmaker.reloaded.control.hasBlockedRestriction
+import dev.snapmaker.reloaded.control.onlyHead
+import dev.snapmaker.reloaded.control.requireFreshIdleReport
+import dev.snapmaker.reloaded.control.validDualBed
+import dev.snapmaker.reloaded.control.validDualExtruders
+import dev.snapmaker.reloaded.protocol.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -236,13 +242,9 @@ class JobSession internal constructor(
     /** Ordinary print preparation must not replace the file record for an already active controller. */
     suspend fun requireIdleController() {
         controller.subscribeControllerState()
-        controller.nextControllerState()
-        synchronized(lock) {
+        controller.freshModeCheck(lock) {
             check(!closed && controller.connected && state.value.connected)
-            val current = controller.controllerReports.value?.records?.singleOrNull()
-            check(current?.mode == ControllerMode.IDLE && !current.motionQueued) {
-                "Controller must report fresh idle state without queued motion"
-            }
+            requireFreshIdleReport(controller)
         }
     }
 
@@ -291,8 +293,7 @@ class JobSession internal constructor(
         val status = ReadOnlyCommands.bedStatus(bedKey)
         suspend fun read() = status.decodeResponse(request(status.commandSet, status.commandId, status.payload, guard))
         val before = read()
-        check(before.key == bedKey && before.workMode in 0..1 && before.zones.map { it.index }.sorted() == listOf(0, 1) &&
-            before.zones.all { it.targetTemperature in 0..110 }) { "Invalid bed status before Start" }
+        check(validDualBed(before, bedKey)) { "Invalid bed status before Start" }
         val center = before.zones.single { it.index == 0 }.targetTemperature
         val command = BedCommands.heatMode(bedKey, mode)
         check(controller.immediateCommand(command) { guard() } == 0) {
@@ -595,9 +596,7 @@ class JobSession internal constructor(
             controller.withCompletionReservation(filament, ::requireRefillable) {
                 fun validate(status: FdmStatus) {
                     check(status.key == moduleKey && status.status == 2) { "FDM toolhead unavailable" }
-                    val nozzles = status.extruders
-                    check(nozzles.size in 1..2 && nozzles.map { it.index }.distinct().size == nozzles.size &&
-                        nozzles.all { it.index in nozzles.indices } && nozzles.count { it.activeStatus == 1 } == 1) {
+                    check(status.extruders.size in 1..2 && validDualExtruders(status.extruders, count = status.extruders.size)) {
                         "FDM status requires valid unique nozzles and one active nozzle"
                     }
                 }
@@ -660,12 +659,9 @@ class JobSession internal constructor(
     private fun requireRefillable() = synchronized(lock) {
         check(!closed && state.value.canRefill) { "Refill requires a paused print or a runout refusal" }
         if (state.value.idleRunout) {
-            val report = controller.controllerReports.value?.records?.singleOrNull()
-            check(report?.mode == ControllerMode.IDLE && !report.motionQueued) { "Controller must remain idle for refill" }
+            requireFreshIdleReport(controller)
             // Union of the idle nozzle heating and extrusion restrictions, including unknown bans.
-            check(controller.faults.value?.restrictions.orEmpty().none {
-                it in REFILL_RESTRICTIONS || it !in 0..5 && it !in 8..14
-            }) { "Controller restrictions block refill" }
+            check(!controller.faults.value.hasBlockedRestriction(REFILL_RESTRICTIONS)) { "Controller restrictions block refill" }
         }
         guardAdjustment()
     }

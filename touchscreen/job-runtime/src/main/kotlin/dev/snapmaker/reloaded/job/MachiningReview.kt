@@ -2,6 +2,8 @@ package dev.snapmaker.reloaded.job
 
 import dev.snapmaker.reloaded.control.ControllerSession
 import dev.snapmaker.reloaded.control.TelemetryReport
+import dev.snapmaker.reloaded.control.cncHeadIds
+import dev.snapmaker.reloaded.control.onlyHead
 import dev.snapmaker.reloaded.controller.AccessoryWorkType
 import dev.snapmaker.reloaded.controller.CoordinateSystem
 import dev.snapmaker.reloaded.jobs.JobIdentity
@@ -11,6 +13,8 @@ import dev.snapmaker.reloaded.jobs.toolheadIdFor
 import dev.snapmaker.reloaded.protocol.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import java.nio.file.Files
+import java.nio.file.Path
 
 /** A read-only operator snapshot. Only the session that issued it can consume it. */
 class MachiningReview internal constructor(
@@ -88,17 +92,25 @@ internal fun <T> TelemetryReport<T>?.fresh(): T {
 }
 
 private val LASER_SAFETY_SENSOR_IDS = setOf(14, 19, 20, 23)
-private val ALL_HEAD_IDS = setOf(0, 1, 2, 13, 14, 15, 19, 20, 23)
-private val CNC_HEAD_IDS = setOf(1, 15)
 private val ENCLOSURE_IDS = setOf(5, 16)
 
 // A400 registers 12:a0 only for heads with a security sensor. ID 2 has 12:01 and 12:0a.
 internal val ModuleInfo.hasLaserSafetySensor get() = deviceId in LASER_SAFETY_SENSOR_IDS
 
-internal fun List<ModuleInfo>.onlyHead(): ModuleInfo {
-    val head = singleOrNull { it.deviceId in ALL_HEAD_IDS }
-    check(head != null && head.status == 2 && distinctBy { it.key }.size == size) { "Expected one online toolhead with unique module keys" }
-    return head
+// JobArtifact strips semicolon comments before streaming. Reject even compact
+// G1X1B0 words, since B0 can move an axis whose current angle is nonzero.
+internal fun requireFlatCommands(canonical: Path) {
+    Files.newInputStream(canonical).use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) return
+            for (index in 0 until count) {
+                val byte = buffer[index].toInt()
+                check(byte != 'B'.code && byte != 'b'.code) { "Flat job contains a possible B-axis command" }
+            }
+        }
+    }
 }
 
 internal suspend fun ControllerSession.inspectMachining(identity: JobIdentity, metadata: JobMetadata, phase: JobPhase,
@@ -120,7 +132,7 @@ internal suspend fun ControllerSession.inspectMachining(identity: JobIdentity, m
     val head = modules.onlyHead()
     check((metadata.declaredToolheadId == null || metadata.declaredToolheadId == head.deviceId) &&
         (metadata.toolhead == null || toolheadIdFor(metadata.toolhead) == head.deviceId) && when (type) {
-        WorkType.CNC -> head.deviceId in CNC_HEAD_IDS
+        WorkType.CNC -> head.deviceId in cncHeadIds
         WorkType.LASER -> head.deviceId == 2 || head.hasLaserSafetySensor
     }) { "File and installed toolhead disagree" }
     if (checkpoint != null) {

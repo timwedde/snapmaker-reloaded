@@ -10,7 +10,6 @@ private val AUTO_IDLE_MODES = setOf(ControllerMode.IDLE)
 private val AUTO_ACTIVE_MODES = setOf(ControllerMode.AUTO_BED_LEVELING)
 private val AUTO_TRANSITION_MODES = setOf(ControllerMode.IDLE, ControllerMode.AUTO_BED_LEVELING)
 private val AUTO_TERMINAL_PHASES = setOf(AutoBedCalibrationPhase.SAVED, AutoBedCalibrationPhase.CANCELLED)
-private val AUTO_HOME_RESTRICTIONS = setOf(0, 2, 8, 14)
 private val LEVELING_AND_HEATING_RESTRICTIONS = levelingRestrictions + heatingRestrictions + bedHeatingRestrictions
 
 enum class AutoBedCalibrationPhase { READY, PREPARED, PROBING, ABORTING, PROBED, SAVED, CANCELLED, FAILED, UNKNOWN }
@@ -143,16 +142,9 @@ class AutoBedCalibrationSession(
     }
 
     suspend fun attach() = action(requireConnected = false) {
-        session.attachStage(events, isAttached = { attached }, onAttach = {
-            synchronized(session) {
-                attached = true
-                check(!gate.closed && session.connected) { "Controller disconnected during stage attachment" }
-                mutableState.value = state.value.copy(connected = true, faults = session.faults.value)
-            }
-        }, rollback = {
-            reportObserver?.cancelAndJoin()
-            attached = false; update { copy(connected = false) }
-        }) {
+        session.attachStage(events, gate, { attached }, { attached = it },
+            onConnected = { mutableState.value = state.value.copy(connected = true, faults = it) },
+            onRollback = { reportObserver?.cancelAndJoin(); update { copy(connected = false) } }) {
             startObservers()
             val (h, b) = requireModel3FdmHardware(session, requireDualHead = true)
             head = h; bedModule = b
@@ -181,7 +173,7 @@ class AutoBedCalibrationSession(
         freshMode(ControllerMode.IDLE, if (bedTemperature > 0) LEVELING_AND_HEATING_RESTRICTIONS else levelingRestrictions)
         session.requireNoRecovery()
         if (!coordinates.homed) {
-            completed(MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE, AUTO_HOME_RESTRICTIONS)
+            completed(MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE, homeRestrictions)
             readCoordinates()
         }
         freshMode(ControllerMode.IDLE)
@@ -256,7 +248,9 @@ class AutoBedCalibrationSession(
                 })
             // Native ACK10 explicitly means probing is no longer active. Completion10
             // is a different, unsuccessful outcome and cannot authorize exit.
-            if (immediateResult != 10) result(reply.result, immediate = immediateResult != 0)
+            if (immediateResult != 10) checkDispatchResult(reply.result, reject17 = immediateResult != 0, label = "calibration") {
+                update { copy(lastResult = it) }
+            }
             update { watching = false; probeDispatched = false; copy(phase = AutoBedCalibrationPhase.PREPARED) }
         }
         exit(save = false)
@@ -303,7 +297,7 @@ class AutoBedCalibrationSession(
     private suspend fun readModules(): Unit = try {
         val modules = session.query(ReadOnlyCommands.modules())
         val tool = checkNotNull(head)
-        check(modules.singleOrNull { it.status == 2 && (it.deviceId == 0 || it.deviceId == 13) } == tool) { "FDM toolhead changed or unavailable" }
+        check(modules.singleOnlineFdmHead() == tool) { "FDM toolhead changed or unavailable" }
         check(modules.singleOptionalOnlineBed() == bedModule) { "Bed changed or unavailable" }
         val fdm = session.query(ReadOnlyCommands.fdmStatus(tool.key))
         check(validFdm(fdm)) { "Invalid FDM readback" }
@@ -378,26 +372,15 @@ class AutoBedCalibrationSession(
         }
         check(allowQueuedMotion || !report.motionQueued) { "Wait for controller motion to finish" }
     }
-    private fun result(value: Int, immediate: Boolean) {
-        update { copy(lastResult = value) }
-        if (value == 17 && immediate) throw RejectedDispatch()
-        check(value == 0) { "Controller reported calibration failure ($value)" }
-    }
     private suspend fun immediate(command: ControllerCommand<Unit>, mode: ControllerMode,
-        restrictions: Set<Int> = levelingRestrictions, allowUncertain: Boolean = false, beforeEffect: (Int) -> Unit = {}) {
-        result(session.immediateCommand(command) { sequence ->
-            synchronized(session) { guard(mode, restrictions, allowUncertain); gate.sent = true; sentRestrictions = restrictions; beforeEffect(sequence) }
-        }, immediate = true)
-    }
+        restrictions: Set<Int> = levelingRestrictions, allowUncertain: Boolean = false, beforeEffect: (Int) -> Unit = {}) =
+        session.dispatchImmediate(command, gate, reject17 = true, label = "calibration", onResult = { update { copy(lastResult = it) } }) { sequence ->
+            guard(mode, restrictions, allowUncertain); sentRestrictions = restrictions; beforeEffect(sequence)
+        }
     private suspend fun <T> completed(command: ControllerCommand<T>, mode: ControllerMode,
-        restrictions: Set<Int>, allowUncertain: Boolean = false): T {
-        var immediateResult: Int? = null
-        val reply = session.completedCommand(command,
-            guard = { guard(mode, restrictions, allowUncertain) },
-            beforeSend = { gate.sent = true; sentRestrictions = restrictions }, onImmediate = { immediateResult = it })
-        result(reply.result, immediate = immediateResult == 17)
-        return checkNotNull(reply.value) { "Missing command completion" }
-    }
+        restrictions: Set<Int>, allowUncertain: Boolean = false): T =
+        session.dispatchCompleted(command, gate, label = "calibration", onResult = { update { copy(lastResult = it) } },
+            rejectImmediate = { it == 17 }, guard = { guard(mode, restrictions, allowUncertain) }, beforeSend = { sentRestrictions = restrictions })
     private fun observe(block: AutoBedCalibrationState.() -> AutoBedCalibrationState) = synchronized(session) {
         check(!gate.closed && session.connected) { "Calibration disconnected before readback" }
         mutableState.value = state.value.block()

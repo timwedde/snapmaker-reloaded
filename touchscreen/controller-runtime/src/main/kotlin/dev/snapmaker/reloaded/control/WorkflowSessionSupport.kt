@@ -12,6 +12,7 @@ import dev.snapmaker.reloaded.protocol.ControllerMode
 import dev.snapmaker.reloaded.protocol.CoordinateInfo
 import dev.snapmaker.reloaded.protocol.ExtruderInfo
 import dev.snapmaker.reloaded.protocol.ModuleInfo
+import dev.snapmaker.reloaded.protocol.ProductInfo
 import dev.snapmaker.reloaded.protocol.ReadOnlyCommands
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -20,28 +21,49 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-internal val levelingRestrictions = setOf(0, 1, 2, 5, 8)
-internal val movementRestrictions = setOf(0, 2, 8)
-internal val heatingRestrictions = setOf(0, 1, 10)
-internal val bedHeatingRestrictions = setOf(0, 4, 11)
+val levelingRestrictions = setOf(0, 1, 2, 5, 8)
+val movementRestrictions = setOf(0, 2, 8)
+val homeRestrictions = setOf(0, 2, 8, 14)
+val heatingRestrictions = setOf(0, 1, 10)
+val bedHeatingRestrictions = setOf(0, 4, 11)
 
-internal fun isRestrictionBlocked(code: Int, blocked: Set<Int>): Boolean =
+val fdmHeadIds = setOf(0, 13)
+val cncHeadIds = setOf(1, 15)
+val headIds = setOf(0, 1, 2, 13, 14, 15, 19, 20, 23)
+private val supportedBrassNozzleDiameters = setOf(0.2, 0.4, 0.6, 0.8)
+
+fun isRestrictionBlocked(code: Int, blocked: Set<Int>): Boolean =
     code in blocked || (code !in 0..5 && code !in 8..14)
 
-internal fun FaultObservation?.hasBlockedRestriction(blocked: Set<Int>): Boolean =
+fun FaultObservation?.hasBlockedRestriction(blocked: Set<Int>): Boolean =
     blocked.isNotEmpty() && this?.restrictions?.any { isRestrictionBlocked(it, blocked) } == true
 
-internal fun isNewerSequence(sequence: Int, previous: Int): Boolean =
+fun isNewerSequence(sequence: Int, previous: Int): Boolean =
     ((sequence - previous) and 0xffff) in 1..0x7fff
 
 /** Source setter stores float(milliunits)/1000; getter truncates float*1000. */
-internal fun nativeOffsetReadback(value: FixedPoint): FixedPoint =
+fun nativeOffsetReadback(value: FixedPoint): FixedPoint =
     FixedPoint((value.milliunits.toFloat() / 1000f * 1000f).toInt())
 
-internal fun List<ModuleInfo>.singleOnlineFdmHead(): ModuleInfo =
-    checkNotNull(singleOrNull { it.status == 2 && it.deviceId in setOf(0, 13) }) { "Exactly one online FDM toolhead is required" }
+fun sameProduct(a: ProductInfo, b: ProductInfo): Boolean =
+    a.model == b.model && a.hardwareVersion == b.hardwareVersion &&
+        a.serialNumber == b.serialNumber && a.productSerialNumber == b.productSerialNumber
 
-internal fun List<ModuleInfo>.singleOptionalOnlineBed(): ModuleInfo? {
+fun ExtruderInfo.hasSupportedDualNozzle(): Boolean =
+    nozzleType == 2 && nozzleDiameter == 0.4 || nozzleType == 1 && nozzleDiameter in supportedBrassNozzleDiameters
+
+fun List<ModuleInfo>.onlyHead(): ModuleInfo {
+    val head = singleOrNull { it.deviceId in headIds }
+    check(head != null && head.status == 2 && distinctBy { it.key }.size == size) {
+        "Expected one online toolhead with unique module keys"
+    }
+    return head
+}
+
+fun List<ModuleInfo>.singleOnlineFdmHead(): ModuleInfo =
+    checkNotNull(singleOrNull { it.status == 2 && it.deviceId in fdmHeadIds }) { "Exactly one online FDM toolhead is required" }
+
+fun List<ModuleInfo>.singleOptionalOnlineBed(): ModuleInfo? {
     var found: ModuleInfo? = null
     for (i in indices) {
         val m = this[i]
@@ -50,7 +72,7 @@ internal fun List<ModuleInfo>.singleOptionalOnlineBed(): ModuleInfo? {
     return found
 }
 
-internal fun validDualExtruders(extruders: List<ExtruderInfo>, count: Int = 2, checkFilamentAndActiveRange: Boolean = false): Boolean {
+fun validDualExtruders(extruders: List<ExtruderInfo>, count: Int = 2, checkFilamentAndActiveRange: Boolean = false): Boolean {
     if (extruders.size != count) return false
     var seen = 0; var active = 0
     for (i in extruders.indices) {
@@ -65,7 +87,7 @@ internal fun validDualExtruders(extruders: List<ExtruderInfo>, count: Int = 2, c
     return seen == (1 shl count) - 1 && active == 1
 }
 
-internal fun validDualBed(bed: BedStatus, expectedKey: Int?): Boolean {
+fun validDualBed(bed: BedStatus, expectedKey: Int?): Boolean {
     if (bed.key != expectedKey || bed.workMode !in 0..1 || bed.zones.size != 2) return false
     var seen = 0
     for (i in bed.zones.indices) {
@@ -76,7 +98,7 @@ internal fun validDualBed(bed: BedStatus, expectedKey: Int?): Boolean {
     return seen == 0b11
 }
 
-internal suspend fun coolBedToZero(
+suspend fun coolBedToZero(
     session: ControllerSession, bedKey: Int, immediate: suspend (ControllerCommand<Unit>) -> Unit, errorMessage: String = "Bed cooldown readback mismatch",
 ) {
     immediate(BedCommands.temperatureWithMode(bedKey, 0, null))
@@ -84,7 +106,7 @@ internal suspend fun coolBedToZero(
     check(validDualBed(status, bedKey) && status.zones.all { it.targetTemperature == 0 }) { errorMessage }
 }
 
-internal suspend fun requireModel3FdmHardware(session: ControllerSession, requireDualHead: Boolean = false, requireBed: Boolean = false): Pair<ModuleInfo, ModuleInfo?> {
+suspend fun requireModel3FdmHardware(session: ControllerSession, requireDualHead: Boolean = false, requireBed: Boolean = false): Pair<ModuleInfo, ModuleInfo?> {
     check(session.query(ReadOnlyCommands.productInfo()).model == 3) { "Workflow requires Artisan model 3" }
     val modules = session.query(ReadOnlyCommands.modules())
     val head = modules.singleOnlineFdmHead().also { if (requireDualHead) check(it.deviceId == 13) { "Workflow requires dual head13" } }
@@ -93,40 +115,102 @@ internal suspend fun requireModel3FdmHardware(session: ControllerSession, requir
     return head to bed
 }
 
-internal suspend fun ensureMachineCoordinateSystem(session: ControllerSession, immediate: suspend (ControllerCommand<Unit>) -> Unit) {
+suspend fun ensureMachineCoordinateSystem(session: ControllerSession, immediate: suspend (ControllerCommand<Unit>) -> Unit) {
     if (session.query(ReadOnlyCommands.coordinates()).coordinateSystem != 0) immediate(MotionCommands.coordinateSystem(CoordinateSystem.MACHINE))
 }
 
-internal fun axesWithinMilliunitTolerance(a: CoordinateInfo, b: CoordinateInfo, tolerance: Int = 1): Boolean =
+fun axesWithinMilliunitTolerance(a: CoordinateInfo, b: CoordinateInfo, tolerance: Int = 1): Boolean =
     listOf(MotionAxis.X, MotionAxis.Y, MotionAxis.Z).all { axis ->
         abs(a.fixedAxis(axis).milliunits.toLong() - b.fixedAxis(axis).milliunits) <= tolerance
     }
 
-internal class RejectedDispatch(val code: Int = 17) : IllegalStateException("Immediate rejection $code; explicit retry only after unchanged readback")
+class RejectedDispatch(val code: Int = 17) : IllegalStateException("Immediate rejection $code; explicit retry only after unchanged readback")
 
-internal suspend inline fun ControllerSession.freshModeCheck(lock: Any, crossinline guard: () -> Unit) {
+fun checkDispatchResult(code: Int, reject17: Boolean = false, label: String = "operation", onResult: (Int) -> Unit = {}) {
+    onResult(code)
+    if (code == 17 && reject17) throw RejectedDispatch(code)
+    check(code == 0) { "Controller reported $label failure ($code)" }
+}
+
+suspend fun ControllerSession.dispatchImmediate(
+    command: ControllerCommand<Unit>,
+    gate: SessionActionGate,
+    reject17: Boolean = false,
+    label: String = "operation",
+    onResult: (Int) -> Unit = {},
+    beforeSend: (sequence: Int) -> Unit,
+) {
+    val code = immediateCommand(command) { sequence ->
+        synchronized(this) { beforeSend(sequence); gate.sent = true }
+    }
+    checkDispatchResult(code, reject17 = reject17, label = label, onResult = onResult)
+}
+
+suspend fun <T> ControllerSession.dispatchCompleted(
+    command: ControllerCommand<T>,
+    gate: SessionActionGate,
+    label: String = "operation",
+    onResult: (Int) -> Unit = {},
+    rejectImmediate: (Int) -> Boolean = { false },
+    guard: () -> Unit,
+    beforeSend: () -> Unit = {},
+    onImmediate: (Int) -> Unit = {},
+): T {
+    var immediateCode: Int? = null
+    val reply = completedCommand(
+        command,
+        guard = guard,
+        beforeSend = { gate.sent = true; beforeSend() },
+        onImmediate = { immediateCode = it; onImmediate(it) },
+    )
+    val rejected = immediateCode?.takeIf(rejectImmediate)
+    if (rejected != null) {
+        onResult(rejected)
+        throw RejectedDispatch(rejected)
+    }
+    checkDispatchResult(reply.result, label = label, onResult = onResult)
+    return checkNotNull(reply.value) { "Missing $label completion" }
+}
+
+suspend inline fun ControllerSession.freshModeCheck(lock: Any, crossinline guard: () -> Unit) {
     nextControllerState()
     synchronized(lock) { guard() }
 }
 
-internal fun requireFreshIdleReport(session: ControllerSession) {
+fun requireFreshIdleReport(session: ControllerSession) {
     val report = session.controllerReports.value?.records?.singleOrNull()
     check(report?.mode == ControllerMode.IDLE && !report.motionQueued) { "Controller must report IDLE without queued motion" }
 }
 
-internal suspend inline fun ControllerSession.attachStage(
-    events: ControllerSession.Events, crossinline isAttached: () -> Boolean, crossinline onAttach: () -> Unit, crossinline rollback: suspend () -> Unit, block: suspend () -> Unit,
+suspend fun ControllerSession.attachStage(
+    events: ControllerSession.Events,
+    gate: SessionActionGate,
+    isAttached: () -> Boolean,
+    setAttached: (Boolean) -> Unit,
+    onConnected: (FaultObservation?) -> Unit,
+    onRollback: suspend () -> Unit = {},
+    block: suspend () -> Unit,
 ) {
     attach(events)
-    try { onAttach(); block() }
-    catch (failure: Throwable) {
-        if (isAttached()) withContext(NonCancellable) { rollback(); detach(events) }
+    try {
+        synchronized(this) {
+            setAttached(true)
+            check(!gate.closed && connected) { "Controller disconnected during stage attachment" }
+            onConnected(faults.value)
+        }
+        block()
+    } catch (failure: Throwable) {
+        if (isAttached()) withContext(NonCancellable) {
+            onRollback()
+            setAttached(false)
+            detach(events)
+        }
         throw failure
     }
 }
 
 /** Single-flight action reservation and NonCancellable cancellation/teardown gate. */
-internal class SessionActionGate(private val lock: Any, private val defaultAbort: suspend () -> Unit = {}) {
+class SessionActionGate(private val lock: Any, private val defaultAbort: suspend () -> Unit = {}) {
     var operation: Job? = null; private set
     var closed: Boolean = false
     var sent: Boolean = false

@@ -61,8 +61,8 @@ tasks.register("verifyApkIsolation") {
 tasks.register("verifyRelease") {
     group = "verification"
     description = "Runs fast machine, controller and firmware checks and builds the optimized machine APK."
-    dependsOn(":machine:test", ":protocol:test", ":controller-api:test", ":controller-runtime:test",
-        ":firmware:test", serialHostTest, ":app:verifyConnectionDependencies", ":app:assembleMachineRelease")
+    dependsOn(":machine:test", ":controller-api:test", ":controller-runtime:test",
+        serialHostTest, ":app:verifyConnectionDependencies", ":app:assembleMachineRelease")
 }
 
 tasks.register("verifyDebug") {
@@ -71,7 +71,7 @@ tasks.register("verifyDebug") {
     dependsOn("verifyDebugApkIsolation", ":app:verifyConnectionDependencies",
         ":app:lintMachineDebug", ":app:lintSimulatorDebug", ":serial:lintDebug",
         ":app:testMachineDebugUnitTest", ":app:testSimulatorDebugUnitTest",
-        ":machine:test", ":protocol:test", ":simulator:test", ":jobs:test", ":job-runtime:test", ":controller-api:test", ":controller-runtime:test", ":firmware:test", ":remote:test", serialHostTest)
+        ":machine:test", ":simulator:test", ":jobs:test", ":job-runtime:test", ":controller-api:test", ":controller-runtime:test", ":remote:test", serialHostTest)
 }
 
 tasks.register("verify") {

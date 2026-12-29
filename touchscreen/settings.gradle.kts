@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "SnapmakerReloaded"
-include(":app", ":protocol", ":machine", ":serial", ":simulator", ":jobs", ":job-runtime", ":controller-api", ":controller-runtime", ":firmware", ":remote")
+include(":app", ":machine", ":serial", ":simulator", ":jobs", ":job-runtime", ":controller-api", ":controller-runtime", ":remote")
