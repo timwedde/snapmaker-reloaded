@@ -14,6 +14,12 @@ pub(super) struct Parser {
 
 impl Parser {
     pub(super) fn line(&mut self, line: &str, command: &str) -> Result<(), String> {
+        if matches!(command.as_bytes(), [b'G' | b'g', b'0'..=b'9', ..]) {
+            self.thumbnail = None;
+            self.executable = true;
+            return Ok(());
+        }
+        let command = command.trim();
         if !command.is_empty() {
             self.thumbnail = None;
             let command = command.trim_start_matches('\u{feff}');

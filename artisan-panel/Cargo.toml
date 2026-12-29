@@ -4,14 +4,14 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-machine = ["dep:tempfile"]
+machine = ["dep:md-5", "dep:tempfile"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 libc = "0.2"
-md-5 = "0.10"
+md-5 = { version = "0.10", optional = true }
 base64 = "0.22"
 tempfile = { version = "3", optional = true }
 rune-codecs = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694" }
@@ -21,6 +21,7 @@ rune = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a
 ] }
 
 [dev-dependencies]
+md-5 = "0.10"
 tempfile = "3"
 
 [profile.dev]

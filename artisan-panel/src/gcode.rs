@@ -1,3 +1,4 @@
+#[cfg(any(feature = "machine", test))]
 use md5::{Digest, Md5};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -70,6 +71,7 @@ pub fn entries(root: &Path, dir: &Path) -> Result<Vec<Entry>, String> {
 const LIMIT: usize = 511;
 const STRIDE: u32 = 128;
 const MAX_LINE: usize = 4 * 1024 * 1024;
+const BLOCK: usize = 128 * 1024;
 
 pub fn inspect(path: &Path) -> Result<Info, String> {
     scan(path, None)
@@ -77,7 +79,7 @@ pub fn inspect(path: &Path) -> Result<Info, String> {
 
 struct Snapshot {
     writer: BufWriter<File>,
-    digest: Md5,
+    hash: std::sync::mpsc::SyncSender<Vec<u8>>,
     offsets: Vec<u64>,
     lines: u32,
 }
@@ -97,56 +99,76 @@ fn scan(path: &Path, mut snapshot: Option<&mut Snapshot>) -> Result<Info, String
     let before = file.metadata().map_err(error)?;
     let mut input = BufReader::with_capacity(65536, file);
     let mut metadata = metadata::Parser::default();
-    let mut raw = String::new();
     let mut offset = 0u64;
-    // Orca stores thumbnails and first layer settings at the front and
-    // estimates in the footer. Only a preview may skip the middle.
-    const WINDOW: u64 = 128 * 1024;
-    let mut preview = snapshot.is_none() && before.len() > WINDOW * 2;
     let mut read = 0u64;
     loop {
-        raw.clear();
-        let size = (&mut input)
-            .take(MAX_LINE as u64 + 1)
-            .read_line(&mut raw)
+        // Finish the last physical line so UTF-8 and CRLF never straddle blocks.
+        let mut block = Vec::with_capacity(BLOCK + LIMIT);
+        (&mut input)
+            .take(BLOCK as u64)
+            .read_to_end(&mut block)
             .map_err(error)?;
-        if size == 0 {
+        if block.is_empty() {
             break;
         }
-        if size > MAX_LINE || raw.contains('\0') {
-            return Err("Invalid or oversized G-code line".into());
+        if block.last() != Some(&b'\n') {
+            (&mut input)
+                .take(MAX_LINE as u64)
+                .read_until(b'\n', &mut block)
+                .map_err(error)?;
         }
-        let line = raw
-            .strip_suffix("\r\n")
-            .or_else(|| raw.strip_suffix('\n'))
-            .unwrap_or(&raw);
-        let command = line.split_once(';').map_or(line, |(prefix, _)| prefix);
-        let canonical = &line[..command.len() + usize::from(command.len() < line.len())];
-        if canonical.len() + 1 >= LIMIT {
-            return Err("G-code line exceeds controller capacity".into());
+        read += block.len() as u64;
+        if block.contains(&0) {
+            return Err("NUL in G-code".into());
         }
-        metadata.line(line, command.trim())?;
-        if preview {
-            read += size as u64;
-            if read >= WINDOW && metadata.executable {
-                preview = false;
-                if read < before.len() - WINDOW {
-                    input
-                        .seek(SeekFrom::Start(before.len() - WINDOW))
-                        .map_err(error)?;
-                    input.skip_until(b'\n').map_err(error)?;
+        let text = std::str::from_utf8(&block).map_err(|e| e.to_string())?;
+        // Write consecutive unchanged lines as a single slice. The index
+        // tracks output bytes, while cursor follows the original file.
+        let mut unchanged = 0;
+        let mut cursor = 0;
+        for raw in text.split_inclusive('\n') {
+            if raw.len() > MAX_LINE {
+                return Err("Oversized G-code line".into());
+            }
+            let line = raw
+                .strip_suffix("\r\n")
+                .or_else(|| raw.strip_suffix('\n'))
+                .unwrap_or(raw);
+            let command = line.split_once(';').map_or(line, |(prefix, _)| prefix);
+            // Keep the semicolon but omit the comment from the controller copy.
+            let canonical_len = command.len() + usize::from(command.len() < line.len());
+            if canonical_len + 1 >= LIMIT {
+                return Err("G-code line exceeds controller capacity".into());
+            }
+            metadata.line(line, command)?;
+            if let Some(s) = &mut snapshot {
+                if s.lines.is_multiple_of(STRIDE) {
+                    s.offsets.push(offset);
                 }
+                s.lines = s.lines.checked_add(1).ok_or("Too many G-code lines")?;
+                if canonical_len + 1 != raw.len() || !raw.ends_with('\n') {
+                    s.writer
+                        .write_all(&block[unchanged..cursor + canonical_len])
+                        .map_err(error)?;
+                    s.writer.write_all(b"\n").map_err(error)?;
+                    unchanged = cursor + raw.len();
+                }
+                cursor += raw.len();
+                offset += canonical_len as u64 + 1;
             }
         }
         if let Some(s) = &mut snapshot {
-            if s.lines.is_multiple_of(STRIDE) {
-                s.offsets.push(offset);
-            }
-            s.lines = s.lines.checked_add(1).ok_or("Too many G-code lines")?;
-            s.digest.update(raw.as_bytes());
-            s.writer.write_all(canonical.as_bytes()).map_err(error)?;
-            s.writer.write_all(b"\n").map_err(error)?;
-            offset += canonical.len() as u64 + 1;
+            s.writer.write_all(&block[unchanged..]).map_err(error)?;
+            s.hash
+                .send(block)
+                .map_err(|_| "G-code hash worker stopped")?;
+        } else if metadata.executable && read + (BLOCK as u64) < before.len() {
+            // Preview only. Orca stores estimates and filament usage at the end.
+            input
+                .seek(SeekFrom::Start(before.len() - BLOCK as u64))
+                .map_err(error)?;
+            input.skip_until(b'\n').map_err(error)?;
+            read = before.len();
         }
     }
     let after = input.get_ref().metadata().map_err(error)?;
@@ -178,18 +200,34 @@ impl Job {
     /// Use a writable app-private cache directory on Android.
     pub fn open_in(path: &Path, cache: &Path) -> Result<Self, String> {
         let file = tempfile::tempfile_in(cache).map_err(error)?;
+        // Keep one block queued. Hash original bytes in order while the
+        // reader validates and indexes the next block, including on USB.
+        let (hash, blocks) = std::sync::mpsc::sync_channel::<Vec<u8>>(1);
+        let worker = std::thread::Builder::new()
+            .name("gcode-md5".into())
+            .spawn(move || {
+                let mut digest = Md5::new();
+                for block in blocks {
+                    digest.update(&block);
+                }
+                format!("{:x}", digest.finalize())
+            })
+            .map_err(error)?;
         let mut snapshot = Snapshot {
             writer: BufWriter::with_capacity(65536, file),
-            digest: Md5::new(),
+            hash,
             offsets: Vec::new(),
             lines: 0,
         };
-        let info = scan(path, Some(&mut snapshot))?;
+        let info = scan(path, Some(&mut snapshot));
+        drop(snapshot.hash);
+        let md5 = worker.join().map_err(|_| "G-code hash worker failed")?;
+        let info = info?;
         let mut file = snapshot.writer.into_inner().map_err(|e| e.to_string())?;
         file.rewind().map_err(error)?;
         Ok(Self {
             info,
-            md5: format!("{:x}", snapshot.digest.finalize()),
+            md5,
             lines: snapshot.lines,
             offsets: snapshot.offsets,
             reader: BufReader::new(file),
@@ -333,6 +371,24 @@ mod tests {
             fs::write(&file, invalid).unwrap();
             assert!(Job::open(&file).is_err());
         }
+    }
+
+    #[test]
+    fn block_edges_preserve_original_identity_and_normalized_offsets() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("edges.gcode");
+        // First boundary splits a UTF-8 comment. Second splits CRLF.
+        let first = format!(";{}é\n", "a".repeat(BLOCK - 2));
+        let second = format!(";{}\r\n", "b".repeat(BLOCK - 2));
+        let source = format!("{first}{second}{}G1 X8;last", "G1 X7\n".repeat(126));
+        fs::write(&file, &source).unwrap();
+        let mut job = Job::open(&file).unwrap();
+        assert_eq!(job.md5, format!("{:x}", Md5::digest(source.as_bytes())));
+        assert_eq!(job.lines(), 129);
+        assert_eq!(&pull(&mut job, 128, 511).unwrap()[11..], b"G1 X8;\n");
+        assert_eq!(&pull(&mut job, 0, 5).unwrap()[11..], b";\n;\n");
+        fs::write(&file, format!("G28\n;{}", "a".repeat(MAX_LINE))).unwrap();
+        assert!(Job::open(&file).is_err());
     }
 
     #[test]
