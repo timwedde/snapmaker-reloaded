@@ -5,7 +5,6 @@ dependencies {
     implementation(project(":protocol"))
     implementation(project(":controller-runtime"))
     implementation(libs.coroutines.core)
-    implementation(libs.ktor.cio)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(project(":simulator"))

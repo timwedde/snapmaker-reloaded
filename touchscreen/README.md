@@ -15,7 +15,7 @@ Large drawables keep their layout dimensions and use per-resource `VectorRaster`
 
 ## Third-party notices
 
-The APK includes the [SLF4J API 2.0.20 MIT notice](app/src/main/assets/licenses/slf4j.txt) and the [Lucide and Feather notices](app/src/main/assets/licenses/lucide.txt). The Gradle wrapper and launch scripts use the [Apache License 2.0](gradle/wrapper/LICENSE).
+The APK includes the [Lucide and Feather notices](app/src/main/assets/licenses/lucide.txt). The Gradle wrapper and launch scripts use the [Apache License 2.0](gradle/wrapper/LICENSE).
 
 ## Documentation Index
 

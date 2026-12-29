@@ -57,7 +57,6 @@ dependencies {
     implementation(project(":jobs"))
     implementation(project(":remote"))
     "machineImplementation"(project(":serial"))
-    "machineImplementation"(libs.tink.android)
     "simulatorImplementation"(project(":simulator"))
     implementation(project(":job-runtime"))
     implementation(platform(libs.compose.bom))

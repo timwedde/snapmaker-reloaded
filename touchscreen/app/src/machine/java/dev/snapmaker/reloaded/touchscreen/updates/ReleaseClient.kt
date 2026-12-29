@@ -1,7 +1,6 @@
 package dev.snapmaker.reloaded.touchscreen.updates
 
 import android.content.Context
-import com.google.crypto.tink.subtle.Ed25519Verify
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FilterInputStream
@@ -63,7 +62,7 @@ internal class ReleaseClient(
         // RFC 8410 SubjectPublicKeyInfo. Android 10 lacks a platform Ed25519 provider.
         val key = publicKey()
         require(key.size == 44 && key.copyOfRange(0, 12).toHexString() == "302a300506032b6570032100")
-        Ed25519Verify(key.copyOfRange(12, 44))
+        Ed25519Verifier(key.copyOfRange(12, 44))
     }
 
     fun latest(): ReleaseInfo {
