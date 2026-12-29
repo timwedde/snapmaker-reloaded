@@ -21,11 +21,12 @@ pub(super) fn coordinates(d: &[u8]) -> Result<Option<[f32; 3]>, String> {
     Ok((d[1] == 0).then(|| [fixed(&d[6..]), fixed(&d[11..]), fixed(&d[16..])]))
 }
 
-fn hardware(d: &[u8]) -> Result<(u8, u8), String> {
+fn hardware(d: &[u8]) -> Result<(u8, u8, Vec<u8>), String> {
     let [0, count, mut_tail @ ..] = d else {
         return Err("Missing module list".into());
     };
     let mut tail = mut_tail;
+    let mut lights = Vec::new();
     let (mut head, mut bed) = (None, None);
     for _ in 0..*count {
         if tail.len() < 12 {
@@ -34,6 +35,7 @@ fn hardware(d: &[u8]) -> Result<(u8, u8), String> {
         let id = u16::from_le_bytes([tail[1], tail[2]]);
         if tail[4] == 2 {
             match id {
+                5 | 16 => lights.push(tail[0]),
                 13 if head.is_none() => head = Some(tail[0]),
                 515 if bed.is_none() => bed = Some(tail[0]),
                 0..=2 | 13..=15 | 19 | 20 | 23 | 515 => {
@@ -46,15 +48,17 @@ fn hardware(d: &[u8]) -> Result<(u8, u8), String> {
         tail = tail.get(12 + size..).ok_or("Truncated module version")?;
     }
     match (head, bed) {
-        (Some(h), Some(b)) if h != b && tail.is_empty() => Ok((h, b)),
+        (Some(h), Some(b)) if h != b && tail.is_empty() => Ok((h, b, lights)),
         _ => Err("Online dual extruder and Artisan heated bed required".into()),
     }
 }
 
 impl Session<'_> {
-    pub(super) fn inventory(&mut self) -> Result<(), String> {
-        (self.head, self.bed) = hardware(&self.request(1, 0x20, &[])?)?;
-        Ok(())
+    pub(super) fn inventory(&mut self) -> Result<Vec<u8>, String> {
+        let (head, bed, lights) = hardware(&self.request(1, 0x20, &[])?)?;
+        self.head = head;
+        self.bed = bed;
+        Ok(lights)
     }
 
     pub(super) fn position(&mut self) -> Result<Option<[f32; 3]>, String> {
@@ -147,10 +151,14 @@ impl Session<'_> {
         self.verify_faults()
     }
 
+    pub(super) fn clear_inventory(&mut self) -> Result<bool, String> {
+        Ok(self.request(4, 2, &[0xf1])? == [0, 0xf1, 0, 0])
+    }
+
     pub(super) fn verify_faults(&mut self) -> Result<(), String> {
         // A live event during the query takes precedence over the snapshot.
         self.fault = None;
-        if self.request(4, 2, &[0xf1])? != [0, 0xf1, 0, 0] {
+        if !self.clear_inventory()? {
             self.fault = Some("Controller fault, ban or unverified inventory".into());
         }
         self.safe()
@@ -229,7 +237,7 @@ mod tests {
         let mut modules = vec![
             0, 2, 7, 13, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, b'v', 8, 3, 2, 0, 2, 0, 0, 0, 0, 0, 0, 0,
         ];
-        assert_eq!(hardware(&modules), Ok((7, 8)));
+        assert_eq!(hardware(&modules), Ok((7, 8, vec![])));
         for len in 0..modules.len() {
             assert!(hardware(&modules[..len]).is_err());
         }

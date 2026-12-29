@@ -154,6 +154,10 @@ fn nav(s: &State) -> El {
         )
     } else if !s.status.connected {
         rail = rail.child(label("Offline", 17., 650., 0xff9a9a))
+    } else if s.status.read_only {
+        rail = rail.child(tap(row().w_full().h(62.).center().child(label("Read only", 16., 600., 0xffbe72)), "read-only", |s| {
+            s.error = Some("The controller did not confirm a clear, versioned fault report. Check for faults and install matching Reloaded controller firmware before using machine controls.".into());
+        }))
     } else if s.status.busy {
         rail = rail.child(label("Working", 17., 600., ACCENT))
     }

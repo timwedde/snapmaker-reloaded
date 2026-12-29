@@ -150,7 +150,9 @@ pub(super) fn files(s: &State) -> El {
                 .child(label(details(s), 18., 500., MUTED).w(506.).elide_middle())
                 .child(button(
                     "start",
-                    if s.status.busy {
+                    if s.status.read_only {
+                        "Print controls locked"
+                    } else if s.status.busy {
                         "Preparing…"
                     } else {
                         "Start print"
@@ -158,7 +160,7 @@ pub(super) fn files(s: &State) -> El {
                     506.,
                     76.,
                     BLUE,
-                    s.status.connected && !s.status.busy,
+                    s.status.ready(),
                     |s| s.modal = Some(Modal::Zone),
                 )),
         );
@@ -171,7 +173,7 @@ pub(super) fn job(s: &State) -> El {
     use Phase::*;
     let st = &s.status;
     let done = matches!(st.phase, Complete | Stopped | Failed);
-    let ready = !st.busy && st.connected;
+    let ready = st.ready();
     let title = match st.phase {
         Complete => "Print complete",
         Failed => "Print failed",

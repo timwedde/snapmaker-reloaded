@@ -19,7 +19,7 @@ use std::{
 pub(crate) struct Session<'a> {
     pub(crate) status: Status,
     link: Link,
-    commands: Receiver<Command>,
+    commands: &'a Receiver<Command>,
     updates: &'a dyn Fn(&Status),
     events: VecDeque<Frame>,
     last_event: Vec<(u8, u8, u16)>,
@@ -42,8 +42,43 @@ pub fn run(
     commands: Receiver<Command>,
     updates: &dyn Fn(&Status),
 ) -> Result<(), String> {
+    loop {
+        let failure = match connect(&path, &commands, updates) {
+            Ok(mut session) => match serve(&mut session) {
+                Ok(()) => return Ok(()),
+                Err(e)
+                    if session.job.is_none()
+                        && session.status.phase == Idle
+                        && !session.uncertain =>
+                {
+                    e
+                }
+                Err(e) => return Err(e),
+            },
+            Err(e) => e,
+        };
+        // Never carry a command across a disconnect.
+        updates(&Status {
+            error: Some(format!("{failure}. Retrying connection…")),
+            ..Status::default()
+        });
+        loop {
+            match commands.recv_timeout(Duration::from_secs(2)) {
+                Ok(_) => continue,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+            }
+        }
+    }
+}
+
+fn connect<'a>(
+    path: &std::path::Path,
+    commands: &'a Receiver<Command>,
+    updates: &'a dyn Fn(&Status),
+) -> Result<Session<'a>, String> {
     let mut s = Session {
-        link: Link::open(&path)?,
+        link: Link::open(path)?,
         commands,
         updates,
         status: Status::default(),
@@ -66,15 +101,42 @@ pub fn run(
     for set in [1, 0xac] {
         s.ok(1, 0, &[set, 0xa0, 244, 1])?;
     }
-    s.inventory()?;
-    if let Err(e) = s.verify_faults().and_then(|_| s.poll()) {
-        s.status.error = Some(e);
+    let lights = s.inventory()?;
+    // A non-versioned or non-empty report can never authorize machine controls.
+    s.status.read_only = !s.clear_inventory()?;
+    s.poll()?;
+    s.require_state(0)?;
+    for key in lights {
+        s.ok(0x15, 2, &[key, 100])?;
+        let data = s.request(0x15, 1, &[key])?;
+        if !matches!(data.as_slice(), [0, k, _, 100, ..] if *k == key) {
+            return Err(format!("Enclosure light not confirmed ({data:?})"));
+        }
+        #[cfg(target_os = "android")]
+        crate::gles::log(format!("Enclosure {key}: 100% confirmed"));
     }
+    #[cfg(target_os = "android")]
+    crate::gles::log(format!(
+        "Idle controller, head {}, bed {}, temperatures {:?}, targets {:?}, offsets {:?}",
+        s.head, s.bed, s.status.actual, s.status.targets, s.status.offsets
+    ));
     s.status.connected = true;
     s.publish();
+    Ok(s)
+}
+
+fn serve(s: &mut Session<'_>) -> Result<(), String> {
     loop {
         s.receive(Duration::from_millis(20))?;
         s.check_action();
+        if s.status.phase == Idle
+            && s.job.is_none()
+            && !s.uncertain
+            && s.state
+                .is_none_or(|(_, _, last)| last.elapsed() > Duration::from_secs(3))
+        {
+            return Err("Controller status stale".into());
+        }
         s.refresh_if_due();
         let command = if std::mem::take(&mut s.stop_requested) {
             Command::Stop
@@ -297,6 +359,9 @@ impl Session<'_> {
     }
 
     fn execute(&mut self, command: Command) -> Result<(), String> {
+        if self.status.read_only {
+            return Err("Machine controls locked. Check controller firmware and faults.".into());
+        }
         use Command::*;
         match command {
             ClearError => {

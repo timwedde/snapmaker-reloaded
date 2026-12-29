@@ -25,6 +25,11 @@ HASHES
 grep -Fx 'Number of signers: 1' "$work/verification"
 grep -F 'certificate SHA-256 digest: c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8' "$work/verification"
 "$tools/aapt" dump badging "$work/signed.apk" > "$work/badging"
+if [[ ${3:-} == artisan-panel ]]; then
+    grep -F "package: name='dev.snapmaker.artisanpanel.machine' " "$work/badging"
+    cp "$work/signed.apk" "$output"
+    exit 0
+fi
 grep -F "package: name='dev.snapmaker.reloaded' " "$work/badging"
 unzip -p "$work/signed.apk" assets/release-ed25519.pub |
     cmp - "$(dirname "$0")/../touchscreen/app/src/machine/assets/release-ed25519.pub"

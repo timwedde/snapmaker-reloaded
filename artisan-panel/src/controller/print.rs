@@ -175,7 +175,7 @@ impl Session<'_> {
             .spawn(move || {
                 #[cfg(target_os = "android")]
                 {
-                    let cache = Path::new("/data/data/dev.snapmaker.artisanpanel/cache");
+                    let cache = Path::new("/data/data/dev.snapmaker.artisanpanel.machine/cache");
                     std::fs::create_dir_all(cache).map_err(|e| e.to_string())?;
                     Job::open_in(&path, cache)
                 }

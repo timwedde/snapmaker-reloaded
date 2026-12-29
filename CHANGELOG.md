@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Install Artisan Panel alongside Reloaded with optional Home support, controller handover, idle reconnect, USB access and enclosure lighting. Controls stay locked without a clear versioned fault report.
 - Read measured bed heights from the controller before or after saving an automatic leveling run.
 - Try the Files-first Artisan Panel FDM prototype with Orca thumbnails, print controls, step jogging, filament handling, heated leveling and automatic nozzle calibration. Simulator and controller builds are separate.
 - Benchmark G-code previews and job preparation.

@@ -5,7 +5,7 @@ fn divider() -> El {
 }
 
 pub(super) fn movement(s: &State, w: f32, h: f32) -> El {
-    let ready = s.status.connected && !s.status.busy;
+    let ready = s.status.ready();
     let homed = s.status.xyz.is_some();
     let mut position = card(392., h)
         .child(label("Move", 34., 750., WHITE))
@@ -146,7 +146,7 @@ fn reel() -> El {
 pub(super) fn filament(s: &State, w: f32, h: f32) -> El {
     let tool = s.tool;
     let st = &s.status;
-    let ready = st.connected && !st.busy;
+    let ready = st.ready();
     let active = tool == st.tool;
     let mut selector = row().w_full().gap(8.);
     for (i, name) in ["Left nozzle", "Right nozzle"].into_iter().enumerate() {
@@ -216,6 +216,8 @@ pub(super) fn filament(s: &State, w: f32, h: f32) -> El {
     };
     let hint = if !st.connected {
         "Offline"
+    } else if st.read_only {
+        "Read only"
     } else if !active {
         "Nozzle inactive"
     } else if st.busy {

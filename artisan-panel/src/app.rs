@@ -95,7 +95,11 @@ fn library(usb: bool) -> PathBuf {
         return PathBuf::from(if usb {
             "/mnt/media_rw"
         } else {
-            "/sdcard/Android/data/dev.snapmaker.artisanpanel/files/Gcode"
+            if cfg!(feature = "machine") {
+                "/sdcard/Android/data/dev.snapmaker.artisanpanel.machine/files/Gcode"
+            } else {
+                "/sdcard/Android/data/dev.snapmaker.artisanpanel/files/Gcode"
+            }
         });
     }
     std::env::var_os(if usb { "ARTISAN_USB" } else { "ARTISAN_FILES" })
@@ -287,7 +291,9 @@ impl State {
         #[cfg(feature = "machine")]
         {
             let mut shared = self.updates.lock().unwrap();
-            if !shared.connected || (shared.busy && !matches!(cmd, Command::Stop | Command::Cancel))
+            if !shared.connected
+                || shared.read_only
+                || (shared.busy && !matches!(cmd, Command::Stop | Command::Cancel))
             {
                 return;
             }

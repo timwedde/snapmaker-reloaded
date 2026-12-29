@@ -60,7 +60,7 @@ fn nozzles(phase: Phase, width: f32) -> El {
 fn choices(s: &State, w: f32, h: f32) -> El {
     let width = (w - 68.) / 2.;
     let inner = width - 48.;
-    let ready = s.status.connected && !s.status.busy;
+    let ready = s.status.ready();
     let pane = || {
         col()
             .size(width, h - 112.)
@@ -264,7 +264,7 @@ fn save_actions(width: f32, text: &str, enabled: bool) -> El {
 
 pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
     let st = &s.status;
-    let ready = st.connected && !st.busy;
+    let ready = st.ready();
     let left_w = 700.;
     let right_w = w - left_w - 16.;
     let inner = right_w - 48.;

@@ -34,6 +34,7 @@ pub struct Mesh {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
     pub connected: bool,
+    pub read_only: bool,
     pub busy: bool,
     pub error: Option<String>,
     pub phase: Phase,
@@ -49,6 +50,12 @@ pub struct Status {
     pub points: Vec<usize>, // 0-based row-major
     pub mesh: Option<Mesh>,
 }
+impl Status {
+    pub fn ready(&self) -> bool {
+        self.connected && !self.read_only && !self.busy
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Command {
     Home,

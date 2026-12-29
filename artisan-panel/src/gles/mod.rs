@@ -19,7 +19,7 @@ unsafe extern "C" {
         msg: *const libc::c_char,
     ) -> i32;
 }
-fn log(msg: String) {
+pub(crate) fn log(msg: String) {
     let text = std::ffi::CString::new(msg.replace('\0', " ")).unwrap();
     unsafe {
         __android_log_write(4, c"PanelGLES".as_ptr(), text.as_ptr());

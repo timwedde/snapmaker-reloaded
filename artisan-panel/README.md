@@ -31,10 +31,25 @@ adb shell mkdir -p /sdcard/Android/data/dev.snapmaker.artisanpanel/files/Gcode
 adb push /path/to/file.gcode /sdcard/Android/data/dev.snapmaker.artisanpanel/files/Gcode/
 ```
 
-Tap Local to refresh. USB reads FAT32 volumes under /mnt/media_rw and requires the appliance's privileged WRITE_MEDIA_STORAGE grant. Ordinary debug signing does not grant this access.
+Tap Local to refresh. The simulator has its own files and cannot access the controller.
 
-## Controller build
+## Machine build
 
-For bench testing only. Replace `-o target/android/simulator` with `--features machine -o target/android/machine` in the build command. Both builds use the same package ID. Installing one replaces the other. The machine build opens /dev/ttyMSM2 directly at 115200 baud. On desktop set ARTISAN_UART to a test serial port.
+Build the platform-signed APK with Android Build Tools 37.0.0, OpenSSL and the toolchain above. Use an idle Artisan A400 with a dual FDM head and two-zone bed. Finish all prints, calibration and updates first. The launcher stops the stock and Reloaded apps before opening the controller port.
 
-Use the matching Reloaded controller firmware with the fault inventory and A0:1A mesh command, a dual FDM head and two-zone bed. Only start with the printer idle and other UART clients (including stock Home and Reloaded) stopped. The panel cannot evict an existing serial owner or resolve pending power-loss recovery. Keep the app in the foreground. A dedicated worker serves indexed G-code during rendering, but Android process death interrupts streaming. No persistent recovery or launcher handover is implemented. Verify on supervised hardware before relying on motion, temperatures or printing.
+```sh
+android/build.sh
+adb install -r target/android/machine/ArtisanPanel.apk
+adb shell am start -n dev.snapmaker.artisanpanel.machine/.LaunchActivity
+```
+
+Open local files from `/sdcard/Android/data/dev.snapmaker.artisanpanel.machine/files/Gcode` or browse a FAT32 USB drive. Startup checks telemetry and restores enclosure lights to 100%. Controls require the matching Reloaded controller with a clear versioned fault report. Tap **Read only** for details. Startup and idle connections retry automatically. An interrupted job or unconfirmed action requires operator review.
+
+Keep the panel in the foreground during a print. Android process death interrupts streaming and the panel cannot recover a saved job. To return to Reloaded while idle, run
+
+```sh
+adb shell am force-stop dev.snapmaker.artisanpanel.machine
+adb shell am start -n dev.snapmaker.reloaded/.touchscreen.MainActivity
+```
+
+Installing the machine APK leaves Home unchanged. Its Home alias is disabled by default. To opt in later, enable `dev.snapmaker.artisanpanel.machine/.Home` with `adb shell pm enable` and choose it as Home in Android. Restore the previous Home before disabling the alias.

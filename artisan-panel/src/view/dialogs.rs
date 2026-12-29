@@ -35,7 +35,7 @@ pub(super) fn dialog(s: &State) -> Option<El> {
         return Some(message.child(label("Tap outside to dismiss", 18., 500., MUTED)));
     }
     let st = &s.status;
-    let ready = st.connected && !st.busy;
+    let ready = st.ready();
     Some(match s.modal? {
         Modal::Zone => {
             let bed = s.info.as_ref().and_then(|i| i.bed);
