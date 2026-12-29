@@ -36,6 +36,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Run Artisan Panel and both benchmarks with CPU rendering on touchscreens where Vulkan fails to start.
 - Fix Snapmaker Orca uploads disconnecting after a successful OctoPrint connection test.
 - Turn on the enclosure lights at full brightness when the touchscreen starts.
 - Support original Artisan controllers for machining setup, camera and thickness workflows, laser unlock and factory reset. Guarded aiming, automatic 1.6 W test burns and machining recovery require Reloaded controller firmware.

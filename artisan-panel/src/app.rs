@@ -98,10 +98,10 @@ impl State {
         self.test = Some(Instant::now());
     }
 
-    pub fn run_offscreen(&mut self) {
+    pub fn run_offscreen(&mut self, renderer: rune::RendererKind) {
         self.error = None;
         self.cancel.store(false, Ordering::Relaxed);
-        match Worker::start(self.cancel.clone()) {
+        match Worker::start(self.cancel.clone(), renderer) {
             Ok(worker) => self.worker = Some(worker),
             Err(e) => self.error = Some(e),
         }
@@ -178,7 +178,7 @@ impl Drop for State {
 pub fn start() {
     #[cfg(not(target_os = "android"))]
     if std::env::args().nth(1).as_deref() == Some("--offscreen") {
-        let report = Worker::start(Default::default())
+        let report = Worker::start(Default::default(), rune::RendererKind::Gpu)
             .unwrap()
             .handle
             .join()

@@ -34,7 +34,7 @@ fn icon(path: &str, size: f32, color: u32) -> El {
 fn card() -> El {
     col().fill(c(PANEL)).radius(24.)
 }
-fn button(key: &'static str, action: fn(&mut State)) -> El {
+fn button(key: &'static str, action: impl Fn(&mut State) + 'static) -> El {
     row()
         .key(key)
         .role("button")
@@ -111,7 +111,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(label(test, 20., 650., MINT)),
     );
     let body = if s.page == Page::Bench {
-        benchmarks(s, w, h)
+        benchmarks(s, w, h, cx.renderer_kind())
     } else {
         row()
             .key("dashboard")
@@ -414,7 +414,7 @@ fn history(s: &State, w: f32, h: f32) -> El {
         .child(list)
 }
 
-fn benchmarks(s: &State, w: f32, h: f32) -> El {
+fn benchmarks(s: &State, w: f32, h: f32, renderer: rune::RendererKind) -> El {
     let width = (w - 20.) / 2.;
     let mut body = row().w_full().gap(20.).grow(1.);
     for (screen, title, report, accent) in [
@@ -507,7 +507,7 @@ fn benchmarks(s: &State, w: f32, h: f32) -> El {
             let start = if screen {
                 button("screen", State::run_test)
             } else {
-                button("offscreen", State::run_offscreen)
+                button("offscreen", move |s| s.run_offscreen(renderer))
             };
             start
                 .fill(c(accent))
@@ -516,7 +516,13 @@ fn benchmarks(s: &State, w: f32, h: f32) -> El {
         };
         body = body.child(panel.child(el().h(12.)).child(action.w_full().h(68.)));
     }
-    let message=s.error.as_deref().unwrap_or("Intervals measure frame starts. Offscreen GPU time is sampled separately after the throughput run.");
+    let message = s.error.as_deref().unwrap_or(match renderer {
+        rune::RendererKind::Cpu => "CPU rendering for both tests. GPU timing is unavailable.",
+        rune::RendererKind::Gpu => {
+            "GPU rendering. Offscreen GPU time is sampled separately after the throughput run."
+        }
+        _ => "Unsupported renderer",
+    });
     col()
         .key("results")
         .size(w, h)
