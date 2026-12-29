@@ -1,6 +1,9 @@
 #![deny(unsafe_code)]
 
 mod app;
+#[cfg(all(target_os = "android", feature = "machine"))]
+#[allow(unsafe_code)]
+mod boot_video;
 #[cfg(feature = "machine")]
 mod calibration;
 #[cfg(feature = "machine")]

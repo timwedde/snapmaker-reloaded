@@ -23,7 +23,7 @@ const WHITE: u32 = 0xf3f6ff;
 const MUTED: u32 = 0xa7b3c9;
 const FOLDER: &str = "M3 5H10L12 8H21V19H3ZM3 10H21";
 const LAYERS: &str = "M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17";
-const NAV: [(&str, &str); 4] = [
+const NAV: &[(&str, &str)] = &[
     ("Files", FOLDER),
     (
         "Move",
@@ -36,6 +36,11 @@ const NAV: [(&str, &str); 4] = [
     (
         "Calibrate",
         "M12 2V7M12 17V22M2 12H7M17 12H22M12 4A8 8 0 1 1 11.99 4ZM10 12H14",
+    ),
+    #[cfg(all(target_os = "android", feature = "machine"))]
+    (
+        "Settings",
+        "M4 6H8M12 6H20M4 12H14M18 12H20M4 18H6M10 18H20M8 6A2 2 0 1 1 12 6A2 2 0 1 1 8 6M14 12A2 2 0 1 1 18 12A2 2 0 1 1 14 12M6 18A2 2 0 1 1 10 18A2 2 0 1 1 6 18",
     ),
 ];
 
@@ -102,6 +107,60 @@ fn button(
         ));
     if enabled { tap(e, key, action) } else { e }
 }
+#[cfg(all(target_os = "android", feature = "machine"))]
+fn settings() -> El {
+    let current = crate::boot_video::enabled();
+    let on = matches!(current, Ok(true));
+    let mut item = row()
+        .w_full()
+        .h(128.)
+        .padding(24.)
+        .center_y()
+        .radius(16.)
+        .fill(c(RAISED))
+        .child(
+            col()
+                .gap(8.)
+                .child(label("Startup video", 26., 650., WHITE))
+                .child(label(
+                    current
+                        .err()
+                        .unwrap_or("Play the Snapmaker animation and sound on the next boot."),
+                    19.,
+                    500.,
+                    MUTED,
+                )),
+        )
+        .child(spacer());
+    if current.is_ok() {
+        item = tap(
+            item.child(label(if on { "On" } else { "Off" }, 22., 600., WHITE))
+                .child(el().w(18.))
+                .child(
+                    el().size(84., 48.)
+                        .radius(24.)
+                        .fill(c(if on { BLUE } else { 0x536178 }))
+                        .child(
+                            el().absolute(if on { 41. } else { 5. }, 5.)
+                                .size(38., 38.)
+                                .radius(19.)
+                                .fill(c(WHITE)),
+                        ),
+                ),
+            "startup-video",
+            |s| {
+                if let Err(message) = crate::boot_video::toggle() {
+                    s.error = Some(message.into());
+                }
+            },
+        );
+    }
+    card(1124., 768.)
+        .gap(28.)
+        .child(label("Settings", 34., 750., WHITE))
+        .child(item)
+}
+
 fn nav(s: &State) -> El {
     let mut rail = col()
         .size(108., 768.)
@@ -175,6 +234,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 0 => printing::files(s),
                 1 => controls::movement(s, 1124., 768.),
                 2 => controls::filament(s, 1124., 768.),
+                #[cfg(all(target_os = "android", feature = "machine"))]
+                4 => settings(),
                 _ => calibrate::calibrate(s, 1124., 768.),
             })
     } else if matches!(

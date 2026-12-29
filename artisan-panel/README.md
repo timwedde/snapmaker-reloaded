@@ -35,11 +35,11 @@ Tap Local to refresh. The simulator has its own files and cannot access the cont
 
 ## Machine build
 
-Build the platform-signed APK with Android Build Tools 37.0.0, OpenSSL and the toolchain above. Use an idle Artisan A400 with a dual FDM head and two-zone bed. Finish all prints, calibration and updates first. The launcher stops the stock and Reloaded apps before opening the controller port.
+Build the platform-signed APK with Android Build Tools 37.0.0, OpenSSL, zip and the toolchain above. Use an idle Artisan A400 with a dual FDM head and two-zone bed. Finish all prints, calibration and updates first. The launcher stops the stock and Reloaded apps before opening the controller port.
 
 ```sh
 android/build.sh
-adb install -r target/android/machine/ArtisanPanel.apk
+android/install.sh
 adb shell am start -n dev.snapmaker.artisanpanel.machine/.LaunchActivity
 ```
 
@@ -61,17 +61,12 @@ adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c 
 
 If Android shows a Home chooser, select Artisan Panel and tap **Always**. To restore Reloaded as Home, use `dev.snapmaker.reloaded/.touchscreen.MainActivity` in the same command, then return to Reloaded as above.
 
-## Faster startup
+## Startup settings
 
-The machine build supports Direct Boot. Controls can connect before Android unlocks local storage. The file list refreshes when storage mounts.
+Direct Boot is built into the machine APK. No additional installation step or permission is needed. Once Artisan Panel is the default Home app, it can connect to the controller before Android unlocks local storage. The file list refreshes when storage mounts.
 
-On the Artisan Android 10 image, the optional silent frame replaces the startup video without changing the system partition. Check `adb shell getprop persist.sys.customanim.boot` first and keep any previous value for rollback. Run these commands from `artisan-panel` with the printer idle.
+**Settings → Startup video** controls the printer’s animation and sound starting with the next boot. It leaves Direct Boot enabled. On the Artisan Android 10 image, switching the video off selects a silent frame. Switching it on restores the stock animation.
 
-```sh
-(cd android/boot && zip -0 -X ../../target/artisan-static-boot.zip desc.txt part0/0000.png)
-adb push target/artisan-static-boot.zip /data/local/tmp/artisan-static-boot.zip
-adb shell chmod 644 /data/local/tmp/artisan-static-boot.zip
-adb shell setprop persist.sys.customanim.boot /data/local/tmp/artisan-static-boot.zip
-```
+The installer copies the silent ZIP to `/data/local/tmp/artisan-static-boot.zip` and preserves the current setting. An APK-only installation supports Direct Boot but needs that file to switch off the video. Run `android/install.sh` while idle to restore it. The panel leaves unrelated custom animations alone.
 
-The change applies on the next boot. To restore the stock animation when the previous value was empty, run `adb shell 'setprop persist.sys.customanim.boot ""'` and remove the custom ZIP from the device.
+Before uninstalling, turn the video back on to restore the stock animation. If the panel is unavailable and `adb shell getprop persist.sys.customanim.boot` points to the panel ZIP, run `adb shell 'setprop persist.sys.customanim.boot ""'`.
