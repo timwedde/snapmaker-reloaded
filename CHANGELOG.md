@@ -32,6 +32,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Artisan Panel automatically measures both nozzle Z offsets after saving a heated bed mesh. Standalone Z calibration remains available.
 - Extend dual-nozzle bed leveling to X3–372 and Y3–390 mm. Run leveling and save to use the wider mesh. Z calibration follows the saved grid’s center sample.
 - Check for jog readiness during hardware verification and respond to cancellation while waiting for the bed to heat.
 - Enlarge Artisan Panel navigation, show USB only when available, and simplify the file list, print and filament controls. The largest jog step is now 100 mm.

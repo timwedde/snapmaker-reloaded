@@ -1,6 +1,6 @@
 # Artisan Panel
 
-A 1280 × 800 FDM touchscreen prototype for the Snapmaker Artisan A400, built with Rust, [Rune](https://github.com/timwedde/rune/tree/artisan-panel) and GLES 3 on Android. Start in Files, inspect a G-code thumbnail, choose an inner or whole bed and manage the print. Move, Filament and Calibrate provide step jogging, nozzle controls, heated leveling, mesh inspection and automatic per-nozzle Z calibration.
+A 1280 × 800 FDM touchscreen prototype for the Snapmaker Artisan A400, built with Rust, [Rune](https://github.com/timwedde/rune/tree/artisan-panel) and GLES 3 on Android. Start in Files, inspect a G-code thumbnail, choose an inner or whole bed and manage the print. Move, Filament and Calibrate provide step jogging, nozzle controls, heated leveling, mesh inspection and automatic per-nozzle Z calibration. Saving a new mesh starts Z calibration. You can also calibrate Z separately using the saved mesh.
 
 ## Desktop simulator
 

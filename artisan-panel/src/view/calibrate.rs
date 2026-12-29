@@ -96,7 +96,7 @@ fn choices(s: &State, w: f32, h: f32) -> El {
         .child(centered(grid(5, 5, 184., &[], None)))
         .child(label("Heated bed leveling", 28., 700., WHITE))
         .child(label(
-            "Heat the bed and probe a grid of points.",
+            "Level the bed, then calibrate both nozzles.",
             20.,
             500.,
             MUTED,
@@ -106,7 +106,7 @@ fn choices(s: &State, w: f32, h: f32) -> El {
         .child(centered(nozzles(Phase::Idle, 240.)))
         .child(label("Z offset calibration", 28., 700., WHITE))
         .child(label(
-            "Measure each nozzle against the bed.",
+            "Calibrate both nozzles using the saved mesh.",
             20.,
             500.,
             MUTED,
@@ -417,7 +417,7 @@ pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
                 right = right.child(stat(name, state, ink));
             }
             right = right.child(spacer()).child(if done {
-                save_actions(inner, "Save calibration", ready)
+                save_actions(inner, "Save Z offsets", ready)
             } else {
                 stop("Cancel after current measurement")
             });
@@ -503,7 +503,7 @@ pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
                     s.send(Command::Finish);
                 })
             } else if mesh.is_some() {
-                save_actions(inner, "Save mesh", ready)
+                save_actions(inner, "Save mesh & calibrate Z", ready)
             } else {
                 stop("Discard")
             });

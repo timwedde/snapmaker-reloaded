@@ -358,6 +358,12 @@ impl Session<'_> {
         Ok(())
     }
 
+    fn start_calibration(&mut self, command: Command) -> Result<(), String> {
+        self.idle()?;
+        self.events.clear();
+        crate::calibration::execute(self, command)
+    }
+
     fn execute(&mut self, command: Command) -> Result<(), String> {
         if self.status.read_only {
             return Err("Machine controls locked. Check controller firmware and faults.".into());
@@ -447,9 +453,12 @@ impl Session<'_> {
             {
                 self.status.phase = Idle
             }
-            Level { .. } | ReadMesh | CalibrateZ => {
-                self.idle()?;
-                crate::calibration::execute(self, command)?;
+            Level { .. } | ReadMesh | CalibrateZ => self.start_calibration(command)?,
+            Save if self.status.phase == MeshReady && self.job.is_none() => {
+                // Exit leveling and verify the saved grid before entering nozzle calibration.
+                crate::calibration::execute(self, Save)?;
+                self.start_calibration(CalibrateZ)
+                    .map_err(|e| format!("Mesh saved. Z calibration failed: {e}"))?;
             }
             Save | Cancel if self.job.is_none() => {
                 crate::calibration::execute(self, command)?;

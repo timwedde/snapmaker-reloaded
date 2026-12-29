@@ -51,8 +51,17 @@ impl Simulation {
     fn schedule(&mut self, ms: u64) {
         self.next = Some(Instant::now() + Duration::from_millis(ms))
     }
+    fn start_z(&mut self, s: &mut Status) {
+        s.phase = MeasuringLeft;
+        s.offsets = [0.; 2];
+        self.schedule(1500)
+    }
     pub fn execute(&mut self, s: &mut Status, cmd: Command, info: Option<&Info>) {
         use Command::*;
+        if matches!(cmd, Save | Cancel) && matches!(s.phase, BedHeating | Probing | MeshReady) {
+            s.targets[0] = 0;
+            s.targets[2] = 0;
+        }
         match cmd {
             Home => s.xyz = Some([0.; 3]),
             Jog { axis, mm } => {
@@ -129,19 +138,12 @@ impl Simulation {
                     s.error = Some("Level the bed to save a mesh first.".into())
                 }
             }
-            CalibrateZ => {
-                s.phase = MeasuringLeft;
-                s.offsets = [0.; 2];
-                self.schedule(1500)
+            Save if s.phase == MeshReady => {
+                self.saved = s.mesh.take();
+                self.start_z(s);
             }
+            CalibrateZ => self.start_z(s),
             Save | Cancel | Finish => {
-                if matches!(cmd, Save) && s.phase == MeshReady {
-                    self.saved = s.mesh.clone();
-                }
-                if matches!(s.phase, BedHeating | Probing | MeshReady) {
-                    s.targets[0] = 0;
-                    s.targets[2] = 0
-                }
                 s.phase = Idle;
                 s.busy = false;
                 self.next = None;
