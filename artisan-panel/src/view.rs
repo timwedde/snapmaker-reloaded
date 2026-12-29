@@ -2,6 +2,8 @@ mod calibrate;
 mod controls;
 mod dialogs;
 mod printing;
+#[cfg(feature = "machine")]
+mod update;
 use crate::{
     app::{Modal, State},
     machine::{Command, Phase},
@@ -39,7 +41,7 @@ const NAV: &[(&str, &str)] = &[
         "Calibrate",
         "M12 2V7M12 17V22M2 12H7M17 12H22M12 4A8 8 0 1 1 11.99 4ZM10 12H14",
     ),
-    #[cfg(all(target_os = "android", feature = "machine"))]
+    #[cfg(feature = "machine")]
     (
         "Settings",
         "M4 6H8M12 6H20M4 12H14M18 12H20M4 18H6M10 18H20M8 6A2 2 0 1 1 12 6A2 2 0 1 1 8 6M14 12A2 2 0 1 1 18 12A2 2 0 1 1 14 12M6 18A2 2 0 1 1 10 18A2 2 0 1 1 6 18",
@@ -109,8 +111,18 @@ fn button(
         ));
     if enabled { tap(e, key, action) } else { e }
 }
+#[cfg(feature = "machine")]
+fn settings(s: &State) -> El {
+    let settings = card(CONTENT, 768.)
+        .gap(28.)
+        .child(label("Settings", 34., 750., WHITE));
+    #[cfg(target_os = "android")]
+    let settings = settings.child(startup_video());
+    settings.child(update::settings(s))
+}
+
 #[cfg(all(target_os = "android", feature = "machine"))]
-fn settings() -> El {
+fn startup_video() -> El {
     let current = crate::boot_video::enabled();
     let on = matches!(current, Ok(true));
     let mut item = row()
@@ -157,10 +169,7 @@ fn settings() -> El {
             },
         );
     }
-    card(CONTENT, 768.)
-        .gap(28.)
-        .child(label("Settings", 34., 750., WHITE))
-        .child(item)
+    item
 }
 
 fn nav(s: &State) -> El {
@@ -198,6 +207,10 @@ fn nav(s: &State) -> El {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (w, h) = cx.window_size();
     let mut root = row().w_full().h_full().center().fill(c(BG));
+    #[cfg(feature = "machine")]
+    if let Some(update) = &s.status.update {
+        return root.child(update::screen(s, update));
+    }
     let body = if s.status.phase == Phase::Idle && !s.setup {
         row()
             .size(1248., 768.)
@@ -207,8 +220,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 0 => printing::files(s),
                 1 => controls::movement(s, CONTENT, 768.),
                 2 => controls::filament(s, CONTENT, 768.),
-                #[cfg(all(target_os = "android", feature = "machine"))]
-                4 => settings(),
+                #[cfg(feature = "machine")]
+                4 => settings(s),
                 _ => calibrate::calibrate(s, CONTENT, 768.),
             })
     } else if !s.status.connected && s.status.phase != Phase::Idle {

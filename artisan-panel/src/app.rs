@@ -160,6 +160,7 @@ impl State {
                 };
                 if let Err(e) = crate::controller::run(path, rx, &publish) {
                     let mut state = shared.lock().unwrap();
+                    state.update = None;
                     state.connected = false;
                     state.xyz = None;
                     state.busy = false;
@@ -328,8 +329,9 @@ impl State {
         #[cfg(feature = "machine")]
         {
             let mut shared = self.updates.lock().unwrap();
-            if !shared.connected
-                || shared.read_only
+            if (!shared.connected && !matches!(cmd, Command::CheckController))
+                || (shared.read_only
+                    && !(shared.update.is_some() && matches!(cmd, Command::Finish)))
                 || (shared.busy && !matches!(cmd, Command::Stop | Command::Cancel))
             {
                 return;

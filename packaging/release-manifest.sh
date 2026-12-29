@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# Run in the directory containing the three release assets and AGP metadata.
+# Run in the release directory. --controller-only needs just the image and SM3.
 set -euo pipefail
-
-tag=${GITHUB_REF_NAME:?}
-[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-apk="Snapmaker-Reloaded-$tag.apk"
-code=$(jq -er --arg version "${tag#v}" '
-    select(.applicationId == "dev.snapmaker.reloaded" and .variantName == "machineRelease"
-           and .elements[0].versionName == $version)
-    | .elements[0].versionCode | select(type == "number" and . > 0)
-' output-metadata.json)
 
 images=(A400_MC_*.bin)
 bundles=(SM3_*.bin)
@@ -29,9 +20,26 @@ artifact() {
         '{name: $name, size: $size, sha256: $sha256}'
 }
 
-apk_info=$(artifact "$apk")
 image_info=$(artifact "$image")
 bundle_info=$(artifact "$bundle")
+if [[ ${1:-} == --controller-only ]]; then
+    jq -n --arg commit "${GITHUB_SHA:?}" --arg version "$controller_version" \
+        --argjson image "$image_info" --argjson bundle "$bundle_info" \
+        '{schema: 1, repository: "timwedde/snapmaker-reloaded", commit: $commit, target: "A400",
+         controller: {version: $version, image: $image, bundle: $bundle}}' > manifest.json
+    exit 0
+fi
+
+tag=${GITHUB_REF_NAME:?}
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+apk="Snapmaker-Reloaded-$tag.apk"
+code=$(jq -er --arg version "${tag#v}" '
+    select(.applicationId == "dev.snapmaker.reloaded" and .variantName == "machineRelease"
+           and .elements[0].versionName == $version)
+    | .elements[0].versionCode | select(type == "number" and . > 0)
+' output-metadata.json)
+
+apk_info=$(artifact "$apk")
 jq -n --arg tag "$tag" --arg repository "${GITHUB_REPOSITORY:?}" --arg commit "${GITHUB_SHA:?}" \
     --argjson apk "$apk_info" --argjson code "$code" --arg controller "$controller_version" \
     --argjson image "$image_info" --argjson bundle "$bundle_info" '

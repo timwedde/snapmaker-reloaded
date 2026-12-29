@@ -38,6 +38,8 @@ pub struct Mesh {
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
+    #[cfg(feature = "machine")]
+    pub update: Option<crate::firmware::Update>,
     pub connected: bool,
     pub read_only: bool,
     pub busy: bool,
@@ -63,6 +65,14 @@ impl Status {
 
 #[derive(Clone, Debug)]
 pub enum Command {
+    #[cfg(feature = "machine")]
+    ReviewUpdate,
+    #[cfg(feature = "machine")]
+    InstallUpdate,
+    #[cfg(feature = "machine")]
+    RecoverUpdate,
+    #[cfg(feature = "machine")]
+    CheckController,
     Home,
     Jog {
         axis: usize,

@@ -8,6 +8,10 @@ mod boot_video;
 mod calibration;
 #[cfg(feature = "machine")]
 mod controller;
+#[cfg(feature = "machine")]
+mod firmware;
+#[cfg(feature = "machine")]
+mod flash;
 mod gcode;
 mod machine;
 #[cfg(feature = "machine")]

@@ -32,6 +32,15 @@ impl Link {
         })
     }
 
+    /// Only on an exclusive update link. Discard buffered replies from earlier
+    /// sessions and keep both this probe and the following START in uint8 range.
+    pub(crate) fn probe_product(&mut self) -> Result<u16, String> {
+        self.pending.clear();
+        self.port.discard_input()?;
+        self.sequence = 1 + self.sequence % 254;
+        self.send(1, 0x21, &[])
+    }
+
     pub fn send(&mut self, set: u8, id: u8, data: &[u8]) -> Result<u16, String> {
         let seq = self.sequence;
         self.port.write(&encode(set, id, seq, false, data)?)?;
@@ -67,7 +76,13 @@ impl Link {
 }
 
 fn encode(set: u8, id: u8, seq: u16, ack: bool, data: &[u8]) -> Result<Vec<u8>, String> {
-    if data.len() > MAX - 15 {
+    // Only the bootloader's AD/02 ACK carries up to 2000 firmware bytes.
+    let limit = if ack && (set, id) == (0xad, 2) {
+        2048
+    } else {
+        MAX
+    };
+    if data.len() > limit - 15 {
         return Err("SACP frame exceeds UART limit".into());
     }
     let mut bytes = Vec::with_capacity(data.len() + 15);

@@ -21,7 +21,7 @@ pub(super) fn coordinates(d: &[u8]) -> Result<Option<[f32; 3]>, String> {
     Ok((d[1] == 0).then(|| [fixed(&d[6..]), fixed(&d[11..]), fixed(&d[16..])]))
 }
 
-fn hardware(d: &[u8]) -> Result<(u8, u8, Vec<u8>), String> {
+pub(super) fn hardware(d: &[u8], updating: bool) -> Result<(u8, u8, Vec<u8>), String> {
     let Some(([0, count], mut tail)) = d.split_first_chunk() else {
         return Err("Missing module list".into());
     };
@@ -32,6 +32,9 @@ fn hardware(d: &[u8]) -> Result<(u8, u8, Vec<u8>), String> {
             return Err("Truncated module".into());
         }
         let id = u16::from_le_bytes([tail[1], tail[2]]);
+        if updating && (tail[4] != 2 || !matches!(id, 5 | 13 | 16 | 515..=517)) {
+            return Err("Offline or unsupported module during update".into());
+        }
         if tail[4] == 2 {
             match id {
                 5 | 16 => lights.push(tail[0]),
@@ -54,7 +57,7 @@ fn hardware(d: &[u8]) -> Result<(u8, u8, Vec<u8>), String> {
 
 impl Session<'_> {
     pub(super) fn inventory(&mut self) -> Result<Vec<u8>, String> {
-        let (head, bed, lights) = hardware(&self.request(1, 0x20, &[])?)?;
+        let (head, bed, lights) = hardware(&self.request(1, 0x20, &[])?, false)?;
         self.head = head;
         self.bed = bed;
         Ok(lights)
@@ -250,15 +253,15 @@ mod tests {
         let mut modules = vec![
             0, 2, 7, 13, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, b'v', 8, 3, 2, 0, 2, 0, 0, 0, 0, 0, 0, 0,
         ];
-        assert_eq!(hardware(&modules), Ok((7, 8, vec![])));
+        assert_eq!(hardware(&modules, false), Ok((7, 8, vec![])));
         for len in 0..modules.len() {
-            assert!(hardware(&modules[..len]).is_err());
+            assert!(hardware(&modules[..len], false).is_err());
         }
         modules[6] = 5;
-        assert!(hardware(&modules).is_err());
+        assert!(hardware(&modules, false).is_err());
         modules[6] = 2;
         modules[1] = 3;
         modules.extend_from_within(2..15);
-        assert!(hardware(&modules).is_err());
+        assert!(hardware(&modules, false).is_err());
     }
 }

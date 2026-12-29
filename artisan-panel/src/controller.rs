@@ -2,6 +2,7 @@
 //! indexed G-code pulls. Never retry a write with an uncertain outcome.
 mod print;
 mod telemetry;
+mod update;
 
 use crate::{
     gcode::Job,
@@ -37,24 +38,48 @@ pub(crate) struct Session<'a> {
     next_poll: Instant,
 }
 
+enum SessionEnd {
+    Shutdown,
+    Restart(Result<(), String>),
+}
+
 pub fn run(
     path: PathBuf,
     commands: Receiver<Command>,
     updates: &dyn Fn(&Status),
 ) -> Result<(), String> {
+    let mut report = if update::pending().try_exists().map_err(|e| e.to_string())? {
+        Some(update::reconnect(
+            &path,
+            &commands,
+            updates,
+            Err("Panel restarted during update".into()),
+        )?)
+    } else {
+        None
+    };
     loop {
         let failure = match connect(&path, &commands, updates) {
-            Ok(mut session) => match serve(&mut session) {
-                Ok(()) => return Ok(()),
-                Err(e)
-                    if session.job.is_none()
-                        && session.status.phase == Idle
-                        && !session.uncertain =>
-                {
-                    e
+            Ok(mut session) => {
+                session.status.update = report.take();
+                session.publish();
+                match serve(&mut session) {
+                    Ok(SessionEnd::Shutdown) => return Ok(()),
+                    Ok(SessionEnd::Restart(result)) => {
+                        drop(session);
+                        report = Some(update::reconnect(&path, &commands, updates, result)?);
+                        continue;
+                    }
+                    Err(e)
+                        if session.job.is_none()
+                            && session.status.phase == Idle
+                            && !session.uncertain =>
+                    {
+                        e
+                    }
+                    Err(e) => return Err(e),
                 }
-                Err(e) => return Err(e),
-            },
+            }
             Err(e) => e,
         };
         // Never carry a command across a disconnect.
@@ -121,11 +146,10 @@ fn connect<'a>(
         s.head, s.bed, s.status.actual, s.status.targets, s.status.offsets
     ));
     s.status.connected = true;
-    s.publish();
     Ok(s)
 }
 
-fn serve(s: &mut Session<'_>) -> Result<(), String> {
+fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
     loop {
         s.receive(Duration::from_millis(20))?;
         s.check_action();
@@ -144,13 +168,39 @@ fn serve(s: &mut Session<'_>) -> Result<(), String> {
             match s.commands.try_recv() {
                 Ok(c) => c,
                 Err(TryRecvError::Empty) => continue,
-                Err(TryRecvError::Disconnected) => return s.ok(1, 7, &[2]),
+                Err(TryRecvError::Disconnected) => {
+                    return s.ok(1, 7, &[2]).map(|_| SessionEnd::Shutdown);
+                }
             }
         };
         s.status.busy = true;
         s.publish();
         s.events.clear();
-        if let Err(e) = s.execute(command) {
+        let result = match command {
+            Command::InstallUpdate
+                if matches!(
+                    s.status.update,
+                    Some(crate::firmware::Update::Review { .. })
+                ) =>
+            {
+                match update::begin(s) {
+                    Ok(end) => return Ok(end),
+                    Err(e) => {
+                        s.status.update = None;
+                        Err(e)
+                    }
+                }
+            }
+            Command::Finish if s.status.update.is_some() => {
+                s.status.update = None;
+                Ok(())
+            }
+            Command::ClearError => s.execute(command),
+            _ if s.status.update.is_some() => Err("Close the firmware review first".into()),
+            Command::ReviewUpdate => update::review(s),
+            _ => s.execute(command),
+        };
+        if let Err(e) = result {
             if matches!(s.status.phase, Saving | Cancelling) {
                 // A failed exit is not safe to repeat automatically.
                 s.uncertain = true;
@@ -265,7 +315,7 @@ impl Session<'_> {
     pub(crate) fn request(&mut self, set: u8, id: u8, data: &[u8]) -> Result<Vec<u8>, String> {
         let read_only = matches!(
             (set, id),
-            (1, 0x20 | 0x30) | (0x10 | 0x14 | 0x15, 1) | (4, 2) | (0xa0, 0x16 | 0x1a)
+            (1, 0x20 | 0x21 | 0x30 | 0x3b) | (0x10 | 0x14 | 0x15, 1) | (4, 2) | (0xa0, 0x16 | 0x1a)
         );
         self.exchange(set, id, data)
             .inspect_err(|_| self.uncertain |= !read_only)

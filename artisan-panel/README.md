@@ -72,3 +72,21 @@ Direct Boot is built into the machine APK. No additional installation step or pe
 The installer turns the startup video off by default on a fresh install. Updates preserve your choice, and existing custom animations are left alone. An APK-only installation supports Direct Boot but needs the silent ZIP at `/data/local/tmp/artisan-static-boot.zip` to switch off the video. Run `android/install.sh` while idle to restore the file.
 
 Before uninstalling, turn the video back on to restore the stock animation. If the panel is unavailable and `adb shell getprop persist.sys.customanim.boot` points to the panel ZIP, run `adb shell 'setprop persist.sys.customanim.boot ""'`.
+
+## Local controller updates
+
+With the machine APK installed, connect one printer over ADB or set `ANDROID_SERIAL`. Choose one command from this directory. Both require jq, sha256sum and OpenSSL 3 or newer.
+
+```sh
+# Stage an existing signed manifest.json, manifest.json.sig and matching SM3_*.bin
+android/deploy.sh --controller /path/to/signed-release
+
+# Build the committed controller with Docker Compose, sign locally and stage
+android/deploy.sh --controller
+```
+
+The build command requires a clean controller tree and the [release signing key](../BUILDING.md#signing-and-verification) stored as a base64-encoded PKCS#8 PEM in the macOS Keychain service `snapmaker-reloaded.release.ed25519`. Only the signed controller files go to the printer. Staging leaves the APK and running firmware untouched.
+
+On an idle printer with heaters off and stable power, open **Settings → Review update**. Check the serial, versions and commit before confirming. Local installs allow same-version builds and downgrades. Keep the panel open and powered until it reconnects. Completion requires an acknowledged transfer and the expected running version and serial. The controller cannot report the running commit.
+
+After an interruption the panel checks the controller against its private recovery copy. If the matching bootloader is waiting, tap **Recover controller** to retry. An unconfirmed result requires review even if the version matches. There is no automatic rollback.

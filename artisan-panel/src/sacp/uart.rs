@@ -64,6 +64,12 @@ impl Port {
         }
     }
 
+    pub(super) fn discard_input(&self) -> Result<(), String> {
+        // SAFETY: the owned descriptor remains open through tcflush.
+        unsafe { check(libc::tcflush(self.file.as_raw_fd(), libc::TCIFLUSH)) }
+            .map_err(|e| e.to_string())
+    }
+
     fn wait(&self, events: i16, start: Instant, timeout: Duration) -> Result<bool, String> {
         let mut fd = libc::pollfd {
             fd: self.file.as_raw_fd(),
