@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.FORCE_STOP_PACKAGES" />
     <application
         android:requestLegacyExternalStorage="true" android:label="Artisan Panel" android:icon="@drawable/panel" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
-        <activity android:directBootAware="true" android:name="android.app.NativeActivity" android:exported="false"
+        <activity android:directBootAware="true" android:name=".LaunchActivity$Panel" android:exported="false"
             android:launchMode="singleTask" android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <meta-data android:name="android.app.lib_name" android:value="artisan_panel" />

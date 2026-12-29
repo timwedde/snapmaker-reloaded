@@ -16,9 +16,26 @@ public final class LaunchActivity extends Activity {
     private static final String STOCK = "com.snapmaker.fabscreena400";
     private static final String RELOADED = "dev.snapmaker.reloaded";
 
+    // Both activities run on the main thread in the same process.
+    public static final class Panel extends NativeActivity {
+        private static Panel current;
+
+        @Override protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            current = this;
+        }
+
+        @Override protected void onDestroy() {
+            if (current == this) current = null;
+            super.onDestroy();
+        }
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (controllerInUse()) {
+        if (Panel.current != null && !Panel.current.isFinishing()) {
+            showPanel();
+        } else if (controllerInUse()) {
             new AlertDialog.Builder(this)
                 .setTitle("Take over printer controls?")
                 .setMessage("This closes the other printer app. Continue only if the printer is idle and no update is running.")
@@ -48,14 +65,18 @@ public final class LaunchActivity extends Activity {
         }
     }
 
+    private void showPanel() {
+        startActivity(new Intent(this, Panel.class));
+        finish();
+    }
+
     private void launch() {
         try {
             ActivityManager manager = getSystemService(ActivityManager.class);
             Method stop = ActivityManager.class.getMethod("forceStopPackage", String.class);
             stop.invoke(manager, STOCK);
             stop.invoke(manager, RELOADED);
-            startActivity(new Intent(this, NativeActivity.class));
-            finish();
+            showPanel();
         } catch (ReflectiveOperationException | RuntimeException e) {
             android.util.Log.e("ArtisanPanel", "Handover failed", e);
             new AlertDialog.Builder(this).setMessage("Unable to take over printer controls.")

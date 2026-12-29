@@ -84,7 +84,7 @@ impl Painter {
         &mut self,
         gl: &Context,
         rt: &mut rune::Runtime<crate::app::State>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let atlas = &mut rt.text.atlas;
         if atlas.page_count() > 1 || rt.images.pages.len() > 1 {
             return Err(format!(
@@ -170,13 +170,16 @@ impl Painter {
             self.damage.clear();
             if valid {
                 differences(&self.previous, items, &mut self.damage);
+                if self.damage.is_empty() {
+                    return Ok(false);
+                }
             }
             let area: f32 = self.damage.iter().map(|d| (d.2 - d.0) * (d.3 - d.1)).sum();
             if !valid || a != 1. || area > 1280. * 800. * 0.5 {
                 gl.clear_color(r, g, b, a);
                 gl.clear(glow::COLOR_BUFFER_BIT);
                 paint(gl, items);
-            } else if !self.damage.is_empty() {
+            } else {
                 self.batch.clear();
                 for &Bounds(x, y, right, bottom) in &self.damage {
                     let mut background: Instance = bytemuck::Zeroable::zeroed();
@@ -206,7 +209,7 @@ impl Painter {
             self.previous.clear();
             self.previous.extend_from_slice(items);
         }
-        Ok(())
+        Ok(true)
     }
 }
 

@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 out=target/android/machine
 file=artisan-static-boot.zip
 installed=$(adb shell pm list packages --user 0 dev.snapmaker.artisanpanel.machine)
+rm -f "$out/$file"
 (cd android/boot && zip -0 -X "../../$out/$file" desc.txt part0/0000.png)
 adb push "$out/$file" "/data/local/tmp/$file.new"
 adb shell "cd /data/local/tmp && chmod 644 $file.new && mv $file.new $file"

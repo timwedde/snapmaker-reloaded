@@ -48,6 +48,8 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Reopen a running Artisan Panel without prompting for controller takeover and rebuild the silent boot animation without stale files.
+- Restore Android rendering surfaces cleanly and skip display updates when the panel is unchanged.
 - Turn off the left nozzle and bed after leveling, leave heaters alone during Z calibration, and show the reported bed target.
 - Retry idle telemetry failures and replace stale print or calibration readings with a disconnect notice.
 - Allow up to 30 minutes for print resume to reheat, clear cancelled preparation requests, and stage USB prints during Direct Boot.

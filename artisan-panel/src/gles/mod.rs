@@ -115,6 +115,27 @@ fn window(app: &AndroidApp) -> Result<(egl::Egl, draw::Painter), String> {
     Ok((egl, painter))
 }
 
+fn frame(
+    (egl, painter): &mut (egl::Egl, draw::Painter),
+    rt: &mut Runtime<State>,
+    last: &mut Instant,
+    force_present: bool,
+) -> Result<Option<Duration>, String> {
+    let start = Instant::now();
+    let moving = rt.frame(start.duration_since(*last).as_secs_f64());
+    *last = start;
+    fill_masks(&mut rt.text.atlas, 4);
+    if unsafe { painter.draw(&egl.gl, rt)? } || force_present {
+        egl.swap()?;
+    }
+    Ok(if moving {
+        Some(Duration::ZERO)
+    } else {
+        rt.next_wake()
+            .map(|delay| delay.saturating_sub(start.elapsed()))
+    })
+}
+
 fn run(app: &AndroidApp) -> Result<(), String> {
     app.set_window_flags(
         android_activity::WindowManagerFlags::KEEP_SCREEN_ON,
@@ -132,17 +153,32 @@ fn run(app: &AndroidApp) -> Result<(), String> {
     let mut last = Instant::now();
     loop {
         let mut result = Ok(());
+        let mut force_present = false;
+        let mut redrawn = false;
         app.poll_events(wait, |event| match event {
             PollEvent::Main(MainEvent::InitWindow { .. }) => {
+                // Tear down the old default display before initializing it again.
+                surface = None;
                 rt.text.atlas.widen_dirty_rows();
                 result = window(app).map(|w| surface = Some(w));
             }
+            PollEvent::Main(MainEvent::RedrawNeeded { .. }) => {
+                // NativeActivity expects the buffer before this callback returns.
+                if let Some(surface) = &mut surface {
+                    result = frame(surface, &mut rt, &mut last, true).map(|next| wait = next);
+                    redrawn = true;
+                }
+            }
+            PollEvent::Main(MainEvent::WindowResized { .. }) => force_present = true,
             PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
                 rt.window_focus(false);
                 surface = None;
             }
             PollEvent::Main(MainEvent::Destroy) => quit = true,
-            PollEvent::Main(MainEvent::Resume { .. }) => resumed = true,
+            PollEvent::Main(MainEvent::Resume { .. }) => {
+                resumed = true;
+                force_present = true;
+            }
             PollEvent::Main(MainEvent::GainedFocus) => rt.window_focus(true),
             PollEvent::Main(MainEvent::Pause | MainEvent::LostFocus) => {
                 if matches!(event, PollEvent::Main(MainEvent::Pause)) {
@@ -162,24 +198,14 @@ fn run(app: &AndroidApp) -> Result<(), String> {
             rt.window_focus(false);
             return Ok(());
         }
-        wait = None;
-        let Some((egl, painter)) = &mut surface else {
-            continue;
-        };
-        if !resumed {
-            continue;
-        }
-        let start = Instant::now();
-        let moving = rt.frame(start.duration_since(last).as_secs_f64());
-        last = start;
-        fill_masks(&mut rt.text.atlas, 4);
-        unsafe { painter.draw(&egl.gl, &mut rt)? }
-        egl.swap()?;
-        wait = if moving {
-            Some(Duration::ZERO)
+        if let Some(surface) = &mut surface
+            && resumed
+        {
+            if !redrawn {
+                wait = frame(surface, &mut rt, &mut last, force_present)?;
+            }
         } else {
-            rt.next_wake()
-                .map(|delay| delay.saturating_sub(start.elapsed()))
-        };
+            wait = None;
+        }
     }
 }

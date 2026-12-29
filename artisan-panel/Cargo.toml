@@ -17,8 +17,12 @@ memchr = "2"
 tempfile = { version = "3", optional = true }
 rune-codecs = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694" }
 rune = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694", default-features = false, features = [
-    "full-runtime", "text-full", "embedded-fonts", "direct-metal", "direct-vulkan",
-    "uber-shaders", "retained-paint", "png", "cpu-boot"
+    "embedded-fonts", "retained-paint", "cpu-boot"
+] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rune = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694", default-features = false, features = [
+    "direct-metal", "direct-vulkan", "uber-shaders", "png"
 ] }
 
 [dev-dependencies]
