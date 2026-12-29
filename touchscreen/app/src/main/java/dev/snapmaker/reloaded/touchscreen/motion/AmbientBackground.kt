@@ -1,18 +1,21 @@
 package dev.snapmaker.reloaded.touchscreen.motion
 
 import android.graphics.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withSave
 import kotlin.math.*
 
 @Composable
 internal fun AmbientBackground(welcome: Boolean = false) {
-    val scene = remember(welcome) { AmbientScene(welcome) }
-    Motion(Modifier.fillMaxSize(), 10_000) { phase, width, height -> scene.draw(this, phase, width, height) }
+    val bitmap = remember(welcome) { renderAmbientBackground(welcome).asImageBitmap() }
+    Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
 }
 
 private class Glow(
@@ -25,13 +28,11 @@ private class Glow(
     }
 }
 
-internal class AmbientScene(welcome: Boolean) {
+private fun renderAmbientBackground(welcome: Boolean): Bitmap {
     // Smooth gradients have no sharp detail. Blend the five layers at 1/5 scale, then filter once.
-    private val buffer = createBitmap(256, 160)
-    private val canvas = Canvas(buffer).apply { scale(.2f, .2f) }
-    private val filter = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val bounds = Rect()
-    private val glows = if (welcome) listOf(
+    val buffer = createBitmap(256, 160)
+    val canvas = Canvas(buffer).apply { scale(.2f, .2f) }
+    val glows = if (welcome) listOf(
         Glow(155, 235, 635, 475, 0x425783, .94f, 125, 124),
         Glow(1030, 40, 650, 510, 0xa5593f, .88f, 88, 189),
         Glow(415, 800, 670, 475, 0xd3764d, .87f, 170, 102),
@@ -45,17 +46,15 @@ internal class AmbientScene(welcome: Boolean) {
         Glow(248, 664, 500, 480, 0x04050d, .97f, 120, 35),
     )
 
-    fun draw(target: Canvas, phase: Float, width: Float, height: Float) {
-        canvas.drawColor(0xff0b1021.toInt())
-        glows.forEachIndexed { index, glow ->
-            val angle = (2 * PI * phase + index * 1.72).toFloat()
-            canvas.withSave {
-                translate(glow.x + glow.dx * sin(angle), glow.y + glow.dy * cos(angle))
-                scale(glow.rx * (1f + .09f * sin(angle)), glow.ry.toFloat())
-                drawCircle(0f, 0f, 1f, glow.paint)
-            }
+    canvas.drawColor(0xff0b1021.toInt())
+    glows.forEachIndexed { index, glow ->
+        // Keep the original phase-zero positions without scheduling animation frames.
+        val angle = (index * 1.72).toFloat()
+        canvas.withSave {
+            translate(glow.x + glow.dx * sin(angle), glow.y + glow.dy * cos(angle))
+            scale(glow.rx * (1f + .09f * sin(angle)), glow.ry.toFloat())
+            drawCircle(0f, 0f, 1f, glow.paint)
         }
-        bounds.set(0, 0, width.roundToInt(), height.roundToInt())
-        target.drawBitmap(buffer, null, bounds, filter)
     }
+    return buffer
 }

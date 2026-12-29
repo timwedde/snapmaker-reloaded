@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -92,32 +91,27 @@ private fun JogDirectionButton(
     }
     val allowed = enabled && target != null && !isScrolling()
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val label = stringResource(if (direction < 0) R.string.maintenance_jog_negative else R.string.maintenance_jog_positive, axis.name)
     val diameter = when (axis) { MotionAxis.B -> 108.dp; MotionAxis.Z -> 120.dp; else -> 84.dp }
     IconButton(stockClick({ jog(axis, FixedPoint(delta), checkNotNull(target)) }),
         modifier.size(diameter).semantics { contentDescription = label },
         enabled = allowed, interactionSource = interaction) {
+        val up = direction > 0
         val icon = when (axis) {
             MotionAxis.Z -> when {
-                direction > 0 && !allowed -> R.drawable.stock_control_btn_control_up_disabled_88x88
-                direction > 0 && pressed -> R.drawable.btn_control_up_pressed_80x80
-                direction > 0 -> R.drawable.stock_control_btn_control_up_normal_88x88
-                !allowed -> R.drawable.stock_control_btn_control_down_disabled_88x88
-                pressed -> R.drawable.btn_control_down_pressed_80x80
-                else -> R.drawable.stock_control_btn_control_down_normal_88x88
+                !allowed -> painterResource(if (up) R.drawable.stock_control_btn_control_up_disabled_88x88
+                    else R.drawable.stock_control_btn_control_down_disabled_88x88)
+                up -> interaction.pressPainter(R.drawable.stock_control_btn_control_up_normal_88x88, R.drawable.btn_control_up_pressed_80x80)
+                else -> interaction.pressPainter(R.drawable.stock_control_btn_control_down_normal_88x88, R.drawable.btn_control_down_pressed_80x80)
             }
             MotionAxis.B -> when {
-                direction > 0 && !allowed -> R.drawable.ic_control_b_left_disable
-                direction > 0 && pressed -> R.drawable.ic_control_b_left_press
-                direction > 0 -> R.drawable.ic_control_b_left_normal
-                !allowed -> R.drawable.ic_control_b_right_disable
-                pressed -> R.drawable.ic_control_b_right_press
-                else -> R.drawable.ic_control_b_right_normal
+                !allowed -> painterResource(if (up) R.drawable.ic_control_b_left_disable else R.drawable.ic_control_b_right_disable)
+                up -> interaction.pressPainter(R.drawable.ic_control_b_left_normal, R.drawable.ic_control_b_left_press)
+                else -> interaction.pressPainter(R.drawable.ic_control_b_right_normal, R.drawable.ic_control_b_right_press)
             }
             else -> null // XY arrows are part of the steering image.
         }
-        if (icon != null) Image(painterResource(icon), null, Modifier.requiredSize(diameter))
+        if (icon != null) Image(icon, null, Modifier.requiredSize(diameter))
     }
 }
 

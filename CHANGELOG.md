@@ -28,6 +28,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 ### Changed
 
 - Reduced touchscreen APK size and runtime memory footprint by replacing heavy HTTP/crypto libraries with lightweight implementations, normalizing oversized vector drawables, and optimizing UI recomposition and G-code/SACP hot paths.
+- Improved touchscreen UI responsiveness by shipping an ART baseline profile, replacing the animated Home/Welcome background with a static cached render, pre-rendering heavy static illustrations as lossless WebP, moving button press feedback to the draw phase, and tightening root and keyboard recomposition scopes.
 
 ### Fixed
 

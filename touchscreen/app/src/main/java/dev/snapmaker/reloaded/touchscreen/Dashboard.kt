@@ -1,6 +1,7 @@
 package dev.snapmaker.reloaded.touchscreen
 
 import dev.snapmaker.reloaded.touchscreen.StockAlertDialog as AlertDialog
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
@@ -49,9 +50,12 @@ private val ArtisanShapes = Shapes(
     large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(20.dp),
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArtisanTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = ArtisanColorScheme, typography = ArtisanTypography, shapes = ArtisanShapes, content = content)
+    MaterialTheme(colorScheme = ArtisanColorScheme, typography = ArtisanTypography, shapes = ArtisanShapes) {
+        CompositionLocalProvider(LocalIndication provides NoRipple, LocalRippleConfiguration provides null, content = content)
+    }
 }
 
 @Composable

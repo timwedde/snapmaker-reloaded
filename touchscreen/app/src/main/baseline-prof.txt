@@ -1,0 +1,19 @@
+# Touchscreen UI, including generated Compose classes.
+Ldev/snapmaker/reloaded/touchscreen/**;
+HSPLdev/snapmaker/reloaded/touchscreen/**;->**(**)**
+
+# Machine runtime, job execution and communications.
+HSPLdev/snapmaker/reloaded/machine/**;->**(**)**
+HSPLdev/snapmaker/reloaded/jobs/**;->**(**)**
+HSPLdev/snapmaker/reloaded/job/**;->**(**)**
+HSPLdev/snapmaker/reloaded/control/**;->**(**)**
+HSPLdev/snapmaker/reloaded/remote/**;->**(**)**
+HSPLdev/snapmaker/reloaded/protocol/**;->**(**)**
+HSPLdev/snapmaker/reloaded/controller/**;->**(**)**
+
+# Supplement the AndroidX profiles with Material components used by Reloaded.
+HSPLandroidx/compose/material3/MaterialTheme**;->**(**)**
+HSPLandroidx/compose/material3/IconKt**;->**(**)**
+HSPLandroidx/compose/material3/IconButtonKt**;->**(**)**
+HSPLandroidx/compose/material3/ButtonKt**;->**(**)**
+HSPLandroidx/compose/material3/ProgressIndicatorKt**;->**(**)**

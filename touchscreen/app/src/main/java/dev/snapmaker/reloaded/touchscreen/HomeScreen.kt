@@ -3,7 +3,6 @@ package dev.snapmaker.reloaded.touchscreen
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -21,6 +20,7 @@ import dev.snapmaker.reloaded.touchscreen.remote.LubanOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -205,12 +205,11 @@ private fun HomePrintControls(job: HomeJob, view: () -> Unit) {
 @Composable
 private fun HomePrintButton(icon: Int, label: String, enabled: Boolean, action: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val stop = icon == R.drawable.stock_print_icon_a400_stop
     val background = when {
-        stop && pressed -> Modifier.background(Color(0x4DD0021B), CircleShape)
-        stop || !enabled -> Modifier.background(Color(0x1AFFFFF4), CircleShape)
-        else -> Modifier.background(stockButtonGradient(pressed), CircleShape)
+        !enabled -> Modifier.background(Color(0x1AFFFFF4), CircleShape)
+        stop -> Modifier.pressBackground(interaction.pressState(), CircleShape, SolidColor(Color(0x1AFFFFF4)), SolidColor(Color(0x4DD0021B)))
+        else -> Modifier.pressBackground(interaction.pressState(), CircleShape, StockBlueGradient, StockPressedBlueGradient)
     }
     IconButton(stockClick(action), Modifier.size(96.dp).then(background), enabled = enabled, interactionSource = interaction) {
         Icon(painterResource(icon), label, Modifier.size(68.dp), tint = when {

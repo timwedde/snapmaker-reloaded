@@ -1,11 +1,14 @@
 package dev.snapmaker.reloaded.touchscreen.settings
 
 import dev.snapmaker.reloaded.touchscreen.stockClick
+import dev.snapmaker.reloaded.touchscreen.pressBackground
+import dev.snapmaker.reloaded.touchscreen.pressState
+import androidx.compose.ui.graphics.SolidColor
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,7 +36,8 @@ private val SYMBOL_1_ROWS = listOf("1234567890", "-/:;()$&@\"", ",.?!'")
 private val SYMBOL_2_ROWS = listOf("[]{}#%^*+=", "_\\|~<>$£¥·", ",.?!'")
 
 @Composable
-private fun KeyboardPreviewBar(title: String, text: String, password: Boolean, help: String, isValid: Boolean) {
+private fun KeyboardPreviewBar(title: String, input: State<String>, password: Boolean, help: String, valid: State<Boolean>) {
+    val text by input
     Column(Modifier.fillMaxWidth().height(156.dp).background(Color(0xFF212121)).padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         if (title.isNotBlank()) Text(title, fontSize = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -42,7 +46,7 @@ private fun KeyboardPreviewBar(title: String, text: String, password: Boolean, h
         Text(if (password) "•".repeat(text.length) else text, color = Color.White, fontSize = 40.sp,
             maxLines = 1, modifier = Modifier.horizontalScroll(scroll))
         if (help.isNotBlank()) Text(help, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (isValid) Color.LightGray else MaterialTheme.colorScheme.error)
+            color = if (valid.value) Color.LightGray else MaterialTheme.colorScheme.error)
     }
 }
 
@@ -51,7 +55,8 @@ private fun KeyboardPreviewBar(title: String, text: String, password: Boolean, h
 internal fun TextKeyboard(title: String, initial: String, help: String, valid: (String) -> Boolean,
                           onDismiss: () -> Unit, onDone: (String) -> Unit, numeric: Boolean = false,
                           password: Boolean = false, maxLength: Int = Int.MAX_VALUE, signedDecimal: Boolean = false) {
-    var text by remember { mutableStateOf(initial) }
+    val input = remember { mutableStateOf(initial) }
+    var text by input
     val erase = remember { { if (text.isNotEmpty()) text = text.substring(0, text.offsetByCodePoints(text.length, -1)) } }
     var page by remember { mutableIntStateOf(0) }
     var upper by remember { mutableStateOf(false) }
@@ -63,14 +68,14 @@ internal fun TextKeyboard(title: String, initial: String, help: String, valid: (
     val cancel = stringResource(R.string.cancel)
     val done = stringResource(R.string.settings_keyboard_done)
     val space = stringResource(R.string.settings_keyboard_space)
-    val isValid = valid(text)
-    val canTypeMore = text.length < maxLength
-    val hasDot = '.' in text
+    val isValid = remember(valid) { derivedStateOf { valid(text) } }
+    val canTypeMore = remember(maxLength) { derivedStateOf { text.length < maxLength } }
+    val canAddDot = remember { derivedStateOf { '.' !in text } }
     StockFullscreenDialog(onDismiss) {
         // Stock view_custom_keyboard.xml: full-width lower panel over an 80% black scrim.
         Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .8f))) {
             Spacer(Modifier.height(220.dp))
-            KeyboardPreviewBar(title, text, password, help, isValid)
+            KeyboardPreviewBar(title, input, password, help, isValid)
             Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF212121)),
                 contentAlignment = Alignment.Center) {
                 // Preserve the stock widths and stagger instead of squeezing keys into equal weights.
@@ -79,7 +84,7 @@ internal fun TextKeyboard(title: String, initial: String, help: String, valid: (
                         (if (signedDecimal) NUMERIC_SIGNED_ROWS else NUMERIC_ROWS).forEachIndexed { row, letters ->
                             letters.forEachIndexed { column, letter ->
                                 KeyboardKey(letter.toString(), 11.75f + column * 238.75f, row * 122.83f,
-                                    if (letter == '0' && !signedDecimal) 465.75f else 227f, 110.5f, enabled = letter != '.' || !hasDot) { text += letter }
+                                    if (letter == '0' && !signedDecimal) 465.75f else 227f, 110.5f, enabledWhen = if (letter == '.') canAddDot else null) { text += letter }
                             }
                         }
                         KeyboardKey("⌫", 966.75f, 0f, 227f, 233f, special = true,
@@ -89,7 +94,7 @@ internal fun TextKeyboard(title: String, initial: String, help: String, valid: (
                         }
                         KeyboardKey(if (signedDecimal) "×" else cancel, if (signedDecimal) 847f else 728f, 245.66f, if (signedDecimal) 108f else 227f, 110.5f, special = true, onClick = onDismiss)
                         KeyboardKey(done, 966.75f, 245.66f, 227f, 110.5f, done = true,
-                            enabled = isValid) { onDone(text) }
+                            enabledWhen = isValid) { onDone(text) }
                     } else {
                         rows.forEachIndexed { row, letters ->
                             val start = when {
@@ -102,7 +107,7 @@ internal fun TextKeyboard(title: String, initial: String, help: String, valid: (
                             letters.forEachIndexed { column, letter ->
                                 KeyboardKey(letter.toString(), start + column * (keyWidth + 12f),
                                     (if (row == 0) 0f else row * 92f - 2f), keyWidth,
-                                    height = if (row == 0) 78f else 80f, enabled = canTypeMore) { text += letter }
+                                    height = if (row == 0) 78f else 80f, enabledWhen = canTypeMore) { text += letter }
                             }
                         }
                         KeyboardKey(if (page == 0) "⇧" else if (page == 1) "#+=" else "123",
@@ -116,10 +121,10 @@ internal fun TextKeyboard(title: String, initial: String, help: String, valid: (
                         KeyboardKey(if (page == 0) "123" else "ABC", 4f, 274f, 227f, height = 78f, special = true) {
                             page = if (page == 0) 1 else 0; upper = false
                         }
-                        KeyboardKey(space, 243f, 274f, 466f, height = 78f, special = true, enabled = canTypeMore) { text += ' ' }
+                        KeyboardKey(space, 243f, 274f, 466f, height = 78f, special = true, enabledWhen = canTypeMore) { text += ' ' }
                         KeyboardKey(cancel, 721f, 274f, 227f, height = 78f, special = true, onClick = onDismiss)
                         KeyboardKey(done, 960f, 274f, 227f, height = 78f, done = true,
-                            enabled = isValid) { onDone(text) }
+                            enabledWhen = isValid) { onDone(text) }
                     }
                 }
             }
@@ -129,14 +134,16 @@ internal fun TextKeyboard(title: String, initial: String, help: String, valid: (
 
 @Composable
 private fun KeyboardKey(label: String, x: Float, y: Float, width: Float, height: Float = 80f,
-                        special: Boolean = false, done: Boolean = false, enabled: Boolean = true,
+                        special: Boolean = false, done: Boolean = false, enabledWhen: State<Boolean>? = null,
                         selected: Boolean = false, icon: Int? = null, repeat: Boolean = false, onClick: () -> Unit) {
+    val enabled = enabledWhen?.value ?: true
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val action by rememberUpdatedState(stockClick(onClick))
+    val pressed = interaction.pressState()
+    val action = stockClick(onClick)
     var repeated by remember { mutableStateOf(false) }
     if (repeat) LaunchedEffect(pressed) {
-        if (pressed) {
+        snapshotFlow { pressed.value }.collectLatest { held ->
+            if (!held) return@collectLatest
             repeated = false
             delay(450)
             while (true) {
@@ -147,13 +154,13 @@ private fun KeyboardKey(label: String, x: Float, y: Float, width: Float, height:
         }
     }
     val background = when {
-        pressed || selected -> Color(0xFF6E6E6E)
+        selected -> Color(0xFF6E6E6E)
         done && enabled -> Color(0xFF1A41F5)
         special -> Color(0xFF3E3E3E)
         else -> Color(0xFF2E2E2E)
     }
     Box(Modifier.offset(x.dp, y.dp).size(width.dp, height.dp)
-        .background(background, KEY_SHAPE)
+        .pressBackground(pressed, KEY_SHAPE, SolidColor(background), SolidColor(Color(0xFF6E6E6E)))
         .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = { if (!repeated) action() }),
         contentAlignment = Alignment.Center) {
         if (icon != null) Icon(painterResource(icon), label, Modifier.size(40.dp, 31.dp), tint = Color.Unspecified)

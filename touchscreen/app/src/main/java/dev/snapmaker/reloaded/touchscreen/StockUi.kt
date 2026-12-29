@@ -10,7 +10,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -38,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -75,7 +76,7 @@ private val StockSectionBorderBrush = Brush.linearGradient(
     end = Offset(Float.POSITIVE_INFINITY, 0f),
 )
 internal val StockBlueGradient = Brush.horizontalGradient(listOf(Color(0xFF1A41F5), Color(0xFF1A8CF5)))
-private val StockPressedBlueGradient = Brush.horizontalGradient(listOf(Color(0xFF0F278A), Color(0xFF153AC4)))
+internal val StockPressedBlueGradient = Brush.horizontalGradient(listOf(Color(0xFF0F278A), Color(0xFF153AC4)))
 private val StockFooterShadowColors = listOf(Color.Black, Color.Transparent)
 
 @Composable
@@ -109,8 +110,6 @@ fun StockSectionLayout(sections: List<String>, selected: Int, onSelect: (Int) ->
 
 private val LocalDecisionFooter = staticCompositionLocalOf { false }
 
-internal fun stockButtonGradient(pressed: Boolean) = if (pressed) StockPressedBlueGradient else StockBlueGradient
-
 @Composable
 fun StockPrimaryButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     disabledBackground: Color = Color(0xFF595A66), content: @Composable RowScope.() -> Unit) {
@@ -119,9 +118,9 @@ fun StockPrimaryButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabl
         return
     }
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    Button(stockClick(onClick), modifier.heightIn(min = 64.dp).background(
-        if (enabled) stockButtonGradient(pressed) else SolidColor(disabledBackground), StockPrimaryButtonShape),
+    Button(stockClick(onClick), modifier.heightIn(min = 64.dp).then(
+        if (enabled) Modifier.pressBackground(interaction.pressState(), StockPrimaryButtonShape, StockBlueGradient, StockPressedBlueGradient)
+        else Modifier.background(disabledBackground, StockPrimaryButtonShape)),
         enabled = enabled, interactionSource = interaction,
         colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
             contentColor = Color.White, disabledContentColor = Color.White),
@@ -138,14 +137,20 @@ fun StockSecondaryButton(onClick: () -> Unit, modifier: Modifier = Modifier, ena
         return
     }
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val outline = if (enabled) Color(0xFFC9C9C9) else Color(0xFF2E2E2E)
-    OutlinedButton(stockClick(onClick), modifier.heightIn(min = 64.dp), enabled = enabled,
+    val pressed = interaction.pressState()
+    OutlinedButton(stockClick(onClick), modifier.heightIn(min = 64.dp)
+        .pressBackground(pressed, StockSecondaryButtonShape, SolidColor(Color.Transparent), SolidColor(Color(0xFF212121))),
+        enabled = enabled,
         interactionSource = interaction, shape = StockSecondaryButtonShape, border = BorderStroke(4.dp, outline),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (pressed) Color(0xFF212121) else Color.Transparent,
-            contentColor = if (pressed) Color(0xFFA6A6A6) else outline, disabledContentColor = outline),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent,
+            contentColor = outline, disabledContentColor = outline),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)) {
-        ProvideTextStyle(MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal)) { content() }
+        ProvideTextStyle(MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal)) {
+            Row(Modifier.graphicsLayer {
+                colorFilter = if (pressed.value) ColorFilter.tint(Color(0xFFA6A6A6)) else null
+            }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically, content = content)
+        }
     }
 }
 

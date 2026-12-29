@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -43,126 +44,170 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         setContent {
-            val headId by model.state.collectProjectedWithLifecycle { it.snapshot?.modules?.activeHead()?.deviceId }
-            val workType = when (headId) {
+            ArtisanTheme {
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        (application as ArtisanApplication).sounds
+                    }
+                }
+                AppShell()
+            }
+        }
+    }
+
+    @Composable
+    private fun AppShell() {
+        val workType by model.state.collectProjectedWithLifecycle {
+            when (it.snapshot?.modules?.activeHead()?.deviceId) {
                 in cncHeads -> WorkType.CNC
                 in laserHeads -> WorkType.LASER
                 else -> WorkType.FDM
             }
-            CompositionLocalProvider(LocalManagedConnection provides !Connections.simulated,
-                LocalWorkType provides workType) { ArtisanTheme {
-                LaunchedEffect(Unit) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        (application as? ArtisanApplication)?.sounds
-                    }
-                }
-                val flameRecovery = machineStartup()
-                val settingsOwner = remember { AndroidSettingsOwner(applicationContext) }
-                val luban = rememberLuban()
-                var page by rememberSaveable { mutableStateOf(AppPage.HOME) }
-                val welcome = remember { getSharedPreferences("welcome", MODE_PRIVATE) }
-                var firstUse by remember { mutableStateOf(!Connections.simulated && !welcome.getBoolean("complete", false)) }
-                var guideFromHome by rememberSaveable { mutableStateOf(false) }
-                var offered by rememberSaveable { mutableStateOf<String?>(null) }
-                val target = model.state.collectProjectedWithLifecycle { it.idleGuide() }.value
-                val pages = rememberSaveableStateHolder()
-                var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.WIFI) }
-                var assistanceRoute by rememberSaveable { mutableStateOf("hotendReplacement") }
-                var importing by rememberSaveable { mutableStateOf(false) }
-                val libraryState by files.state.collectAsStateWithLifecycle()
-                LaunchedEffect(page, libraryState.pendingPrint) {
-                    if (page != AppPage.FILES && libraryState.pendingPrint != null) files.consumePrintRequest()
-                }
-                val emergencyPresentation = (application as ArtisanApplication).emergency
-                val emergency by emergencyPresentation.state.collectAsStateWithLifecycle()
-                LaunchedEffect(emergency.request) {
-                    if (emergency.request != 0L) { importing = false; assistanceRoute = "emergency"; page = AppPage.ASSISTANCE }
-                }
-                val homeAllowed = page == AppPage.HOME && !importing && emergency.observation == null && emergency.request == 0L
-                val homeJob = if (page == AppPage.HOME) rememberHomeJob() else null
-                val remote = luban?.server?.state?.collectProjectedWithLifecycle { it.client }?.value
-                val approval = luban?.server?.approvals?.request?.collectAsStateWithLifecycle()?.value
-                val idleHome = homeAllowed && remote == null && approval == null && homeJob?.availableForSetup() == true
-                val offerSetup = !Connections.simulated && idleHome && !firstUse && target != null && target.key != offered
-                fun openGuide(guide: HomeGuide) {
-                    if (model.state.value.idleGuide()?.key != guide.key || homeJob == null ||
-                        homeJob.owner.busy.value || homeJob.owner.hasRecord.value || homeJob.owner.recoveryMode.value) return
-                    offered = guide.key
-                    guideFromHome = true
-                    assistanceRoute = guide.route
-                    page = AppPage.ASSISTANCE
-                }
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f)) {
-                            pages.SaveableStateProvider(page) {
-                                when (page) {
-                                    AppPage.HOME -> if (firstUse) {
-                                        // Restored and remote jobs take precedence over first-use guidance.
-                                        val job = homeJob
-                                        val busy = job?.owner?.busy?.collectAsStateWithLifecycle()?.value
-                                        val retained = job?.owner?.hasRecord?.collectAsStateWithLifecycle()?.value
-                                        when {
-                                            retained == true -> LaunchedEffect(Unit) { firstUse = false }
-                                            busy == false -> ArtisanWelcome(settingsOwner) { guide ->
-                                                welcome.edit { putBoolean("complete", true) }
-                                                firstUse = false
-                                                offered = target?.key
-                                                if (guide && target != null && idleHome) openGuide(target)
-                                            }
-                                            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                CircularProgressIndicator()
-                                            }
-                                        }
-                                    } else HomeScreen(settingsOwner.state.collectProjectedWithLifecycle { it.machineName }.value, luban, libraryState.jobs, headId, homeJob, homeAllowed,
-                                        control = { page = AppPage.CONTROL },
-                                        calibration = { page = AppPage.CALIBRATION }, settings = { settingsSection = SettingsSection.WIFI; page = AppPage.SETTINGS },
-                                        about = { settingsSection = SettingsSection.ABOUT; page = AppPage.SETTINGS },
-                                        start = { page = AppPage.FILES }, assistance = { settingsSection = SettingsSection.MODULES; page = AppPage.SETTINGS })
-                                    AppPage.OVERVIEW -> OverviewPage(model) { page = AppPage.SETTINGS }
-                                    AppPage.MACHINE_INFORMATION -> MachineInformationPage(model,
-                                        (application as ArtisanApplication).machineConnection.collectAsStateWithLifecycle().value) { page = AppPage.SETTINGS }
-                                    AppPage.DIAGNOSTICS -> DiagnosticsPage(model) { page = AppPage.SETTINGS }
-                                    AppPage.SETTINGS -> SettingsPanel(settingsOwner, luban,
-                                        back = { page = AppPage.HOME }, tools = { if (it == "machineInformation") page = AppPage.MACHINE_INFORMATION
-                                            else { assistanceRoute = it; page = AppPage.ASSISTANCE } },
-                                        overview = { page = AppPage.OVERVIEW }, diagnostics = { page = AppPage.DIAGNOSTICS },
-                                        section = settingsSection, selectSection = { settingsSection = it },
-                                        remote = { luban?.let { LubanPanel(it) } })
-                                    else -> PrintWorkspace(libraryState, consumePrintRequest = files::consumePrintRequest,
-                                        import = { importing = true }, beforeSimulation = model::disconnectAndWait,
-                                        remove = files::remove, cancel = files::cancel, rename = files::rename, removeAll = files::removeAll,
-                                        back = {
-                                            page = if (page == AppPage.ASSISTANCE && !guideFromHome) AppPage.SETTINGS else AppPage.HOME
-                                            guideFromHome = false
-                                        },
-                                        home = { guideFromHome = false; page = AppPage.HOME }, requestedRoute = if (page == AppPage.ASSISTANCE) assistanceRoute else null,
-                                        section = when (page) {
-                                            AppPage.CONTROL -> WorkspaceSection.CONTROL
-                                            AppPage.CALIBRATION -> WorkspaceSection.CALIBRATION
-                                            AppPage.ASSISTANCE -> WorkspaceSection.ASSISTANCE
-                                            else -> WorkspaceSection.FILES
-                                        }, emergencyRequest = emergency.request)
-                                }
+        }
+        val settings = remember { AndroidSettingsOwner(applicationContext) }
+        val luban = rememberLuban()
+        val pages = rememberSaveableStateHolder()
+        var page by rememberSaveable { mutableStateOf(AppPage.HOME) }
+        var section by rememberSaveable { mutableStateOf(SettingsSection.WIFI) }
+        var assistanceRoute by rememberSaveable { mutableStateOf("hotendReplacement") }
+        var guideFromHome by rememberSaveable { mutableStateOf(false) }
+        var importing by rememberSaveable { mutableStateOf(false) }
+        val navigate: (AppPage) -> Unit = { page = it }
+        val emergency = (application as ArtisanApplication).emergency
+
+        CompositionLocalProvider(LocalManagedConnection provides !Connections.simulated, LocalWorkType provides workType) {
+            Startup(emergency) {
+                if (page != AppPage.FILES) ConsumePendingPrint()
+                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                    HomePage(page == AppPage.HOME, pages, settings, luban, importing, navigate,
+                        openSettings = { section = it; page = AppPage.SETTINGS },
+                        openSetup = { guideFromHome = true; assistanceRoute = it; page = AppPage.ASSISTANCE })
+                    if (page != AppPage.HOME) pages.SaveableStateProvider(page) {
+                        when (page) {
+                            AppPage.OVERVIEW -> OverviewPage(model) { page = AppPage.SETTINGS }
+                            AppPage.MACHINE_INFORMATION -> MachineInformationPage(model,
+                                (application as ArtisanApplication).machineConnection.collectAsStateWithLifecycle().value) {
+                                page = AppPage.SETTINGS
                             }
+                            AppPage.DIAGNOSTICS -> DiagnosticsPage(model) { page = AppPage.SETTINGS }
+                            AppPage.SETTINGS -> SettingsPage(settings, luban, section, { section = it }, navigate) {
+                                assistanceRoute = it
+                                page = AppPage.ASSISTANCE
+                            }
+                            else -> FilesPage(page, assistanceRoute, import = { importing = true },
+                                back = {
+                                    page = if (page == AppPage.ASSISTANCE && !guideFromHome) AppPage.SETTINGS else AppPage.HOME
+                                    guideFromHome = false
+                                }, home = { guideFromHome = false; page = AppPage.HOME })
                         }
                     }
                 }
-                luban?.let { LubanDialogs(it,
-                    showDialogs = emergency.observation == null && emergency.request == 0L && !importing) }
-                if (offerSetup && target != null) key(target.key) {
-                    HomeGuidePrompt(target, dismiss = { offered = target.key }, open = { openGuide(target) })
-                }
-                LaserUnlockPrompt(model, allowed = idleHome && !firstUse && !offerSetup)
-                EmergencyStopAlarm(emergency.observation?.pressed == true)
-                if (emergency.observation != null && emergency.request == 0L) {
-                    EmergencyNoticeDialog(emergency.observation?.pressed, emergencyPresentation::requestRecovery)
-                } else if (emergency.observation == null) {
-                    if (importing) ImportPicker(files, back = { importing = false; page = AppPage.HOME }) { importing = false }
-                    ControllerAlertsObserver(model, flameRecovery)
-                }
-            } }
+                Overlays(luban, emergency, importing,
+                    recover = { importing = false; assistanceRoute = "emergency"; page = AppPage.ASSISTANCE },
+                    back = { importing = false; page = AppPage.HOME }, imported = { importing = false })
+            }
         }
+    }
+
+    @Composable
+    private fun ConsumePendingPrint() {
+        val pending by files.state.collectProjectedWithLifecycle { it.pendingPrint }
+        LaunchedEffect(pending) { if (pending != null) files.consumePrintRequest() }
+    }
+
+    @Composable
+    private fun HomePage(active: Boolean, pages: SaveableStateHolder, settings: AndroidSettingsOwner,
+        luban: LubanOwner?, importing: Boolean, navigate: (AppPage) -> Unit,
+        openSettings: (SettingsSection) -> Unit, openSetup: (String) -> Unit) {
+        val welcome = remember { getSharedPreferences("welcome", MODE_PRIVATE) }
+        var firstUse by remember { mutableStateOf(!Connections.simulated && !welcome.getBoolean("complete", false)) }
+        var offered by rememberSaveable { mutableStateOf<String?>(null) }
+        val job = if (active) rememberHomeJob() else null
+        val allowed = active && !importing && (application as ArtisanApplication).emergency.state
+            .collectProjectedWithLifecycle { it.observation == null && it.request == 0L }.value
+        val idle = allowed && job?.availableForSetup() == true &&
+            luban?.server?.state?.collectProjectedWithLifecycle { it.client != null }?.value != true &&
+            luban?.server?.approvals?.request?.collectProjectedWithLifecycle { it != null }?.value != true
+        val target = if (active) model.state.collectProjectedWithLifecycle { it.idleGuide() }.value else null
+        val offer = !Connections.simulated && idle && !firstUse && target != null && target.key != offered
+        fun openGuide(guide: HomeGuide) {
+            if (model.state.value.idleGuide()?.key != guide.key || job == null ||
+                job.owner.busy.value || job.owner.hasRecord.value || job.owner.recoveryMode.value) return
+            offered = guide.key
+            openSetup(guide.route)
+        }
+
+        if (active) pages.SaveableStateProvider(AppPage.HOME) {
+            if (firstUse) {
+                // Restored and remote jobs take precedence over first-use guidance.
+                val busy = job?.owner?.busy?.collectAsStateWithLifecycle()?.value
+                val retained = job?.owner?.hasRecord?.collectAsStateWithLifecycle()?.value
+                when {
+                    retained == true -> LaunchedEffect(Unit) { firstUse = false }
+                    busy == false -> ArtisanWelcome(settings) { guide ->
+                        welcome.edit { putBoolean("complete", true) }
+                        firstUse = false
+                        offered = target?.key
+                        if (guide && target != null && idle) openGuide(target)
+                    }
+                    else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+            } else {
+                val name by settings.state.collectProjectedWithLifecycle { it.machineName }
+                val headId by model.state.collectProjectedWithLifecycle { it.snapshot?.modules?.activeHead()?.deviceId }
+                val jobs = if (job?.state?.identity != null) files.state.collectProjectedWithLifecycle { it.jobs }.value
+                    else emptyList()
+                HomeScreen(name, luban, jobs, headId, job, allowed,
+                    control = { navigate(AppPage.CONTROL) }, calibration = { navigate(AppPage.CALIBRATION) },
+                    settings = { openSettings(SettingsSection.WIFI) }, about = { openSettings(SettingsSection.ABOUT) },
+                    start = { navigate(AppPage.FILES) }, assistance = { openSettings(SettingsSection.MODULES) })
+            }
+        }
+        if (offer) key(target.key) {
+            HomeGuidePrompt(target, dismiss = { offered = target.key }, open = { openGuide(target) })
+        }
+        // Keep dismissal tied to the laser identity across page changes.
+        LaserUnlockPrompt(model, allowed = idle && !firstUse && !offer)
+    }
+
+    @Composable
+    private fun FilesPage(page: AppPage, assistanceRoute: String, import: () -> Unit, back: () -> Unit, home: () -> Unit) {
+        val library by files.state.collectAsStateWithLifecycle()
+        val request by (application as ArtisanApplication).emergency.state.collectProjectedWithLifecycle { it.request }
+        PrintWorkspace(library, consumePrintRequest = files::consumePrintRequest,
+            import = import, beforeSimulation = model::disconnectAndWait,
+            remove = files::remove, cancel = files::cancel, rename = files::rename, removeAll = files::removeAll,
+            back = back, home = home, requestedRoute = if (page == AppPage.ASSISTANCE) assistanceRoute else null,
+            section = when (page) {
+                AppPage.CONTROL -> WorkspaceSection.CONTROL
+                AppPage.CALIBRATION -> WorkspaceSection.CALIBRATION
+                AppPage.ASSISTANCE -> WorkspaceSection.ASSISTANCE
+                else -> WorkspaceSection.FILES
+            }, emergencyRequest = request)
+    }
+
+    @Composable
+    private fun Overlays(luban: LubanOwner?, emergency: EmergencyPresentation, importing: Boolean,
+        recover: () -> Unit, back: () -> Unit, imported: () -> Unit) {
+        val notice by emergency.state.collectAsStateWithLifecycle()
+        LaunchedEffect(notice.request) { if (notice.request != 0L) recover() }
+        luban?.let { LubanDialogs(it, showDialogs = notice.observation == null && notice.request == 0L && !importing) }
+        EmergencyStopAlarm(notice.observation?.pressed == true)
+        if (notice.observation != null && notice.request == 0L) {
+            EmergencyNoticeDialog(notice.observation?.pressed, emergency::requestRecovery)
+        } else if (notice.observation == null && importing) {
+            ImportPicker(files, back = back, dismiss = imported)
+        }
+    }
+
+    @Composable
+    private fun Startup(emergency: EmergencyPresentation, content: @Composable () -> Unit) {
+        val recovery = machineStartup()
+        content()
+        val showAlerts by emergency.state.collectProjectedWithLifecycle { it.observation == null }
+        if (showAlerts) ControllerAlertsObserver(model, recovery)
     }
 
     override fun onStop() {
@@ -171,6 +216,15 @@ class MainActivity : ComponentActivity() {
         if (Connections.simulated) model.disconnect()
         super.onStop()
     }
+}
+
+@Composable
+private fun SettingsPage(settings: AndroidSettingsOwner, luban: LubanOwner?, section: SettingsSection,
+    selectSection: (SettingsSection) -> Unit, navigate: (AppPage) -> Unit, assistance: (String) -> Unit) {
+    SettingsPanel(settings, luban, back = { navigate(AppPage.HOME) },
+        tools = { if (it == "machineInformation") navigate(AppPage.MACHINE_INFORMATION) else assistance(it) },
+        overview = { navigate(AppPage.OVERVIEW) }, diagnostics = { navigate(AppPage.DIAGNOSTICS) },
+        section = section, selectSection = selectSection, remote = { luban?.let { LubanPanel(it) } })
 }
 
 @Composable

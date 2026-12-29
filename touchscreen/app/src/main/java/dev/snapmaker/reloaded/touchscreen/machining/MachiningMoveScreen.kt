@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,17 +44,13 @@ private fun MoveOriginButton(
     val label = stringResource(R.string.mm_zero, selected.joinToString(""))
     val title = stringResource(R.string.mm_store, label)
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val all = selected.size > 1
     val icon = when {
-        all && !enabled -> R.drawable.ic_a400_set_all_origin_disable
-        all && pressed -> R.drawable.ic_a400_set_all_origin_press
-        all -> R.drawable.ic_a400_set_all_origin_normal
-        !enabled -> R.drawable.ic_a400_set_origin_disable
-        pressed -> R.drawable.ic_a400_set_origin_press
-        else -> R.drawable.ic_a400_set_origin_normal
+        !enabled -> painterResource(if (all) R.drawable.ic_a400_set_all_origin_disable else R.drawable.ic_a400_set_origin_disable)
+        all -> interaction.pressPainter(R.drawable.ic_a400_set_all_origin_normal, R.drawable.ic_a400_set_all_origin_press)
+        else -> interaction.pressPainter(R.drawable.ic_a400_set_origin_normal, R.drawable.ic_a400_set_origin_press)
     }
-    Image(painterResource(icon), label, modifier.size(if (all) 96.dp else 68.dp)
+    Image(icon, label, modifier.size(if (all) 96.dp else 68.dp)
         .clickable(interaction, indication = null, enabled = enabled, onClick = stockClick({ onRequest(title) })))
 }
 
@@ -158,16 +153,12 @@ internal fun MachiningMotion(machine: MachiningMachine) {
 @Composable
 private fun MachiningHome(enabled: Boolean, home: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val icon = when {
-        !enabled -> R.drawable.pic_a400_control_home_bg_disable
-        pressed -> R.drawable.pic_a400_control_home_bg_pressed
-        else -> R.drawable.pic_a400_control_home_bg_normal
-    }
+    val icon = if (enabled) interaction.pressPainter(R.drawable.pic_a400_control_home_bg_normal,
+        R.drawable.pic_a400_control_home_bg_pressed) else painterResource(R.drawable.pic_a400_control_home_bg_disable)
     Box(Modifier.offset(614.dp, 16.dp).size(164.dp, 296.dp)
         .clickable(interaction, indication = null, enabled = enabled, onClick = stockClick(home)),
         contentAlignment = Alignment.Center) {
-        Image(painterResource(icon), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+        Image(icon, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         Text(stringResource(R.string.maintenance_home), Modifier.offset(y = 37.dp),
             color = if (enabled) Color(0xFFC9C9C9) else readout, fontSize = 26.sp)
     }

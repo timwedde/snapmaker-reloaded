@@ -5,7 +5,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import dev.snapmaker.reloaded.touchscreen.settings.settingsScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -62,10 +61,9 @@ fun ModuleAssistantContent(moduleNames: List<String>, hotendEnabled: Boolean, op
 @Composable
 private fun ModuleActionCard(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     Box(Modifier.size(281.dp, 180.dp).clickable(interactionSource = interaction, indication = null,
         enabled = enabled, role = Role.Button, onClick = onClick)) {
-        Image(painterResource(if (pressed) R.drawable.stock_module_card_pressed else R.drawable.stock_module_card),
+        Image(interaction.pressPainter(R.drawable.stock_module_card, R.drawable.stock_module_card_pressed),
             null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         Row(Modifier.fillMaxSize().padding(horizontal = 30.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(24.dp)) {
