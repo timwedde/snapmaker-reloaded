@@ -17,7 +17,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Unlock supported lasers, aim with a timed weak beam, calibrate 1.6 W focus and use the 10 W camera to measure stock thickness.
 - Engrave a camera target and save calibration for each camera.
 - Review interrupted flat CNC and laser jobs before resuming from a verified Reloaded controller checkpoint.
-- Get setup prompts for new toolheads and rotary configurations, and handle print interruptions from Home.
+- Get setup prompts for new laser and CNC toolheads and rotary configurations, and handle print interruptions from Home.
 - Export recent controller and touchscreen diagnostics to USB and clear cached diagnostics.
 - Reset controller and touchscreen settings across tool types, including saved Wi-Fi networks and trusted clients.
 - Send laser and CNC jobs from Luban and confirm starts and resumes on the touchscreen. Use Luban for camera capture, calibration and 10 W thickness measurement.
@@ -27,6 +27,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Removed the FDM first-use guide. Filament loading and calibration remain available separately.
 - Leave FDM Control immediately while the nozzles and bed turn off in the background.
 - Reduced touchscreen APK size and runtime memory footprint by replacing heavy HTTP/crypto libraries with lightweight implementations, normalizing oversized vector drawables, and optimizing UI recomposition and G-code/SACP hot paths.
 - Improved touchscreen UI responsiveness by shipping an ART baseline profile, replacing the animated Home/Welcome background with a static cached render, pre-rendering heavy static illustrations as lossless WebP, moving button press feedback to the draw phase, and tightening root and keyboard recomposition scopes.

@@ -22,7 +22,7 @@ data class ModuleReplacementState(
     val added get() = difference(after, before)
     val removed get() = difference(before, after)
     val newHead get() = added.singleOrNull { it.deviceId in headIds }
-    val guideHead get() = newHead ?: after.singleOrNull { it.deviceId in headIds && it.deviceId !in fdmHeadIds }
+    val guideHead get() = newHead?.takeUnless { it.deviceId == 13 } ?: after.singleOrNull { it.deviceId in headIds && it.deviceId !in fdmHeadIds }
         ?.takeIf { (added + removed).any { module -> module.deviceId == 6 } }
     val printing get() = before.any { it.deviceId in fdmHeadIds }
 

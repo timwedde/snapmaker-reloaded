@@ -110,9 +110,6 @@ fun PrintWorkspace(
         },
         hotendFixtures = { HotendReplacementFixtures(it, service.hotendReplacementSimulation, service.hotendReplacement) },
         emergencyFixtures = { EmergencyStopFixtures(it, service.emergencyStopSimulation, service.emergencyStop) },
-        fdmSetupFixtures = { core, available, uncertain ->
-            FdmSetupFixtures(core, service.setupSimulation, service.setup, available, uncertain)
-        },
         customRouteContent = {
             when {
                 route == "manual" && canOpen("manual") -> { SimulatedManualCalibrationPanel(service.calibration, prepareConnection, home = home, initialGrid = prefs.bedSettings.grid) { leave() }; true }
@@ -202,7 +199,7 @@ fun PrintWorkspace(
                         }
                         if (guide.step == FilamentRefillStep.INSERT) {
                             OutlinedButton({ simulation.filamentPresence(model, true) }, enabled = enabled && paused) {
-                                Text(stringResource(R.string.fdm_setup_filament_fixture))
+                                Text(stringResource(R.string.simulate_filament_inserted))
                             }
                         }
                         if (controller.runoutLatched) {

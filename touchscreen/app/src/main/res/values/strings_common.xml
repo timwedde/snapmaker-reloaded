@@ -290,8 +290,6 @@
     <string name="auto_calibration_probed">Every probe point reported · ready to save</string>
     <string name="auto_calibration_prepare_help">The head probes the bed automatically to compensate both nozzles during printing.</string>
     <string name="auto_calibration_temperatures_ready">Temperature requirements satisfied</string>
-    <string name="auto_calibration_temperatures_waiting">Waiting for left nozzle and center bed temperature readiness</string>
-    <string name="auto_calibration_progress">Valid probe points: %1$d / %2$d</string>
     <string name="auto_calibration_close_title">Close automatic calibration?</string>
     <string name="auto_calibration_close_warning">Close releases the connection. Closing an active, busy or uncertain session does not prove cancellation, return to idle or cooldown. Use Cancel and wait for completion to confirm those outcomes.</string>
     <string name="auto_calibration_aborting">Waiting for abort completion</string>

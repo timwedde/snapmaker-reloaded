@@ -10,7 +10,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 
-/** Shared by standalone XY and first-use setup, under their exclusive controller lease. */
 internal class XyJobArtifacts(context: Context, private val ioDispatcher: CoroutineDispatcher) {
     private val root = context.filesDir.toPath().resolve("jobs")
     private val journal = JobRunJournal(context.filesDir.toPath().resolve("session"))

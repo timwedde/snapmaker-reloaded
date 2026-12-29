@@ -71,7 +71,6 @@ internal fun PrintWorkspaceHost(
     xyFixtures: @Composable (dev.snapmaker.reloaded.job.XyCalibrationState) -> Unit = {},
     hotendFixtures: @Composable (dev.snapmaker.reloaded.control.HotendReplacementState) -> Unit = {},
     emergencyFixtures: @Composable (dev.snapmaker.reloaded.control.EmergencyStopState) -> Unit = {},
-    fdmSetupFixtures: @Composable (dev.snapmaker.reloaded.job.FdmSetupSession, Boolean, Boolean) -> Unit = { _, _, _ -> },
     customRouteContent: (@Composable () -> Boolean)? = null,
     printContent: @Composable () -> Unit,
 ) {
@@ -130,15 +129,6 @@ internal fun PrintWorkspaceHost(
                 initialTargets = prefs.xySettings.targets,
                 banner = banner,
                 fixtures = xyFixtures,
-            )
-        route == "setup" && allowRoute("setup") ->
-            FdmSetupPanel(
-                service.setup,
-                connect,
-                back = leave,
-                connectionsAllowed = canOpen("setup"),
-                banner = banner,
-                fixtures = fdmSetupFixtures,
             )
         else -> printContent()
     }

@@ -11,7 +11,6 @@ import dev.snapmaker.reloaded.controller.SystemCommands
 import dev.snapmaker.reloaded.machine.FaultObservation
 import dev.snapmaker.reloaded.touchscreen.FlameRestart
 import dev.snapmaker.reloaded.touchscreen.isFlame
-import dev.snapmaker.reloaded.job.FdmSetupStage
 import dev.snapmaker.reloaded.job.JobPhase
 import dev.snapmaker.reloaded.job.JobWire
 import dev.snapmaker.reloaded.job.XyCalibrationPhase
@@ -55,7 +54,7 @@ open class MachinePrintService : BasePrintService() {
     private enum class Lease {
         MACHINING, PRINT, EMERGENCY_STOP, MAINTENANCE, DRYER,
         Z_CALIBRATION, AUTO_CALIBRATION, MANUAL_CALIBRATION, XY_CALIBRATION,
-        HOTEND_REPLACEMENT, MODULE_REPLACEMENT, SETUP,
+        HOTEND_REPLACEMENT, MODULE_REPLACEMENT,
     }
 
     private val activeLease = MutableStateFlow<Lease?>(null)
@@ -96,7 +95,6 @@ open class MachinePrintService : BasePrintService() {
             "manual" to Lease.MANUAL_CALIBRATION,
             "xyCalibration" to Lease.XY_CALIBRATION,
             "hotendReplacement" to Lease.HOTEND_REPLACEMENT,
-            "setup" to Lease.SETUP,
             "emergency" to Lease.EMERGENCY_STOP,
         )
         initWorkflowOwners(
@@ -115,7 +113,6 @@ open class MachinePrintService : BasePrintService() {
                 "xyCalibration".takeIf { xyCalibration.hasSession.value || xyCalibration.state.value.busy },
                 "moduleReplacement".takeIf { moduleReplacement.state.value.let { it.busy || it.phase != ModuleReplacementPhase.DISCONNECTED } },
                 "hotendReplacement".takeIf { hotendReplacement.hasSession.value || hotendReplacement.state.value.busy },
-                "setup".takeIf { setup.hasSession.value || setup.busy.value },
                 "emergency".takeIf { emergencyStop.hasSession.value || emergencyStop.state.value.busy },
             ),
             canChangeWorkflow = maintenance.exiting.value || canChangeWorkflow,
@@ -148,9 +145,6 @@ open class MachinePrintService : BasePrintService() {
                 moduleReplacement.state.map { (it.busy || it.phase != ModuleReplacementPhase.DISCONNECTED) to it.canLeave }.distinctUntilChanged(),
                 hotendReplacement.hasSession,
                 hotendReplacement.state.map { it.busy to it.phase }.distinctUntilChanged(),
-                setup.hasSession,
-                setup.busy,
-                setup.session,
                 emergencyStop.hasSession,
                 emergencyStop.state.map { it.busy to it.phase }.distinctUntilChanged(),
             ),
@@ -186,13 +180,6 @@ open class MachinePrintService : BasePrintService() {
         Lease.MODULE_REPLACEMENT -> moduleReplacement.state.value.canLeave
         Lease.HOTEND_REPLACEMENT -> !hotendReplacement.state.value.busy && hotendReplacement.state.value.phase in
             setOf(HotendReplacementPhase.READY, HotendReplacementPhase.COMPLETE, HotendReplacementPhase.CANCELLED)
-        Lease.SETUP -> !setup.busy.value && setup.session.value?.let { core -> when (core.state.value.stage) {
-            FdmSetupStage.LOADING -> core.loading.state.value.phase in setOf(FdmSetupLoadingPhase.READY, FdmSetupLoadingPhase.COMPLETE)
-            FdmSetupStage.Z -> core.z.state.value.phase in setOf(ZCalibrationPhase.READY, ZCalibrationPhase.ACCEPTED, ZCalibrationPhase.CANCELLED)
-            FdmSetupStage.BED -> core.bed.state.value.phase in setOf(AutoBedCalibrationPhase.READY, AutoBedCalibrationPhase.SAVED, AutoBedCalibrationPhase.CANCELLED)
-            FdmSetupStage.XY -> core.xy.state.value.phase in setOf(XyCalibrationPhase.READY, XyCalibrationPhase.FINISHED, XyCalibrationPhase.CANCELLED)
-            FdmSetupStage.COMPLETE, FdmSetupStage.DISCONNECTED -> true
-        } } == true
         Lease.EMERGENCY_STOP -> !emergencyStop.state.value.busy && emergencyStop.state.value.phase in
             setOf(EmergencyStopPhase.OBSERVING, EmergencyStopPhase.COMPLETE)
     }
@@ -204,7 +191,6 @@ open class MachinePrintService : BasePrintService() {
         Lease.Z_CALIBRATION -> zCalibration.state.value.phase == ZCalibrationPhase.UNKNOWN
         Lease.XY_CALIBRATION -> xyCalibration.state.value.phase == XyCalibrationPhase.UNKNOWN
         Lease.HOTEND_REPLACEMENT -> hotendReplacement.state.value.phase == HotendReplacementPhase.UNKNOWN
-        Lease.SETUP -> setup.session.value?.state?.value?.uncertain == true
         Lease.EMERGENCY_STOP -> emergencyStop.state.value.phase == EmergencyStopPhase.UNKNOWN
         else -> false
     }
@@ -323,7 +309,6 @@ open class MachinePrintService : BasePrintService() {
             "xyCalibration" -> Lease.XY_CALIBRATION
             "moduleReplacement" -> Lease.MODULE_REPLACEMENT
             "hotendReplacement" -> Lease.HOTEND_REPLACEMENT
-            "setup" -> Lease.SETUP
             "emergency" -> Lease.EMERGENCY_STOP
             else -> null
         }
@@ -334,7 +319,6 @@ open class MachinePrintService : BasePrintService() {
         check(connection.connected) { "Connect the machine first" }
         check(canChangeWorkflow) { "Finish or cancel the active workflow before opening another" }
         check(luban.server.state.value.client == null) { "Disconnect the Luban client before changing workflows" }
-        val newDualHead = lease == Lease.MODULE_REPLACEMENT && moduleReplacement.state.value.newHead?.deviceId == 13
         closeCurrentWorkflow()
         when (next) {
             Lease.MACHINING -> {
@@ -358,7 +342,6 @@ open class MachinePrintService : BasePrintService() {
             Lease.XY_CALIBRATION -> xyCalibration.connect()
             Lease.HOTEND_REPLACEMENT -> hotendReplacement.connect()
             Lease.MODULE_REPLACEMENT -> moduleReplacement.connect()
-            Lease.SETUP -> setup.connect(startOver = newDualHead)
             Lease.EMERGENCY_STOP -> emergencyStop.connect()
             else -> Unit
         }
@@ -497,7 +480,6 @@ open class MachinePrintService : BasePrintService() {
             Lease.XY_CALIBRATION -> { xyCalibration.close(); xyCalibration.hasSession.first { !it } }
             Lease.MODULE_REPLACEMENT -> moduleReplacement.close()
             Lease.HOTEND_REPLACEMENT -> { hotendReplacement.close(); hotendReplacement.hasSession.first { !it } }
-            Lease.SETUP -> { setup.close(); setup.hasSession.first { !it } }
             Lease.EMERGENCY_STOP -> { emergencyStop.close(); emergencyStop.hasSession.first { !it } }
             null -> Unit
         }

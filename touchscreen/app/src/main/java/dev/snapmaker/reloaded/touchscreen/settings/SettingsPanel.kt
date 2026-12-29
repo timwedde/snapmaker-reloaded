@@ -88,9 +88,9 @@ internal fun SettingsPanel(owner: AndroidSettingsOwner, luban: LubanOwner?, back
                     SettingsSection.REMOTE -> remote()
                     SettingsSection.MAINTENANCE -> {
                         SettingsHeaderWithMore(section, dividerBelow = true) { close ->
-                            val fdm = type == WorkType.FDM
-                            SettingsMenuRow(stringResource(if (fdm) R.string.fdm_setup_title else R.string.machining_setup_title),
-                                onClick = { close(); tools(if (fdm) "setup" else "machiningSetup") })
+                            if (type == WorkType.CNC || type == WorkType.LASER)
+                                SettingsMenuRow(stringResource(R.string.machining_setup_title),
+                                    onClick = { close(); tools("machiningSetup") })
                             SettingsMenuRow(stringResource(R.string.emergency_title), onClick = { close(); tools("emergency") })
                         }
                         if (type == WorkType.FDM)
@@ -170,7 +170,7 @@ private fun SettingsModulesTab(model: DashboardViewModel, tools: (String) -> Uni
         modules.any { it.deviceId == 13 && it.status == 2 }
     val setup by model.state.collectProjectedWithLifecycle { it.idleGuide() }
     ModuleAssistantContent(connectedModuleNames(modules), hotendEnabled = true,
-        guide = setup?.let { guide -> { tools(guide.route) } },
+        guide = setup?.let { { tools("machiningSetup") } },
         openHotend = { tools("hotendReplacement") }, canReplaceHotend = type == WorkType.FDM && canReplaceHotend,
         replaceModule = if (dev.snapmaker.reloaded.touchscreen.Connections.simulated) null else ({ tools("moduleReplacement") }))
 }

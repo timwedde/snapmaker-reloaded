@@ -243,7 +243,7 @@ private fun FilamentMaintenanceControls(owner: MaintenanceOwner, state: dev.snap
         Box(Modifier.offset(730.dp, 485.dp)) {
             FilamentAction(R.drawable.stock_control_a400_filament_load_normal,
                 R.drawable.stock_control_a400_filament_load_disable,
-                stringResource(R.string.fdm_setup_load), canExtrude, coldHint) { selected?.let(owner::load) }
+                stringResource(R.string.filament_load_action), canExtrude, coldHint) { selected?.let(owner::load) }
         }
         val hint = when {
             !state.connected || state.busy -> null

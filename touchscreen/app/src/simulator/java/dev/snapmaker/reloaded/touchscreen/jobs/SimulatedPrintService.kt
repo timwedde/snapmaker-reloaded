@@ -38,8 +38,6 @@ open class SimulatedPrintService : BasePrintService() {
         private set
     lateinit var hotendReplacementSimulation: HotendReplacementSimulation
         private set
-    lateinit var setupSimulation: FdmSetupSimulation
-        private set
     lateinit var dryerSimulation: DryerSimulation
         private set
     lateinit var emergencyStopSimulation: EmergencyStopSimulation
@@ -49,7 +47,7 @@ open class SimulatedPrintService : BasePrintService() {
 
     private enum class Lease {
         PRINT, EMERGENCY_STOP, MAINTENANCE, CALIBRATION, AUTO_CALIBRATION,
-        Z_CALIBRATION, XY_CALIBRATION, HOTEND_REPLACEMENT, SETUP, DRYER,
+        Z_CALIBRATION, XY_CALIBRATION, HOTEND_REPLACEMENT, DRYER,
     }
 
     private var lease: Lease? = null
@@ -115,7 +113,6 @@ open class SimulatedPrintService : BasePrintService() {
         val zSimulation = ZCalibrationSimulation(simulationScope)
         xyCalibrationSimulation = XyCalibrationSimulation(simulationScope)
         hotendReplacementSimulation = HotendReplacementSimulation(simulationScope)
-        setupSimulation = FdmSetupSimulation(simulationScope)
         emergencyStopSimulation = EmergencyStopSimulation(simulationScope)
         dryerSimulation = DryerSimulation(simulationScope)
 
@@ -127,7 +124,6 @@ open class SimulatedPrintService : BasePrintService() {
             "manual" to manualSimulation::createTransport,
             "xyCalibration" to xyCalibrationSimulation::createTransport,
             "hotendReplacement" to hotendReplacementSimulation::createTransport,
-            "setup" to setupSimulation::createTransport,
             "emergency" to emergencyStopSimulation::createTransport,
         )
         val leases = mapOf(
@@ -138,7 +134,6 @@ open class SimulatedPrintService : BasePrintService() {
             "manual" to Lease.CALIBRATION,
             "xyCalibration" to Lease.XY_CALIBRATION,
             "hotendReplacement" to Lease.HOTEND_REPLACEMENT,
-            "setup" to Lease.SETUP,
             "emergency" to Lease.EMERGENCY_STOP,
         )
         initWorkflowOwners(
@@ -152,7 +147,6 @@ open class SimulatedPrintService : BasePrintService() {
             "zCalibration" to zCalibration.hasSession,
             "xyCalibration" to xyCalibration.hasSession,
             "hotendReplacement" to hotendReplacement.hasSession,
-            "setup" to setup.hasSession,
             "emergency" to emergencyStop.hasSession,
             "dryer" to dryer.hasSession,
         )
@@ -176,7 +170,6 @@ open class SimulatedPrintService : BasePrintService() {
             Lease.CALIBRATION -> calibration.close()
             Lease.XY_CALIBRATION -> xyCalibration.close()
             Lease.HOTEND_REPLACEMENT -> hotendReplacement.close()
-            Lease.SETUP -> setup.close()
             Lease.EMERGENCY_STOP -> emergencyStop.close()
             null -> Unit
         }

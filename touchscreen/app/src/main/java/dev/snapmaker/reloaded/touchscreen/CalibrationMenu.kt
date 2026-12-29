@@ -40,7 +40,7 @@ fun CalibrationMenu(headId: Int?, back: () -> Unit,
     var modeMenu by remember(headId) { mutableStateOf(false) }
     val modeLabel = stringResource(R.string.stock_calibration_mode)
     val entries = listOf("automatic" to R.string.calibration_title,
-        "zCalibration" to R.string.fdm_setup_z_title, "xyCalibration" to R.string.xy_title).take(if (dual) 3 else 1)
+        "zCalibration" to R.string.z_calibration_title, "xyCalibration" to R.string.xy_title).take(if (dual) 3 else 1)
     val route = if (selected == 0 && manualBed) "manual" else entries[selected].first
     if (modeMenu) when (selected) {
         0 -> BedLevelingSettingsDialog(bedSettings.copy(automatic = !manualBed), allowAutomatic = dual,

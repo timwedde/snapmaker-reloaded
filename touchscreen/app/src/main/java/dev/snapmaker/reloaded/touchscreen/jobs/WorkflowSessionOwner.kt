@@ -1,10 +1,6 @@
 package dev.snapmaker.reloaded.touchscreen.jobs
 
-import android.content.Context
 import dev.snapmaker.reloaded.control.ControllerLease
-import dev.snapmaker.reloaded.controller.Extruder
-import dev.snapmaker.reloaded.job.XyCalibrationSession
-import dev.snapmaker.reloaded.job.XyHeatingTargets
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -218,51 +214,4 @@ abstract class StateSessionOwner<Session : Any, State>(
     override fun publishForegroundError(message: String) {
         mutableState.update { withError(it, closing, message) }
     }
-}
-
-/** Shared implementation of all 17 XY calibration actions and artifact lookup for standalone and FDM setup owners. */
-internal class XyActionsDelegate(
-    context: Context,
-    ioDispatcher: CoroutineDispatcher,
-) : XyCalibrationActions {
-    val artifacts = XyJobArtifacts(context, ioDispatcher)
-    var run: ((suspend () -> Unit) -> Unit)? = null
-    var xySession: (() -> XyCalibrationSession)? = null
-
-    private fun core() = checkNotNull(xySession).invoke()
-    private fun dispatch(block: suspend (XyCalibrationSession) -> Unit) = checkNotNull(run).invoke { block(core()) }
-
-    private fun diameters(core: XyCalibrationSession): Pair<Double, Double> {
-        val nozzles = checkNotNull(core.state.value.fdm).extruders
-        return nozzles.single { it.index == 0 }.nozzleDiameter to nozzles.single { it.index == 1 }.nozzleDiameter
-    }
-
-    override fun prepare(targets: XyHeatingTargets, cleanupConfirmed: Boolean, nozzlesConfirmed: Boolean, bedConfirmed: Boolean) = dispatch { core ->
-        require(cleanupConfirmed && nozzlesConfirmed && bedConfirmed) { "Confirm cleanup, nozzle readiness and bed readiness first" }
-        core.refresh()
-        val (left, right) = diameters(core)
-        core.prepare(artifacts.prepareCalibration(left, right), targets)
-    }
-
-    override fun startVerification() = dispatch { core ->
-        core.refresh()
-        val (left, right) = diameters(core)
-        core.startVerification(artifacts.prepareVerification(left, right, checkNotNull(core.state.value.targets)))
-    }
-
-    override fun startCalibrationPrint() = dispatch { it.startCalibrationPrint() }
-    override fun setNozzleTemperature(extruder: Extruder, target: Int) = dispatch { it.setNozzleTemperature(extruder, target) }
-    override fun setBedTemperature(target: Int) = dispatch { it.setBedTemperature(target) }
-    override fun prepareFilament() = dispatch { it.prepareFilament() }
-    override fun loadFilament(extruder: Extruder) = dispatch { it.loadFilament(extruder) }
-    override fun pausePrint() = dispatch { it.pausePrint() }
-    override fun resumePrint() = dispatch { it.resumePrint() }
-    override fun stopPrint() = dispatch { it.stopPrint() }
-    override fun reviewCalibrationPrint() = dispatch { it.reviewCalibrationPrint() }
-    override fun selectCorrection(x: Int, y: Int) = dispatch { it.selectCorrection(x, y) }
-    override fun applyCorrection() = dispatch { it.applyCorrection() }
-    override fun exitCalibration() = dispatch { it.exitCalibration() }
-    override fun reviewVerification() = dispatch { it.reviewVerification() }
-    override fun finish() = dispatch { it.finish() }
-    override fun cancel() = dispatch { it.cancel() }
 }

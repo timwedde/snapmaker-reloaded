@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 
 /** X is a draft. Only the final confirmation commits both offsets to the controller. */
 @Composable
-internal fun XyCorrectionRuler(state: XyCalibrationState, enabled: Boolean, actions: XyCalibrationActions) {
+internal fun XyCorrectionRuler(state: XyCalibrationState, enabled: Boolean, actions: XyCalibrationOwner) {
     var xAxis by rememberSaveable { mutableStateOf(true) }
     var help by rememberSaveable { mutableStateOf(true) }
     var confirm by rememberSaveable { mutableStateOf(false) }

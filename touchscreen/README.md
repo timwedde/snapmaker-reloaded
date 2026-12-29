@@ -1,6 +1,6 @@
 # Snapmaker Reloaded
 
-Independent English-only Kotlin/Compose touchscreen application (**1.0.0 / versionCode 62**) for the Snapmaker Artisan A400. It covers FDM printing, local/USB file management, Luban and Snapmaker Orca remote integration, idle controls, calibration (auto/manual bed, dual-nozzle Z, XY), first-use setup, hotend/module replacement, emergency-stop recovery, firmware bundle inspection, and CNC/laser/rotary/camera workflows.
+Independent English-only Kotlin/Compose touchscreen application (**1.0.0 / versionCode 62**) for the Snapmaker Artisan A400. It covers FDM printing, local/USB file management, Luban and Snapmaker Orca remote integration, idle controls, calibration (auto/manual bed, dual-nozzle Z, XY), hotend/module replacement, emergency-stop recovery, firmware bundle inspection, and CNC/laser/rotary/camera workflows.
 
 - **Package IDs:** `dev.snapmaker.reloaded` (machine release/debug), `.simulator` (simulator flavor), `.benchmark` (R8 profileable builds).
 - **Launcher & Handover:** The machine APK declares `MAIN/HOME/DEFAULT` (0.27.0+) and `:firmware` is linked into `:app` (0.29.0+). Opening the platform-signed build stops the stock app via `FORCE_STOP_PACKAGES` once foregrounded and starts the shared controller connection automatically without modifying the system's default Home choice unless explicitly selected.
@@ -24,7 +24,7 @@ The APK includes the [Lucide and Feather notices](app/src/main/assets/licenses/l
 - [FAULTS_AND_SAFETY.md](docs/FAULTS_AND_SAFETY.md) — `04:00`/`04:01` fault observation, binary-confirmed `04:02` defect in 2.8.0 firmware, native ban indices `0–14`, per-command native guards, and emergency-stop recovery.
 - [JOB_EXECUTION.md](docs/JOB_EXECUTION.md) — `0xAC` job wire protocol, `JobArtifact` indexing/batching, `GcodeParser` 9-toolhead header map, `AC:A0` progress/ETA/`ObservedJobClock`, in-print adjustments, pause/stop/issue codes, and `AC:07–09` power-loss recovery.
 - [CONTROLS_AND_ACCESSORIES.md](docs/CONTROLS_AND_ACCESSORIES.md) — Idle admission, `01:34/35` motion/homing/soft limits, idle & paused filament workflows, heated bed `14:*`, enclosure `15:*`, purifier `17:*`, dryer `18:*`, hotend replacement `01:3D`/`01:03`, and laser/CNC/rotary/camera.
-- [CALIBRATION.md](docs/CALIBRATION.md) — Auto/manual bed calibration & spiral grid, dual-nozzle Z modes 52/53/54, generated XY rulers and verification frames, numeric maintenance offsets, and first-use 3-milestone dual-FDM setup.
+- [CALIBRATION.md](docs/CALIBRATION.md) — Auto/manual bed calibration & spiral grid, dual-nozzle Z modes 52/53/54, generated XY rulers and verification frames and numeric maintenance offsets.
 - [LUBAN_REMOTE.md](docs/LUBAN_REMOTE.md) — UDP 20054 discovery, TCP 8888 SACP server, auth/trust/Safe Mode, `RemoteControllerBridge`, `RemotePrintFiles`, pinned Luban audit (`db573f5d`), and Orca HTTP 8080.
 - [ACCEPTANCE_AND_STATUS.md](docs/ACCEPTANCE_AND_STATUS.md) — Current v1.0.0 capability matrix, stock A400 reachability & source anchors, verified V3.2.0 hardware ledger, and on-machine smoke/acceptance checklist.
 
@@ -37,7 +37,7 @@ app (Android / Compose / Foreground Service / Lifecycle)
  ├── simulator          (simulator flavor only: synthetic SACP controller & job peer)
  ├── jobs               (Kotlin JVM: immutable JobArtifact, metadata, ExecutableLines)
  ├── remote             (Kotlin JVM: Luban UDP/TCP discovery, auth, upload, bridge, Orca HTTP)
- └── job-runtime        (shared: JobSession, XyCalibrationSession, FdmSetupSession, journals)
+ └── job-runtime        (shared: JobSession, XyCalibrationSession, journals)
       └── controller-runtime (shared: ControllerSession, workflow/calibration/maintenance sessions)
            └── controller-api (Kotlin JVM: typed effectful commands & calibration helpers)
 ```

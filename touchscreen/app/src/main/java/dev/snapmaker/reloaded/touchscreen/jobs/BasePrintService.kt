@@ -54,8 +54,6 @@ abstract class BasePrintService : Service() {
         protected set
     lateinit var hotendReplacement: HotendReplacementOwner
         protected set
-    lateinit var setup: FdmSetupOwner
-        protected set
     lateinit var emergencyStop: EmergencyStopOwner
         protected set
 
@@ -97,7 +95,6 @@ abstract class BasePrintService : Service() {
         manualCalibration = ManualCalibrationOwner(scope, leaseFactory("manual"), { foregroundFor("manual", it) })
         xyCalibration = XyCalibrationOwner(this, scope, leaseFactory("xyCalibration"), { foregroundFor("xyCalibration", it) })
         hotendReplacement = HotendReplacementOwner(scope, leaseFactory("hotendReplacement"), { foregroundFor("hotendReplacement", it) })
-        setup = FdmSetupOwner(this, scope, leaseFactory("setup"), { foregroundFor("setup", it) })
         emergencyStop = EmergencyStopOwner(
             scope,
             leaseFactory("emergency"),

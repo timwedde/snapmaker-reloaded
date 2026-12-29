@@ -142,11 +142,7 @@ internal fun ModuleReplacementPanel(service: MachinePrintService, connected: Boo
                         val head = state.guideHead
                         if (head != null) {
                             Text(stringResource(R.string.swap_guide_help))
-                            val guide = when (head.deviceId) {
-                                0 -> "manual"
-                                13 -> "setup"
-                                else -> "machiningSetup"
-                            }
+                            val guide = if (head.deviceId == 0) "manual" else "machiningSetup"
                             StockPrimaryButton({ select(guide) }, enabled = enabled) {
                                 Text(stringResource(if (head.deviceId == 0) R.string.swap_calibrate else R.string.swap_guide))
                             }

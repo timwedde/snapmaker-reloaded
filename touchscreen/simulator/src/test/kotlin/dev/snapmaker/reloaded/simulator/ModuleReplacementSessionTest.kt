@@ -123,7 +123,7 @@ class ModuleReplacementSessionTest {
                     confirmInventory()!!.join()
                     assertEquals(state.value.error, ModuleReplacementPhase.COMPLETE, state.value.phase)
                     if (old == next) assertNull(state.value.newHead)
-                    assertEquals(next, state.value.guideHead?.deviceId)
+                    assertEquals(next.takeUnless { it == 13 }, state.value.guideHead?.deviceId)
                 }
             }
         }

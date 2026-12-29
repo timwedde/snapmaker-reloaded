@@ -1,4 +1,4 @@
-# Calibration, Offsets & First-Use Setup (`A0:*`)
+# Calibration & Offsets (`A0:*`)
 
 Leading native reference: `controller/snapmaker/src/service/bed_level.cpp` & `module/toolhead_fdm.cpp`.
 
@@ -40,17 +40,12 @@ Leading native reference: `controller/snapmaker/src/service/bed_level.cpp` & `mo
 
 **Experimental.** Generator and simulator checks do not establish physical clearance, extrusion quality or measured alignment. Start hardware validation with a supervised 0.4/0.4 run. Check adhesion, tool changes, prime strips and the direction of each correction before saving offsets. Verify independently before testing mixed diameters.
 
-- `:jobs` builds Center stripe rulers for the 16 ordered combinations of 0.2, 0.4, 0.6 and 0.8 mm. Both onboarding and standalone calibration generate once before starting. The job journal retains the exact indexed artifact for recovery. No stock jobs or embedded thumbnails are needed. Compose draws the same model paths.
+- `:jobs` builds Center stripe rulers for the 16 ordered combinations of 0.2, 0.4, 0.6 and 0.8 mm. XY calibration generates the rulers once before starting. The job journal retains the exact indexed artifact for recovery. No stock jobs or embedded thumbnails are needed. Compose draws the same model paths.
 - T0 prints the base at 5 mm pitch. T1 prints the upper stripe at 4.92 mm pitch. The nominal centers coincide at zero. At index i the designed shift is −0.08 × i mm, cancelling a placement error of +0.08 × i mm. Hold the tabs down and the stripes facing you. One tab identifies X and two identify Y. Count from the tallest tooth toward the right for positive values. Compare the exposed margins on each side.
 - The session checks machine coordinates, homing and selected heat before the first job. Initial nozzle targets are 170–300°C and the bed target is 0–80°C. Each tool deposits a layer of min(0.20 mm, 60% of nozzle diameter). The writer assumes 1.75 mm filament and rectangular bead area. It uses absolute XYZ, relative E, 20 mm/s deposition, a 1 mm travel lift above the model layer and fresh two-pass prime strips on the bed. The workflow files depend on the session's preconditions and are unsuitable for standalone printing.
 - Clear both rulers and all strips before confirming the optional Nested frames print. Verification starts after leaving calibration mode and uses the original material targets. Five alternating frames use three perimeters each and six 0.2 mm layers. Inspect opposing gaps on the bed before lifting the separate frames. Both jobs request cooldown at the end.
 - Test geometry with `./gradlew :jobs:test --tests '*XyCalibrationFilesTest'`. App integration tests cover the correction workflow, cancellation and retention of verification artifacts for recovery.
 
-## Numeric Offsets & First-Use Dual-FDM Setup
+## Numeric Offsets
 
 - **Numeric offsets (`MaintainConfigParamsFragment`):** `A0:16` / `A0:15` / `A0:19` live Z (±0.5 mm; active nozzle moves Z at 5 mm/s idle/paused vs babystepping printing; inactive stores without moving; async `M500`) and `10:08` / `10:07` right-nozzle X/Y. Float-divide / float×1000-truncate quantization means `0.251 → 0.250`. Active-Z requires homing + motion guards; inactive-Z/XY require idle-only.
-- **First-use setup (`FdmSetupSession`, `A400GuideMilestoneFragment`, `LoadFilamentViewModel`, `SetUpZCalibrationFragment`):**
-  1. **Loading:** home, move `(375, 15, 25)` @ `6000 mm/min`, bed `65°C`, L `205°C` / R `220°C`, load `160 mm @ 240` + retract `16 mm @ 1500`; confirm drops each to `150°C`.
-  2. **Auto Z → Auto Bed:** both nozzles `150°C`, bed `65°C` (Z alone does not commit milestone).
-  3. **XY:** full calibration + optional verify.
-  - Shares one `ControllerSession` via `attach()`/`detach()`; milestones persist in prefs keyed by non-zero `01:21` machine serial; admission checks `AC:07 == [208]` first.

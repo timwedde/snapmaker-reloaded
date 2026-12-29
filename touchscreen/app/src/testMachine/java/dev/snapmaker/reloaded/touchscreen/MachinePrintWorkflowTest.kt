@@ -50,7 +50,7 @@ class MachinePrintWorkflowTest {
     }
     @get:Rule val chain: RuleChain = RuleChain.outerRule(fixture).around(compose)
 
-    @Test fun moduleAssistantKeepsReplacementInstructionsAcrossRecreationAndOpensNewHeadSetup() {
+    @Test fun moduleAssistantKeepsReplacementInstructionsAcrossRecreationAndReturnsHomeWithDualHead() {
         connectMachine()
         val machine = service.get()
         compose.runOnIdle { machine.disconnectMachine() }
@@ -80,11 +80,7 @@ class MachinePrintWorkflowTest {
         compose.clickStock("Next")
         compose.clickStock("Restart")
         compose.clickStock("Confirm")
-        compose.clickStock("Initialization")
-        compose.waitUntil(10000) {
-            compose.pumpUi()
-            machine.setup.session.value?.state?.value?.stage == dev.snapmaker.reloaded.job.FdmSetupStage.LOADING
-        }
+        compose.clickStock("Home Screen")
         assertEquals(1, machine.requests.count { it.attribute == 0 && it.commandSet == 1 && it.commandId == 0x3d })
         assertEquals(1, machine.requests.count { it.attribute == 0 && it.commandSet == 1 && it.commandId == 3 })
     }

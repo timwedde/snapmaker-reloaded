@@ -71,12 +71,6 @@ internal fun ComposeContentTestRule.stockCalibration(kind: String, grid: Int = 3
     }
     clickStock("Start")
 }
-internal fun ComposeContentTestRule.stockAssistant(title: String) {
-    stockSettings()
-    clickStock(if (title == "Replace Hot End") "Module Assistant" else "Maintenance")
-    if (title != "Replace Hot End") onNodeWithContentDescription("More").performClick()
-    clickStock(title)
-}
 internal fun ComposeContentTestRule.stockParameters() {
     stockSettings(); clickStock("Maintenance"); clickStock("3D Printing Calibration Parameters")
 }

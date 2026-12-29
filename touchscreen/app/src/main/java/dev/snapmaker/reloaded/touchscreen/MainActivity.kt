@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
             if (model.state.value.idleGuide()?.key != guide.key || job == null ||
                 job.owner.busy.value || job.owner.hasRecord.value || job.owner.recoveryMode.value) return
             offered = guide.key
-            openSetup(guide.route)
+            openSetup("machiningSetup")
         }
 
         if (active) pages.SaveableStateProvider(AppPage.HOME) {

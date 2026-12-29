@@ -41,7 +41,7 @@ fun XyCalibrationPanel(owner: XyCalibrationOwner, connect: (action: () -> Unit) 
         headerActionsInHeader = true,
     ) {
         if (state.phase == dev.snapmaker.reloaded.job.XyCalibrationPhase.READY) Text(stringResource(R.string.xy_help))
-        XyCalibrationWorkflow(state, owner, true, hasSession, recalibrate = { owner.close(); back() }, initialMaterial = initialMaterial, initialTargets = initialTargets)
+        XyCalibrationWorkflow(state, owner, hasSession, recalibrate = { owner.close(); back() }, initialMaterial = initialMaterial, initialTargets = initialTargets)
         fixtures(state)
         if (!LocalManagedConnection.current) Text(stringResource(R.string.xy_close_help))
     }

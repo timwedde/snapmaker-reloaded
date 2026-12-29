@@ -23,41 +23,19 @@ import dev.snapmaker.reloaded.touchscreen.StockPrimaryButton
 import dev.snapmaker.reloaded.touchscreen.StockSecondaryButton
 import dev.snapmaker.reloaded.touchscreen.R
 
-/** Actions are dispatched by the service owner; this UI only retains operator drafts. */
-interface XyCalibrationActions {
-    fun prepare(targets: XyHeatingTargets, cleanupConfirmed: Boolean, nozzlesConfirmed: Boolean, bedConfirmed: Boolean)
-    fun startCalibrationPrint()
-    fun setNozzleTemperature(extruder: Extruder, target: Int)
-    fun setBedTemperature(target: Int)
-    fun prepareFilament()
-    fun loadFilament(extruder: Extruder)
-    fun pausePrint()
-    fun resumePrint()
-    fun stopPrint()
-    fun reviewCalibrationPrint()
-    fun selectCorrection(x: Int, y: Int)
-    fun applyCorrection()
-    fun exitCalibration()
-    fun startVerification()
-    fun reviewVerification()
-    fun finish()
-    fun cancel()
-}
-
 private enum class XyDialog { PREPARE, VERIFY, RETRY, CANCEL, STOP }
 
 @Composable
-fun XyCalibrationWorkflow(state: XyCalibrationState, actions: XyCalibrationActions,
-    enabled: Boolean, sessionOpen: Boolean, uncertain: Boolean = false,
-    recalibrate: (() -> Unit)? = null, initialMaterial: XyCalibrationMaterial = XyCalibrationMaterial.PLA, initialTargets: XyHeatingTargets = XyHeatingTargets.PLA) {
+fun XyCalibrationWorkflow(state: XyCalibrationState, actions: XyCalibrationOwner,
+    sessionOpen: Boolean,
+    recalibrate: () -> Unit, initialMaterial: XyCalibrationMaterial = XyCalibrationMaterial.PLA, initialTargets: XyHeatingTargets = XyHeatingTargets.PLA) {
     var confirmation by rememberSaveable { mutableStateOf<XyDialog?>(null) }
     var cleanupConfirmed by rememberSaveable { mutableStateOf(false) }
     var nozzlesConfirmed by rememberSaveable { mutableStateOf(false) }
     var bedConfirmed by rememberSaveable { mutableStateOf(false) }
     var visualChecked by rememberSaveable { mutableStateOf(false) }
-    val available = enabled && state.connected && !state.busy
-    val normal = available && !uncertain
-    val ready = normal && state.phase == XyCalibrationPhase.READY
+    val available = state.connected && !state.busy
+    val ready = available && state.phase == XyCalibrationPhase.READY
     val targets = initialTargets
     val printing = state.phase in setOf(XyCalibrationPhase.PRINTING, XyCalibrationPhase.VERIFYING)
     val cancellable = available && state.phase !in setOf(XyCalibrationPhase.CANCELLED, XyCalibrationPhase.FINISHED) &&
@@ -81,7 +59,7 @@ fun XyCalibrationWorkflow(state: XyCalibrationState, actions: XyCalibrationActio
                 when (kind) {
                     XyDialog.PREPARE -> actions.prepare(targets, cleanupConfirmed, nozzlesConfirmed, bedConfirmed)
                     XyDialog.VERIFY -> { visualChecked = false; actions.startVerification() }
-                    XyDialog.RETRY -> recalibrate?.invoke()
+                    XyDialog.RETRY -> recalibrate()
                     XyDialog.CANCEL -> actions.cancel()
                     XyDialog.STOP -> actions.stopPrint()
                 }
@@ -89,8 +67,8 @@ fun XyCalibrationWorkflow(state: XyCalibrationState, actions: XyCalibrationActio
             onDismiss = { confirmation = null },
             confirmEnabled = when (kind) {
                 XyDialog.PREPARE -> ready && cleanupConfirmed && nozzlesConfirmed && bedConfirmed
-                XyDialog.VERIFY -> normal && state.phase == XyCalibrationPhase.EXITED
-                XyDialog.RETRY -> normal && state.phase == XyCalibrationPhase.CHECK_RESULT
+                XyDialog.VERIFY -> available && state.phase == XyCalibrationPhase.EXITED
+                XyDialog.RETRY -> available && state.phase == XyCalibrationPhase.CHECK_RESULT
                 XyDialog.CANCEL, XyDialog.STOP -> available
             },
             textContent = {
@@ -113,7 +91,7 @@ fun XyCalibrationWorkflow(state: XyCalibrationState, actions: XyCalibrationActio
     }
 
     if (state.phase == XyCalibrationPhase.ADJUSTING) {
-        XyCorrectionRuler(state, normal, actions)
+        XyCorrectionRuler(state, available, actions)
         ControllerFaults(state.faults)
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (cancellable) StockSecondaryButton({ confirmation = XyDialog.CANCEL }) { Text(stringResource(R.string.calibration_cancel)) }
@@ -141,7 +119,7 @@ fun XyCalibrationWorkflow(state: XyCalibrationState, actions: XyCalibrationActio
                 StockPrimaryButton(onClick = { confirmation = XyDialog.PREPARE }, enabled = ready) { Text(stringResource(R.string.xy_prepare)) }
             }
             if (state.phase == XyCalibrationPhase.HEATING) {
-                StockPrimaryButton(actions::startCalibrationPrint, enabled = normal && state.temperaturesReady) { Text(stringResource(R.string.xy_start)) }
+                StockPrimaryButton(actions::startCalibrationPrint, enabled = available && state.temperaturesReady) { Text(stringResource(R.string.xy_start)) }
             }
             if (printing || state.phase == XyCalibrationPhase.UNKNOWN) {
                 Text(stringResource(R.string.xy_job_report, stringResource(when (state.job.phase) {
@@ -161,35 +139,35 @@ fun XyCalibrationWorkflow(state: XyCalibrationState, actions: XyCalibrationActio
                 }), state.job.servedThroughLine?.toString() ?: "—"))
                 if (printing && state.job.phase == JobPhase.WORKING) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StockSecondaryButton(actions::pausePrint, enabled = normal) { Text(stringResource(R.string.xy_pause)) }
+                        StockSecondaryButton(actions::pausePrint, enabled = available) { Text(stringResource(R.string.xy_pause)) }
                     }
                 }
-                if (printing && state.job.phase == JobPhase.PAUSED) StockPrimaryButton(actions::resumePrint, enabled = normal) { Text(stringResource(R.string.xy_resume)) }
+                if (printing && state.job.phase == JobPhase.PAUSED) StockPrimaryButton(actions::resumePrint, enabled = available) { Text(stringResource(R.string.xy_resume)) }
                 if (state.job.phase !in setOf(JobPhase.EMPTY, JobPhase.READY, JobPhase.STOPPED, JobPhase.COMPLETED)) {
                     StockSecondaryButton(onClick = { confirmation = XyDialog.STOP }, enabled = available) { Text(stringResource(R.string.xy_stop)) }
                     Text(stringResource(R.string.xy_stop_help))
                 }
                 if (printing && state.job.phase == JobPhase.COMPLETED) StockPrimaryButton(onClick = {
                     if (state.phase == XyCalibrationPhase.PRINTING) actions.reviewCalibrationPrint() else actions.reviewVerification()
-                }, enabled = normal) { Text(stringResource(if (state.phase == XyCalibrationPhase.PRINTING) R.string.xy_review else R.string.xy_check)) }
+                }, enabled = available) { Text(stringResource(if (state.phase == XyCalibrationPhase.PRINTING) R.string.xy_review else R.string.xy_check)) }
             }
             if (state.phase == XyCalibrationPhase.APPLIED) {
-                StockPrimaryButton(actions::exitCalibration, enabled = normal) { Text(stringResource(R.string.xy_exit)) }
+                StockPrimaryButton(actions::exitCalibration, enabled = available) { Text(stringResource(R.string.xy_exit)) }
             }
             if (state.phase == XyCalibrationPhase.EXITED) {
                 Text(stringResource(R.string.xy_verify_help))
                 if (state.fdm?.extruders?.all { it.nozzleDiameter == 0.4 } == true)
-                    StockPrimaryButton(onClick = { confirmation = XyDialog.VERIFY }, enabled = normal) { Text(stringResource(R.string.xy_verify)) }
+                    StockPrimaryButton(onClick = { confirmation = XyDialog.VERIFY }, enabled = available) { Text(stringResource(R.string.xy_verify)) }
                 StockCheckRow(visualChecked, R.string.xy_alignment_review) { visualChecked = it }
-                StockSecondaryButton(actions::finish, enabled = normal && visualChecked) { Text(stringResource(R.string.xy_skip)) }
+                StockSecondaryButton(actions::finish, enabled = available && visualChecked) { Text(stringResource(R.string.xy_skip)) }
             }
             if (state.phase == XyCalibrationPhase.CHECK_RESULT) {
                 Text(stringResource(R.string.guide_calibration_a400_leveling_xy_observe_check_model_title), style = MaterialTheme.typography.titleLarge)
                 StockCheckRow(visualChecked, R.string.xy_visual_check) { visualChecked = it }
-                if (recalibrate != null) StockSecondaryButton({ confirmation = XyDialog.RETRY }, enabled = normal) {
+                StockSecondaryButton({ confirmation = XyDialog.RETRY }, enabled = available) {
                     Text(stringResource(R.string.guide_xy_recalibrate))
                 }
-                StockPrimaryButton(actions::finish, enabled = normal && visualChecked) { Text(stringResource(R.string.xy_finish)) }
+                StockPrimaryButton(actions::finish, enabled = available && visualChecked) { Text(stringResource(R.string.xy_finish)) }
             }
             if (cancellable) StockSecondaryButton(onClick = { confirmation = XyDialog.CANCEL }) { Text(stringResource(R.string.calibration_cancel)) }
         } }
@@ -213,7 +191,7 @@ fun XyCalibrationWorkflow(state: XyCalibrationState, actions: XyCalibrationActio
                 }
             }
             if (printing && state.job.phase in setOf(JobPhase.WORKING, JobPhase.PAUSED)) {
-                val adjustmentsEnabled = normal && !state.job.emergencyStopReported
+                val adjustmentsEnabled = available && !state.job.emergencyStopReported
                 state.fdm?.extruders?.sortedBy { it.index }?.forEach { nozzle ->
                     val extruder = Extruder.entries.single { it.wireValue == nozzle.index }
                     AdjustmentEditor(stringResource(if (extruder == Extruder.LEFT) R.string.adjustment_left_temperature else R.string.adjustment_right_temperature),

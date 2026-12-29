@@ -88,7 +88,7 @@ fun ZCalibrationPanel(owner: ZCalibrationOwner, connect: (action: () -> Unit) ->
         { confirmClose = false },
     )
     WorkflowPanelScaffold(
-        title = R.string.fdm_setup_z_title,
+        title = R.string.z_calibration_title,
         back = back,
         hasSession = hasSession,
         busy = state.busy,

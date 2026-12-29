@@ -14,7 +14,7 @@
     <string name="emergency_fixture_release">Simulate button release</string>
     <string name="emergency_fixture_press">Simulate button press</string>
     <string name="emergency_fixture_help">Button input is synthetic. Releasing it leaves the reported emergency controller mode in place. Reconnect after restart creates a fresh peer; no power or physical safety is modeled.</string>
-    <string name="fdm_setup_filament_fixture">Simulate filament inserted</string>
+    <string name="simulate_filament_inserted">Simulate filament inserted</string>
     <string name="hotend_connect">Connect replacement simulator</string>
     <string name="hotend_disconnected">Connect the simulator to begin.</string>
     <string name="hotend_reconnect_help">Restart was requested. Open a fresh simulated connection to identify the nozzles.</string>

@@ -433,7 +433,7 @@ class MachinePrintServiceTest {
         assertEquals(1, service.opens.get())
     }
 
-    @Test fun moduleReplacementRetainsLeaseAndRestartsSetupForNewDualHead() {
+    @Test fun moduleReplacementRetainsLeaseThroughDualHeadReplacement() {
         service.coldHead = 0
         connect()
         activate("moduleReplacement")
@@ -460,15 +460,8 @@ class MachinePrintServiceTest {
         assertEquals(13, replacement.state.value.newHead?.deviceId)
         replacement.confirmInventory()
         settled(ModuleReplacementPhase.COMPLETE)
-        val serial = service.connection.state.value.snapshot!!.product.serialNumber
-        val progress = dev.snapmaker.reloaded.touchscreen.jobs.FdmSetupPreferences(application)
-        kotlinx.coroutines.runBlocking { progress.write(
-            dev.snapmaker.reloaded.job.FdmSetupKey(serial, replacement.state.value.newHead!!.serialNumber),
-            dev.snapmaker.reloaded.job.FdmSetupMilestone.COMPLETE) }
-        activate("setup")
-        await { !service.setup.busy.value }
-        assertEquals(service.setup.error.value, dev.snapmaker.reloaded.job.FdmSetupStage.LOADING,
-            service.setup.session.value?.state?.value?.stage)
+        assertNull(replacement.state.value.guideHead)
+        activate("files")
         assertEquals(2, service.opens.get())
         assertEquals(1, service.requests.count { it.attribute == 0 && it.commandSet == 1 && it.commandId == 0x3d })
         assertEquals(1, service.requests.count { it.attribute == 0 && it.commandSet == 1 && it.commandId == 3 })

@@ -76,7 +76,7 @@ internal fun MachiningSetupPanel(machine: MachiningMachine?, back: () -> Unit) {
                     StockSecondaryButton({
                         prefs.edit { remove(plan.key) }
                         step = plan.steps.first()
-                    }, enabled = machine.idle) { Text(stringResource(R.string.fdm_setup_restart)) }
+                    }, enabled = machine.idle) { Text(stringResource(R.string.machining_setup_restart)) }
                 }
             }
             if (machine.busy) LinearProgressIndicator(Modifier.fillMaxWidth())

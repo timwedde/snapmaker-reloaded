@@ -11,9 +11,6 @@ import dev.snapmaker.reloaded.protocol.SacpStreamDecoder
 import dev.snapmaker.reloaded.simulator.SimulatedJobController
 import dev.snapmaker.reloaded.simulator.SimulatedRecoveryRecord
 import dev.snapmaker.reloaded.touchscreen.jobs.PrintOwner
-import dev.snapmaker.reloaded.touchscreen.jobs.FdmSetupOwner
-import dev.snapmaker.reloaded.touchscreen.jobs.FdmSetupPreferences
-import dev.snapmaker.reloaded.touchscreen.jobs.XyCalibrationActions
 import dev.snapmaker.reloaded.touchscreen.jobs.XyCalibrationOwner
 import dev.snapmaker.reloaded.touchscreen.jobs.advanceSimulatedXyPrint
 import kotlinx.coroutines.*
@@ -30,10 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class XyCalibrationRecoveryTest {
-    @Test fun verificationIntentPrecedesStartAndUnknownCloseRetainsRecoverableArtifact() = verifyRecovery(false)
-    @Test fun setupVerificationUsesTheSameDurableIntentAndRecoverableArtifact() = verifyRecovery(true)
-
-    private fun verifyRecovery(setup: Boolean) = runBlocking {
+    @Test fun verificationIntentPrecedesStartAndUnknownCloseRetainsRecoverableArtifact() = runBlocking {
         withTimeout(60000) {
             Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
                 val app = ApplicationProvider.getApplicationContext<Application>()
@@ -62,36 +56,22 @@ class XyCalibrationRecoveryTest {
                         }
                     }
                 }
-                val setupOwner = if (setup) {
-                    FdmSetupPreferences(app).write(dev.snapmaker.reloaded.job.FdmSetupKey(123, 7), FdmSetupMilestone.Z_AND_BED)
-                    FdmSetupOwner(app, scope, { ControllerLease.owned(scope, transport) }, foreground = {})
-                } else null
-                val standalone = if (!setup) XyCalibrationOwner(app, scope, { ControllerLease.owned(scope, transport) }, foreground = {}) else null
-                val owner: XyCalibrationActions = setupOwner ?: checkNotNull(standalone)
-                fun xyState() = setupOwner?.session?.value?.xy?.state ?: checkNotNull(standalone).state
-                fun coreAction(block: suspend (XyCalibrationSession) -> Unit) {
-                    if (setupOwner != null) setupOwner.perform { block(xy) } else checkNotNull(standalone).perform(block)
-                }
+                val owner = XyCalibrationOwner(app, scope, { ControllerLease.owned(scope, transport) }, foreground = {})
                 var recovered: PrintOwner? = null
                 suspend fun perform(action: () -> Unit) {
                     withContext(dispatcher) { action() }
-                    if (setupOwner != null) {
-                        setupOwner.busy.first { !it }
-                        assertNull(setupOwner.error.value)
-                    } else {
-                        checkNotNull(standalone).state.first { !it.busy }
-                        assertNull(standalone.state.value.error)
-                    }
+                    owner.state.first { !it.busy }
+                    assertNull(owner.state.value.error)
                 }
                 try {
-                    perform { if (setupOwner != null) setupOwner.connect() else checkNotNull(standalone).connect() }
+                    perform(owner::connect)
                     perform { owner.prepare(XyHeatingTargets.PLA, true, true, true) }
                     peer.simulateNozzleTemperature(0, 210.0); peer.simulateNozzleTemperature(1, 210.0)
                     peer.simulateBedTemperature(0, 60.0)
-                    perform { coreAction { it.refresh() } }
+                    perform { owner.perform { it.refresh() } }
                     perform(owner::startCalibrationPrint)
-                    xyState().first { it.job.phase == JobPhase.WORKING }
-                    perform { coreAction { core ->
+                    owner.state.first { it.job.phase == JobPhase.WORKING }
+                    perform { owner.perform { core ->
                         do { advanceSimulatedXyPrint(peer, core, Dispatchers.IO) } while (!peer.state.value.completed)
                     } }
                     perform(owner::reviewCalibrationPrint)
@@ -99,12 +79,12 @@ class XyCalibrationRecoveryTest {
                     perform(owner::applyCorrection)
                     perform(owner::exitCalibration)
                     perform(owner::startVerification)
-                    xyState().first { it.job.phase == JobPhase.WORKING }
+                    owner.state.first { it.job.phase == JobPhase.WORKING }
                     val record = requireNotNull(journal.read())
                     assertEquals("calibrationXY.gcode", record.identity.fileName)
                     assertEquals(2, starts.get())
-                    perform { if (setupOwner != null) setupOwner.close() else checkNotNull(standalone).close() }
-                    assertFalse(setupOwner?.hasSession?.value ?: checkNotNull(standalone).hasSession.value)
+                    perform(owner::close)
+                    assertFalse(owner.hasSession.value)
                     assertEquals(record, journal.read())
                     assertEquals(record.identity, JobArtifact.open(root.resolve(record.artifactId)).identity)
                     personal.validateIdentity()

@@ -24,7 +24,7 @@ internal fun resetRemoteSettings(files: Path) {
 internal fun resetTouchscreen(app: ArtisanApplication) {
     resetRemoteSettings(app.filesDir.toPath())
     for (name in listOf("welcome", "developer", "machine-name", "wifi-passwords", "bed-leveling",
-        "nozzle-calibration", "fdm-setup-progress", "machining-setup", "camera-references")) {
+        "nozzle-calibration", "machining-setup", "camera-references")) {
         check(app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit())
     }
     // CameraStorage keeps one AtomicFile per head outside SharedPreferences.

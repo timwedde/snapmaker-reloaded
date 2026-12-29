@@ -6,26 +6,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.snapmaker.reloaded.job.FdmSetupKey
-import dev.snapmaker.reloaded.job.FdmSetupMilestone
 import dev.snapmaker.reloaded.job.JobPhase
 import dev.snapmaker.reloaded.machine.ConnectionState
 import dev.snapmaker.reloaded.machine.DashboardState
 import dev.snapmaker.reloaded.protocol.ControllerMode
 import dev.snapmaker.reloaded.protocol.ModuleInfo
-import dev.snapmaker.reloaded.touchscreen.jobs.FdmSetupPreferences
 import dev.snapmaker.reloaded.touchscreen.machining.*
 
-internal data class HomeGuide(val serial: Long, val head: ModuleInfo, val plan: MachiningSetup?) {
-    val key = plan?.key ?: "$serial:13:${head.serialNumber}"
-    val route = if (plan == null) "setup" else "machiningSetup"
+internal data class HomeGuide(val head: ModuleInfo, val plan: MachiningSetup) {
+    val key get() = plan.key
 }
 
 internal fun homeGuide(serial: Long, modules: List<ModuleInfo>): HomeGuide? {
-    val head = modules.activeHead() ?: return null
-    if (serial <= 0 || head.serialNumber <= 0) return null
-    val plan = if (head.deviceId == 13) null else MachiningSetup.from(serial, modules) ?: return null
-    return HomeGuide(serial, head, plan)
+    val plan = MachiningSetup.from(serial, modules) ?: return null
+    return HomeGuide(checkNotNull(modules.activeHead()), plan)
 }
 
 internal fun DashboardState.idleGuide(): HomeGuide? {
@@ -40,14 +34,7 @@ internal fun DashboardState.idleGuide(): HomeGuide? {
 
 private enum class GuideOffer { START, RESUME }
 
-private suspend fun HomeGuide.offer(context: Context): GuideOffer? {
-    if (plan == null) {
-        return when (FdmSetupPreferences(context).read(FdmSetupKey(serial, head.serialNumber))) {
-            FdmSetupMilestone.NONE -> GuideOffer.START
-            FdmSetupMilestone.COMPLETE -> null
-            else -> GuideOffer.RESUME
-        }
-    }
+private fun HomeGuide.offer(context: Context): GuideOffer? {
     val prefs = context.getSharedPreferences("machining-setup", Context.MODE_PRIVATE)
     return when (plan.resume(prefs.getString(plan.key, null), prefs.getString(plan.configurationKey, null))) {
         SetupStep.COMPLETE -> null

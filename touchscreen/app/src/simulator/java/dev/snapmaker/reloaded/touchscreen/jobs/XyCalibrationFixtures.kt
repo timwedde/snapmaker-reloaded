@@ -36,7 +36,7 @@ fun XyCalibrationFixtures(state: XyCalibrationState, simulateTargets: () -> Unit
             }
         if (guide.step == FilamentRefillStep.INSERT)
             OutlinedButton({ simulateFilamentPresence(true) }, enabled = available) {
-                Text(stringResource(R.string.fdm_setup_filament_fixture))
+                Text(stringResource(R.string.simulate_filament_inserted))
             }
         Text(stringResource(R.string.filament_sensor_simulation_help))
     }
