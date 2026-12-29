@@ -1,0 +1,1635 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Artisan · FDM workflow study</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        14px -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+    }
+    #study {
+      max-width: 1280px;
+      margin: auto;
+    }
+    #glass {
+      width: 100%;
+      aspect-ratio: 8/5;
+      overflow: hidden;
+      position: relative;
+    }
+    #panel {
+      --ink: #172239;
+      --dim: #57657a;
+      --blue: #234ff2;
+      --pale: #eaf0ff;
+      --line: #dce1ea;
+      --paper: #f0f3f8;
+      --green: #107459;
+      --hot: #b64a0a;
+      --red: #c13336;
+      font:
+        22px/1.26 -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+      letter-spacing: -0.3px;
+      background: var(--paper);
+      color: var(--ink);
+      width: 1280px;
+      height: 800px;
+      position: relative;
+      transform-origin: top left;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: none;
+      font-variant-numeric: tabular-nums;
+    }
+    button {
+      color: inherit;
+      background: none;
+      border: 0;
+      cursor: pointer;
+      font: inherit;
+      letter-spacing: inherit;
+      touch-action: manipulation;
+    }
+    button:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+    button:active:not(:disabled) {
+      filter: brightness(0.91);
+    }
+    button:focus-visible {
+      outline: 4px solid #e89120;
+      outline-offset: -4px;
+    }
+    #panel button {
+      min-height: 60px;
+      font-weight: 600;
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      padding: 0 20px;
+      border-radius: 14px;
+      flex-shrink: 0;
+    }
+    svg {
+      display: block;
+      flex-shrink: 0;
+    }
+    header,
+    nav,
+    .row,
+    .spread,
+    .stack,
+    .center,
+    .column,
+    .stat {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .stack,
+    .column,
+    .stat {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .center {
+      justify-content: center;
+    }
+    .spread {
+      justify-content: space-between;
+    }
+    .fill {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 38px;
+      letter-spacing: -1.55px;
+      line-height: 1.12;
+    }
+    h2 {
+      font-size: 30px;
+      letter-spacing: -1px;
+    }
+    h3 {
+      font-size: 24px;
+      letter-spacing: -0.55px;
+    }
+    small,
+    .muted {
+      color: var(--dim);
+      font-size: 19px;
+      font-weight: 450;
+    }
+    .caption {
+      font-size: 16px;
+      letter-spacing: 1.7px;
+      font-weight: 700;
+      color: var(--dim);
+      text-transform: uppercase;
+    }
+    header {
+      height: 92px;
+      flex: none;
+      background: white;
+      border-bottom: 1px solid var(--line);
+      padding: 0 34px;
+      gap: 22px;
+    }
+    .brand {
+      font-size: 31px;
+      letter-spacing: -1.4px;
+      font-weight: 740;
+      gap: 12px;
+    }
+    .state {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--green);
+      font-size: 20px;
+      font-weight: 600;
+    }
+    .state:before {
+      content: "";
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .rule {
+      width: 1px;
+      height: 29px;
+      background: var(--line);
+    }
+    #panel .readout {
+      padding: 0 12px;
+      gap: 11px;
+      text-align: left;
+      justify-content: flex-start;
+    }
+    .readout b {
+      font-size: 23px;
+    }
+    .readout small {
+      display: block;
+      font-size: 16px;
+    }
+    .heating {
+      color: var(--hot);
+    }
+    nav {
+      background: white;
+      border-top: 1px solid var(--line);
+      height: 94px;
+      padding: 12px 30px;
+      gap: 18px;
+    }
+    #panel nav button {
+      flex: 1;
+      height: 68px;
+      color: var(--dim);
+      font-size: 23px;
+    }
+    #panel nav .active,
+    .chosen {
+      background: var(--pale);
+      color: var(--blue);
+    }
+    main {
+      padding: 26px 32px;
+      display: flex;
+      gap: 24px;
+      min-height: 0;
+      flex: 1;
+    }
+    .card {
+      background: #fff;
+      border-radius: 22px;
+      border: 1px solid var(--line);
+      overflow: hidden;
+      padding: 28px;
+      box-shadow: 0 3px 4px #27395704;
+    }
+    .soft {
+      background: var(--paper);
+    }
+    .white {
+      background: white;
+    }
+    .primary {
+      color: white;
+      background: var(--blue);
+    }
+    #panel .cta {
+      height: 76px;
+      font-size: 25px;
+    }
+    #panel .outline {
+      box-shadow: inset 0 0 0 2px var(--line);
+    }
+    #panel .pick {
+      background: var(--pale);
+      box-shadow: inset 0 0 0 2px var(--blue);
+      color: var(--blue);
+    }
+    .red {
+      color: var(--red);
+      background: #fff0ef;
+    }
+    .danger {
+      background: var(--red);
+      color: white;
+    }
+    #panel .ok:disabled {
+      opacity: 1;
+    }
+    .blue {
+      color: var(--blue);
+    }
+    #panel .seg {
+      background: #edf1f7;
+      display: flex;
+      border-radius: 15px;
+      gap: 4px;
+      padding: 5px;
+    }
+    #panel .seg button {
+      flex: 1;
+      min-height: 54px;
+      padding: 0 21px;
+      color: var(--dim);
+      font-size: 20px;
+      border-radius: 11px;
+    }
+    #panel .seg .sel {
+      background: #fff;
+      box-shadow: 0 1px 5px #14214124;
+      color: var(--ink);
+    }
+    #panel .list {
+      width: 592px;
+      gap: 0;
+      padding: 24px 24px 14px;
+    }
+    #panel .crumb {
+      height: 62px;
+      gap: 9px;
+      font-size: 19px;
+      color: var(--dim);
+      justify-content: flex-start;
+      padding: 0 4px;
+    }
+    #panel .files {
+      overflow-y: auto;
+      scrollbar-width: thin;
+      flex: 1;
+      min-height: 0;
+    }
+    #panel .file {
+      width: 100%;
+      height: 78px;
+      justify-content: flex-start;
+      text-align: left;
+      padding: 0 17px;
+      gap: 18px;
+      font-size: 22px;
+      border-radius: 15px;
+    }
+    .file small {
+      display: block;
+      font-size: 18px;
+      margin-top: 5px;
+      letter-spacing: 0;
+    }
+    .file .name {
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #panel .crumb:disabled {
+      opacity: 1;
+    }
+    #panel .file:not(.pick) {
+      border-top: 1px solid #e7ebf2;
+      border-radius: 0;
+    }
+    #panel .file.pick + button {
+      border-top: 0;
+    }
+    .tile {
+      border-radius: 13px;
+      width: 54px;
+      height: 54px;
+      display: grid;
+      place-items: center;
+      background: var(--paper);
+      color: #516484;
+    }
+    .pick .tile {
+      background: white;
+      color: var(--blue);
+    }
+    #panel .setup {
+      padding: 0;
+      gap: 0;
+    }
+    .hero {
+      height: 206px;
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(142deg, #f8faff, #e3ebfd);
+      border-bottom: 1px solid var(--line);
+    }
+    .hero svg {
+      width: 100%;
+      height: 100%;
+    }
+    .hero .tag {
+      position: absolute;
+      top: 20px;
+      left: 22px;
+      color: #30416b;
+      display: flex;
+      gap: 7px;
+      align-items: center;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    .tag svg {
+      width: 22px;
+      height: 22px;
+    }
+    .meta {
+      padding: 19px 26px 24px;
+      gap: 9px;
+    }
+    .meta .row {
+      color: var(--dim);
+      font-size: 20px;
+      gap: 10px;
+    }
+    .meta h2 {
+      flex-shrink: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #panel .zone {
+      height: 76px;
+      flex: 1;
+      padding: 0 14px;
+    }
+    .divider {
+      height: 1px;
+      background: var(--line);
+    }
+    .stat {
+      gap: 4px;
+    }
+    .stat b {
+      font-size: 30px;
+    }
+    #panel .num {
+      font-size: 54px;
+      letter-spacing: -2px;
+      line-height: 1.1;
+      font-weight: 650;
+    }
+    #panel .big {
+      font-size: 78px;
+      letter-spacing: -3px;
+      font-weight: 680;
+      line-height: 1;
+    }
+    #panel .wide {
+      width: 100%;
+    }
+    #panel .rowbtn {
+      justify-content: space-between;
+      padding: 18px 22px;
+      text-align: left;
+    }
+    #panel .control {
+      height: 96px;
+      font-size: 26px;
+    }
+    .pad {
+      display: grid;
+      grid-template-columns: repeat(3, 105px);
+      grid-template-rows: repeat(3, 90px);
+      gap: 10px;
+    }
+    #panel .pad button,
+    #panel .axis button {
+      background: var(--pale);
+      color: var(--blue);
+      font-size: 26px;
+    }
+    #panel .axis button {
+      width: 115px;
+      height: 110px;
+    }
+    .axis {
+      gap: 12px;
+      text-align: center;
+    }
+    .illustration {
+      display: grid;
+      place-items: center;
+      flex: 1;
+      min-height: 0;
+    }
+    #panel .step {
+      font-size: 36px;
+      width: 84px;
+      height: 80px;
+    }
+    #panel .dialog {
+      width: 620px;
+      max-height: 760px;
+      padding: 32px;
+      gap: 22px;
+      box-shadow: 0 18px 80px #01143238;
+    }
+    .scrim {
+      position: absolute;
+      inset: 0;
+      background: #101b337d;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--foreground, #606d83);
+      padding: 10px 0;
+    }
+    .toolbar button {
+      padding: 7px 10px;
+      border: 1px solid var(--border, #bec5d0);
+      border-radius: 7px;
+    }
+    .toolbar span {
+      font-weight: 600;
+      margin-right: auto;
+    }
+    #panel .job {
+      padding: 0;
+      gap: 0;
+    }
+    .progress {
+      background: #e4e9f4;
+      height: 14px;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .progress div {
+      background: var(--blue);
+      height: 100%;
+      border-radius: 10px;
+    }
+    #panel .bedmap {
+      display: grid;
+      padding: 20px;
+      gap: 10px;
+      background: #e8eefb;
+      border: 2px solid #aebfe5;
+      border-radius: 17px;
+      width: 315px;
+      height: 315px;
+    }
+    .bedmap i {
+      background: white;
+      place-self: center;
+      border-radius: 100%;
+      width: 68%;
+      aspect-ratio: 1;
+      border: 2px solid #a8b7d5;
+    }
+    .bedmap .mapped {
+      background: #345af1;
+      border-color: #345af1;
+    }
+    #panel .label {
+      font-size: 19px;
+      font-weight: 600;
+    }
+    #panel .keypad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 9px;
+    }
+    #panel .keypad button {
+      font-size: 27px;
+    }
+    #panel .tip {
+      border-radius: 14px;
+      padding: 17px 20px;
+      background: #fff2dc;
+      color: #81400f;
+      font-size: 20px;
+      line-height: 1.35;
+    }
+    #panel .ok {
+      color: var(--green);
+      background: #e3f6ed;
+    }
+    #panel .detail {
+      line-height: 1.4;
+      color: var(--dim);
+      font-size: 21px;
+    }
+  </style>
+  <div id="study">
+    <div id="glass"><div id="panel"></div></div>
+    <div class="toolbar">
+      <span>FDM study · simulated printer</span
+      ><button data-a="reset">Reset</button
+      ><button data-a="demo">Jump to print</button
+      ><button data-a="finish">Finish print</button>
+    </div>
+  </div>
+  <script>
+    const panel = document.getElementById("panel"),
+      glass = document.getElementById("glass");
+    new ResizeObserver(
+      () => (panel.style.transform = "scale(" + glass.clientWidth / 1280 + ")"),
+    ).observe(glass);
+    const paths = {
+      files:
+        "M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z M3 10h18",
+      gcode: "M3 7l9-5 9 5-9 5z M3 12l9 5 9-5 M3 17l9 5 9-5",
+      move: "M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4",
+      filament:
+        "M11 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18M11 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8M11 21h11v-4",
+      nozzle: "M6 3h12v5H6z M5 11h14v4l-5 4h-4l-5-4z M12 19v3",
+      bed: "M2 16h20M5 20h14M6 12c-4-4 3-4 0-8M12 12c-4-4 3-4 0-8M18 12c-4-4 3-4 0-8",
+      cal: "M12 2v5M12 17v5M2 12h5M17 12h5M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 11v2",
+      usb: "M12 22V2M9 5l3-3 3 3M5 8v4l7 5M19 7v4l-7 4M4 8h2M18 6h2v2h-2z",
+      clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2",
+      right: "M9 5l7 7-7 7",
+      back: "M20 12H4M11 5l-7 7 7 7",
+      check: "M4 13l5 5L20 6",
+      close: "M5 5l14 14M19 5L5 19",
+      play: "M6 4v16l13-8z",
+      pause: "M8 5v14M16 5v14",
+      stop: "M5 5h14v14H5z",
+      home: "M2 11l10-9 10 9M5 9v12h14V9M10 21v-7h4v7",
+      up: "M12 21V3M5 10l7-7 7 7",
+      down: "M12 3v18M5 14l7 7 7-7",
+      arrow: "M3 12h18M14 5l7 7-7 7",
+      load: "M5 19v2h14v-2M12 3v13M6 10l6 6 6-6",
+      unload: "M5 19v2h14v-2M12 16V3M6 9l6-6 6 6",
+      cube: "M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5M12 12v10",
+      z: "M4 20h16M12 16V3M7 8l5-5 5 5M8 12l4 4 4-4",
+      edit: "M4 16L17 3l4 4L8 20l-5 1z M14 6l4 4",
+    };
+    const icon = (name, size = 26) =>
+      '<svg width="' +
+      size +
+      '" height="' +
+      size +
+      '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+      paths[name] +
+      '"/></svg>';
+    const btn = (a, t, c = "soft", disabled = false) =>
+      '<button data-a="' +
+      a +
+      '" class="' +
+      c +
+      '" ' +
+      (disabled ? "disabled" : "") +
+      ">" +
+      t +
+      "</button>";
+    const seg = (key, opts, sel) =>
+      '<div class="seg">' +
+      opts
+        .map((t, i) => btn(key + ":" + i, t, i === sel ? "sel" : ""))
+        .join("") +
+      "</div>";
+    const stat = (t, v) =>
+      '<div class="stat"><small>' + t + "</small><b>" + v + "</b></div>";
+    const zoneIcon = (i) =>
+      '<svg width="48" height="42" viewBox="0 0 48 42"><rect x="3" y="2" width="42" height="38" rx="6" fill="currentColor" fill-opacity="' +
+      (i ? ".18" : "0") +
+      '" stroke="currentColor" stroke-width="2"/><rect x="14" y="12" width="20" height="18" rx="2" fill="currentColor" opacity="' +
+      (i ? ".45" : "1") +
+      '"/></svg>';
+    const logo =
+      '<svg width="40" height="42" viewBox="0 0 40 42" fill="#234ff2"><path d="M1 34 15 7h10L11 34zM18 34l9-17 11 17H28l-1-3-2 3z"/></svg>';
+    const models = [
+      ["Helix vase", "2h 14m", "84 g", "PLA", 0, 210, 60],
+      ["Cable clip × 6", "38m", "16 g", "PETG", 1, 235, 75],
+      ["Desk tray", "3h 25m", "156 g", "PLA", 0, 215, 60],
+      ["Bearing spacer", "19m", "7 g", "PETG", 0, 235, 75],
+      ["Storage bin", "4h 10m", "210 g", "PLA", 1, 215, 60],
+      ["Spool ring", "55m", "32 g", "PLA", 0, 210, 60],
+    ];
+    const dirs = {
+      Local: ["Workshop", 0, 1, 2, 3],
+      "Local/Workshop": [4, 5],
+      USB: ["Parts", 4, 0],
+      "USB/Parts": [3, 1],
+    };
+    const zones = ["Inner bed", "Whole bed"],
+      tools = ["Left nozzle", "Right nozzle", "Heated bed"],
+      pages = ["Files", "Move", "Filament", "Calibrate"];
+    const initial = () => ({
+      levelTemp: 70,
+      page: 0,
+      path: "Local",
+      id: 0,
+      zone: null,
+      actual: [24, 24, 23],
+      targets: [0, 0, 0],
+      tool: 0,
+      active: 0,
+      offset: [0, 0],
+      step: 1,
+      xyz: null,
+      mode: "",
+      grid: 1,
+      cal: 0,
+      zStep: 0,
+      zPos: [0, 0],
+      modal: "",
+      job: "",
+      amt: 0,
+    });
+    let s = initial(),
+      timer;
+    function later(fn, ms = 1600) {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        fn();
+        render();
+      }, ms);
+    }
+    const fmt = (n) => (n > 0 ? "+" : "") + n.toFixed(2) + " mm";
+    const f = () => models[s.id];
+    const art = new Map();
+    function preview(id) {
+      if (art.has(id)) return art.get(id);
+      let grid = "",
+        model = "";
+      for (let i = 0; i < 13; i++)
+        grid +=
+          '<path d="M' +
+          (100 + i * 32) +
+          " 0l-150 145 M" +
+          (100 + i * 32) +
+          ' 0l150 145" />';
+      if (id === 0) {
+        // A twisted, fluted outline with an elliptical lip.
+        const radius = (y) =>
+          42 -
+          8 * Math.sin(y * 0.061) * Math.exp(-y * 0.019) +
+          35 * Math.exp(-((y - 112) ** 2) / 1500);
+        const point = (j, y) => {
+          const a = -Math.PI / 2 + (j * Math.PI) / 96;
+          const r = radius(y) * (1 + 0.045 * Math.cos(16 * a - y * 0.058));
+          return [300 + r * Math.sin(a), 20 + y + 0.2 * r * Math.cos(a)];
+        };
+        for (let j = 0; j < 96; j++) {
+          const stops = [],
+            left = [],
+            right = [];
+          for (let y = 0; y <= 178; y += 2) {
+            left.push(point(j, y).map((v) => v.toFixed(2)));
+            right.push(point(j + 1, y).map((v) => v.toFixed(2)));
+            if (y % 8 === 0) {
+              const a = -Math.PI / 2 + ((j + 0.5) * Math.PI) / 96;
+              const phase = 16 * a - y * 0.058;
+              const diffuse = Math.cos(a + 0.48 + 0.58 * Math.sin(phase));
+              const lum =
+                32 +
+                27 * Math.max(0, diffuse) +
+                16 *
+                  Math.max(0, Math.cos(a + 0.48 + 0.58 * Math.sin(phase))) **
+                    12 +
+                4 * Math.cos(phase);
+              stops.push(
+                '<stop offset="' +
+                  (y / 178).toFixed(3) +
+                  '" stop-color="hsl(225 85% ' +
+                  lum.toFixed(1) +
+                  '%)"/>',
+              );
+            }
+          }
+          model +=
+            '<defs><linearGradient id="rib' +
+            j +
+            '" x2="0" y2="1">' +
+            stops.join("") +
+            '</linearGradient></defs><polygon points="' +
+            left.concat(right.reverse()).join(" ") +
+            '" fill="url(#rib' +
+            j +
+            ')" stroke="url(#rib' +
+            j +
+            ')" stroke-width="1"/>';
+        }
+        model +=
+          '<ellipse cx="300" cy="20" rx="43" ry="9" fill="#143191" stroke="#7194ff" stroke-width="4"/>';
+      } else if (id === 3 || id === 5) {
+        model =
+          '<path d="M197 105v32a103 44 0 0 0 206 0v-32" fill="#244bca"/><path fill-rule="evenodd" d="M197 105a103 44 0 1 1 206 0 103 44 0 1 1-206 0 M237 105a63 26 0 1 0 126 0 63 26 0 1 0-126 0" fill="#638bff"/><path d="M237 105a63 26 0 0 1 126 0q-63-12-126 0" fill="#143993"/>';
+      } else {
+        const box = (x, y, k, h) =>
+          '<g transform="translate(' +
+          x +
+          " " +
+          y +
+          ") scale(" +
+          k +
+          ')"><path d="M-125 0L-17 -46L125 0L17 46Z" fill="#88a8ff"/><path d="M-105 0L-17 -38L105 0L17 38Z" fill="#1e40a6"/><path d="M-125 0L17 46v' +
+          h +
+          'l-142 -46z" fill="#497aff"/><path d="M17 46L125 0v' +
+          h +
+          "L17 " +
+          (46 + h) +
+          'z" fill="#2346bf"/></g>';
+        if (id === 1) {
+          for (let j = 0; j < 6; j++)
+            model += box(
+              215 + (j % 3) * 86,
+              95 + Math.floor(j / 3) * 53,
+              0.29,
+              66,
+            );
+        } else model = box(300, id === 4 ? 68 : 112, 1.1, id === 4 ? 78 : 35);
+      }
+      const svg =
+        '<svg viewBox="0 0 600 234"><defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="haze"><rect width="600" height="160" fill="url(#fade)"/></mask><radialGradient id="shade"><stop stop-color="#244693" stop-opacity=".38"/><stop offset="1" stop-color="#274399" stop-opacity="0"/></radialGradient></defs><g transform="translate(-60 83) scale(1.2 1)" mask="url(#haze)" stroke="#a3b9eb" stroke-width="1">' +
+        grid +
+        '</g><ellipse cx="310" cy="193" rx="137" ry="29" fill="url(#shade)"/>' +
+        model +
+        "</svg>";
+      art.set(id, svg);
+      return svg;
+    }
+    function header() {
+      const status = s.job || (s.mode ? "Calibrating" : "Ready");
+      return (
+        '<header><div class="brand row">' +
+        logo +
+        'Artisan</div><div class="rule"></div><div class="state">' +
+        status +
+        '</div><div class="fill"></div>' +
+        tools
+          .map((label, i) =>
+            btn(
+              "temp:" + i,
+              icon(i === 2 ? "bed" : "nozzle", 30) +
+                "<div><small>" +
+                label +
+                "</small><b>" +
+                s.actual[i] +
+                '°</b> <small style="display:inline">/ ' +
+                (s.targets[i] ? s.targets[i] + "°" : "Off") +
+                "</small></div>" +
+                icon("right", 19),
+              "readout " + (s.targets[i] ? "heating" : ""),
+              !!s.mode || s.job === "Complete" || s.job === "Stopped",
+            ),
+          )
+          .join('<div class="rule"></div>') +
+        "</header>"
+      );
+    }
+    function browser() {
+      const src = s.path.split("/")[0];
+      return (
+        '<section class="list card stack"><div class="spread"><h1>Files</h1>' +
+        seg(
+          "source",
+          [icon("gcode", 21) + " Local", icon("usb", 21) + " USB"],
+          src === "USB" ? 1 : 0,
+        ) +
+        '</div><div class="spread">' +
+        btn(
+          "up",
+          s.path.includes("/")
+            ? icon("back") + s.path.replace("/", "  /  ")
+            : icon("files", 23) + " All files",
+          "crumb",
+          !s.path.includes("/"),
+        ) +
+        '<small>G-code</small></div><div class="files">' +
+        dirs[s.path]
+          .map((id) => {
+            const folder = typeof id === "string",
+              m = models[id],
+              chosen = s.id === id;
+            return btn(
+              folder ? "folder:" + id : "select:" + id,
+              '<div class="tile">' +
+                icon(folder ? "files" : "gcode", 30) +
+                '</div><div class="fill"><span class="name">' +
+                (folder ? id : m[0] + ".gcode") +
+                "</span><small>" +
+                (folder ? "2 files" : m[3] + "　·　" + m[1] + "　·　" + m[2]) +
+                "</small></div>" +
+                icon(chosen ? "check" : "right", 25),
+              "file " + (chosen ? "pick" : ""),
+            );
+          })
+          .join("") +
+        "</div></section>"
+      );
+    }
+    function setup() {
+      if (!f())
+        return (
+          '<section class="card fill column center" style="align-items:center">' +
+          icon("cube", 60) +
+          '<h2>Select a G-code file</h2><p class="muted">Preview the model and choose a heating zone.</p></section>'
+        );
+      const [name, time, weight, material, nozzle] = f();
+      return (
+        '<section class="setup card fill column"><div class="hero">' +
+        preview(s.id) +
+        '<div class="tag">' +
+        icon("cube") +
+        ' Preview</div></div><div class="meta column fill"><h2>' +
+        name +
+        '</h2><div class="row">' +
+        icon("clock", 21) +
+        time +
+        "　·　" +
+        weight +
+        " " +
+        material +
+        "　·　" +
+        tools[nozzle] +
+        '</div><div class="fill"></div><div class="spread"><h3>Bed heating</h3><small>' +
+        (s.zone === null ? "Choose a zone" : f()[6] + " °C") +
+        '</small></div><div class="row">' +
+        zones
+          .map((z, i) =>
+            btn(
+              "zone:" + i,
+              zoneIcon(i) + z,
+              "zone " + (s.zone === i ? "pick" : "outline"),
+            ),
+          )
+          .join("") +
+        "</div>" +
+        btn(
+          "start",
+          icon("play") + " Start print",
+          "primary cta",
+          s.zone === null,
+        ) +
+        "</div></section>"
+      );
+    }
+    function job() {
+      const paused = s.job === "Paused",
+        done = ["Complete", "Stopped"].includes(s.job);
+      const m = f(),
+        total =
+          parseInt(m[1].split("h")[0]) * (m[1].includes("h") ? 60 : 0) +
+          parseInt(m[1].split("h").pop()),
+        remaining = Math.round(total * (1 - s.amt / 100));
+      return (
+        '<section class="card column job fill"><div class="hero" style="height:310px">' +
+        preview(s.id) +
+        '</div><div class="column fill" style="padding:30px"><div class="spread"><h1>' +
+        m[0] +
+        '</h1><h1 class="blue">' +
+        s.amt +
+        '%</h1></div><div class="progress"><div style="width:' +
+        s.amt +
+        '%"></div></div><div class="spread"><small>' +
+        m[3] +
+        "　·　" +
+        tools[m[4]] +
+        "</small><small>" +
+        zones[s.zone] +
+        '</small></div><div class="fill"></div><div class="spread">' +
+        stat(
+          done ? "Job status" : "Remaining",
+          done
+            ? s.job
+            : Math.floor(remaining / 60) + "h " + (remaining % 60) + "m",
+        ) +
+        stat("Layer", Math.round(s.amt * 6) + " / 600") +
+        stat("Elapsed", total - remaining + " min") +
+        '</div></div></section><section class="column" style="width:536px">' +
+        (done
+          ? '<div class="card fill column" style="justify-content:center;align-items:center">' +
+            icon(s.job === "Complete" ? "check" : "stop", 72) +
+            "<h1>Print " +
+            s.job.toLowerCase() +
+            '</h1><p class="muted">Heater targets are off.</p></div>' +
+            btn("files", "Back to files", "primary cta")
+          : '<div class="card fill column"><h2>Adjust print</h2>' +
+            tools
+              .map((t, i) =>
+                btn(
+                  "temp:" + i,
+                  '<span class="row">' +
+                    icon(i === 2 ? "bed" : "nozzle") +
+                    t +
+                    '</span><span class="row">' +
+                    (s.targets[i] ? s.targets[i] + " °C" : "Off") +
+                    icon("right", 22) +
+                    "</span>",
+                  "rowbtn soft fill",
+                ),
+              )
+              .join("") +
+            btn(
+              "offset",
+              '<span class="row">' +
+                icon("z") +
+                'Z offset</span><span class="row">' +
+                fmt(s.offset[m[4]]) +
+                icon("right", 22) +
+                "</span>",
+              "rowbtn soft fill",
+            ) +
+            '</div><div class="row">' +
+            btn("stop", icon("stop") + " Stop", "red cta") +
+            btn(
+              "pause",
+              icon(paused ? "play" : "pause") + (paused ? " Resume" : " Pause"),
+              "primary cta fill",
+              s.job === "Heating",
+            ) +
+            "</div>") +
+        "</section>"
+      );
+    }
+    function move() {
+      const homed = !!s.xyz;
+      const jog = (axis, dir) =>
+        btn(
+          "jog:" + axis + ":" + dir,
+          "XYZ"[axis] + (dir > 0 ? "+" : "−"),
+          "",
+          !homed,
+        );
+      return (
+        '<section class="card stack" style="width:430px"><h1>Move</h1><div class="muted">' +
+        (homed
+          ? "Position in millimeters"
+          : "Home first to establish position.") +
+        "</div>" +
+        ["X", "Y", "Z"]
+          .map(
+            (l, i) =>
+              '<div class="spread fill soft" style="border-radius:16px;padding:0 24px"><h2>' +
+              l +
+              "</h2><h1>" +
+              (homed ? s.xyz[i].toFixed(1) : "—") +
+              "</h1></div>",
+          )
+          .join("") +
+        btn(
+          "home",
+          icon("home") + " Home all axes",
+          homed ? "outline cta" : "primary cta",
+        ) +
+        '</section><section class="card column fill"><h2>Jog distance</h2>' +
+        seg("step", ["0.1 mm", "1 mm", "10 mm", "50 mm"], s.step) +
+        '<div class="row fill" style="justify-content:space-evenly"><div class="pad"><div></div>' +
+        jog(1, 1) +
+        "<div></div>" +
+        jog(0, -1) +
+        '<div class="center">' +
+        icon("move", 34) +
+        "</div>" +
+        jog(0, 1) +
+        "<div></div>" +
+        jog(1, -1) +
+        '<div></div></div><div class="rule" style="height:245px"></div><div class="column axis">' +
+        jog(2, 1) +
+        "<small>Height</small>" +
+        jog(2, -1) +
+        "</div></div></section>"
+      );
+    }
+    function reel() {
+      return (
+        '<svg width="300" height="260" viewBox="0 0 300 260" fill="none"><path d="M143 55h56a86 86 0 1 1 0 172h-56" fill="#2342a3"/><path d="M124 57h70v170h-70" fill="#5688ff"/>' +
+        Array.from(
+          { length: 10 },
+          (_, i) =>
+            '<path d="M' +
+            (124 + i * 7) +
+            ' 57a75 85 0 1 0 0 170" stroke="#193bb0" stroke-width="3"/>',
+        ).join("") +
+        '<circle cx="119" cy="142" r="92" fill="#3057f2"/><circle cx="119" cy="142" r="72" stroke="#547bff" stroke-width="19"/><circle cx="119" cy="142" r="26" fill="#102b7e"/><path d="M171 59 Q182 13 255 22" stroke="#3057f2" stroke-width="7" stroke-linecap="round"/></svg>'
+      );
+    }
+    function filament() {
+      const n = s.tool;
+      return (
+        '<section class="card fill column"><h1>Filament</h1>' +
+        seg("tool", ["Left nozzle", "Right nozzle"], n) +
+        '<div class="illustration">' +
+        reel() +
+        '</div><div class="center">' +
+        btn(
+          "activate",
+          n === s.active
+            ? icon("check") + " Active nozzle"
+            : "Switch to " + (n ? "right" : "left") + " nozzle",
+          n === s.active ? "ok wide" : "primary wide",
+          n === s.active,
+        ) +
+        '</div></section><section class="card fill column"><div class="spread"><h2>' +
+        tools[n] +
+        "</h2>" +
+        icon("nozzle", 36) +
+        '</div><div class="fill center"><span class="big">' +
+        s.actual[n] +
+        '°</span><span class="muted">/ ' +
+        (s.targets[n] ? s.targets[n] + " °C" : "Off") +
+        "</span></div>" +
+        btn(
+          "temp:" + n,
+          icon("bed") + (s.targets[n] ? "Change temperature" : "Heat nozzle"),
+          "primary cta",
+        ) +
+        '<div class="divider"></div><p class="detail">' +
+        (n === s.active
+          ? "Choose a filament action to review the temperature and continue."
+          : "Switch to this nozzle to load or unload filament.") +
+        '</p><div class="row">' +
+        btn(
+          "feed:Load",
+          icon("load") + " Load",
+          "control soft fill",
+          n !== s.active,
+        ) +
+        btn(
+          "feed:Unload",
+          icon("unload") + " Unload",
+          "control soft fill",
+          n !== s.active,
+        ) +
+        "</div></section>"
+      );
+    }
+    function adjust(key, number) {
+      return (
+        '<div class="spread">' +
+        btn(key + ":-1", "−", "step soft") +
+        '<b class="num">' +
+        number +
+        "</b>" +
+        btn(key + ":1", "+", "step soft") +
+        "</div>"
+      );
+    }
+    function mesh() {
+      const n = [3, 5, 9][s.grid],
+        count = n * n;
+      return (
+        '<div class="bedmap" style="grid-template-columns:repeat(' +
+        n +
+        ',1fr)">' +
+        Array.from(
+          { length: count },
+          (_, i) =>
+            '<i class="' +
+            (s.mode === "Level complete" ||
+            (s.mode === "Probing" && i < Math.ceil(0.55 * count))
+              ? "mapped"
+              : "") +
+            '"></i>',
+        ).join("") +
+        "</div>"
+      );
+    }
+    function nozzles() {
+      return (
+        '<svg width="320" height="270" viewBox="0 0 320 270"><path d="M22 236h276" stroke="#647391" stroke-width="8" stroke-linecap="round"/>' +
+        [0, 1]
+          .map(
+            (i) =>
+              '<g transform="translate(' +
+              (45 + 125 * i) +
+              " " +
+              (i === s.cal ? 40 : 0) +
+              ')" fill="' +
+              (i === s.cal ? "#2851e9" : "#b6c4df") +
+              '"><rect x="7" y="12" rx="8" width="93" height="78"/><path d="M0 98h106v33l-43 40v10H43v-10L0 131Z"/><text x="54" y="65" font-size="38" font-weight="700" fill="white" text-anchor="middle">' +
+              (i ? "R" : "L") +
+              "</text></g>",
+          )
+          .join("") +
+        "</svg>"
+      );
+    }
+    function calibration() {
+      if (!s.mode)
+        return (
+          '<section class="fill column"><h1 style="margin:5px 0 7px">Calibrate</h1><div class="row fill" style="align-items:stretch">' +
+          ["Heated bed leveling", "Z offset calibration"]
+            .map(
+              (name, i) =>
+                '<div class="card column fill"><div class="illustration" style="height:224px;flex:none;transform:scale(.62)">' +
+                (i ? nozzles() : mesh()) +
+                "</div><h2>" +
+                name +
+                '</h2><p class="detail fill">' +
+                (i
+                  ? "Set the nozzle gap for the left and right nozzles in sequence."
+                  : "Heat the bed and measure its surface at a grid of points.") +
+                "</p>" +
+                btn(
+                  i ? "zcal" : "level",
+                  i ? "Set nozzle gaps" : "Set up leveling",
+                  "soft cta",
+                ) +
+                "</div>",
+            )
+            .join("") +
+          "</div></section>"
+        );
+      const z = ["Left gap", "Right gap", "Review gaps"].includes(s.mode),
+        done = s.mode === "Level complete",
+        setup = s.mode === "Bed setup";
+      const guide = z
+        ? s.mode === "Review gaps"
+          ? "<h2>Review nozzle gaps</h2>" +
+            s.zPos
+              .map(
+                (a, i) =>
+                  '<div class="spread"><b>' +
+                  tools[i] +
+                  "</b><h2>" +
+                  fmt(a) +
+                  "</h2></div>",
+              )
+              .join("") +
+            btn("save", "Save calibration", "primary cta")
+          : '<div class="caption">Nozzle ' +
+            (s.cal + 1) +
+            " of 2</div><h1>" +
+            tools[s.cal] +
+            '</h1><p class="detail">Adjust the gap using the calibration card. Aim for a light drag.</p>' +
+            seg("zStep", ["0.02 mm", "0.1 mm"], s.zStep) +
+            adjust("gap", fmt(s.zPos[s.cal])) +
+            btn(
+              "nextgap",
+              s.cal ? "Review both gaps" : "Next · Right nozzle",
+              "primary cta",
+            )
+        : setup
+          ? "<h2>Probe grid</h2>" +
+            seg("grid", ["3 × 3", "5 × 5", "9 × 9"], s.grid) +
+            '<div class="spread">' +
+            btn(
+              "bedtemp",
+              "Whole bed · " + s.levelTemp + " °C" + icon("edit", 22),
+              "soft",
+            ) +
+            stat("Left nozzle", "150 °C") +
+            '</div><div class="tip">Probing clears both live Z offsets. Cancelling afterwards won’t restore them.</div>' +
+            btn("probe", "Heat & level bed", "primary cta")
+          : done
+            ? '<h1>Leveling complete</h1><p class="detail">All points measured. Save this bed mesh to use it for printing.</p>' +
+              btn("save", "Save mesh", "primary cta")
+            : "<h1>" +
+              s.mode +
+              '</h1><p class="detail">' +
+              (s.mode === "Heating"
+                ? "Warming the whole bed and left nozzle."
+                : "Measuring the bed surface.") +
+              "</p>";
+      return (
+        '<section class="card column fill"><h2>' +
+        (z ? "Z offset calibration" : "Heated bed leveling") +
+        '</h2><div class="illustration">' +
+        (z ? nozzles() : mesh()) +
+        '</div></section><section class="card fill column" style="justify-content:space-between">' +
+        guide +
+        btn("cancelcal", setup ? "Back" : "Cancel", "soft") +
+        "</section>"
+      );
+    }
+    function dialog() {
+      const i = s.edit,
+        bed = i === 2;
+      let t = "",
+        content = "",
+        action = "",
+        yes = "",
+        danger = false,
+        disabled = false;
+      switch (s.modal) {
+        case "temperature":
+          t = tools[i] + " target";
+          content =
+            '<div class="spread"><span class="muted">Current ' +
+            s.actual[i] +
+            ' °C</span><strong class="num">' +
+            (s.draft || "Off") +
+            (s.draft ? " °C" : "") +
+            '</strong></div><div class="row">' +
+            (bed ? [0, 60, 70, 80] : [0, 200, 210, 235])
+              .map((n) =>
+                btn(
+                  "set:" + n,
+                  n ? n + "°" : "Off",
+                  "fill " + (s.draft === n ? "chosen" : "soft"),
+                ),
+              )
+              .join("") +
+            '</div><div class="keypad">' +
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, "Clear", 0, "⌫"]
+              .map((k) => btn("key:" + k, k))
+              .join("") +
+            "</div>";
+          yes = "Apply target";
+          action = "applytemp";
+          disabled = s.draft > (bed ? 110 : 300);
+          if (disabled)
+            content +=
+              "<small>Choose a lower temperature for this demo.</small>";
+          break;
+        case "bedtemp":
+          t = "Leveling temperature";
+          content =
+            '<p class="detail">Whole bed · Choose a target for this leveling pass.</p>' +
+            seg(
+              "levelpreset",
+              ["50 °C", "60 °C", "70 °C", "80 °C"],
+              s.draft / 10 - 5,
+            );
+          action = "setlevel";
+          yes = "Apply";
+          break;
+        case "offset":
+          t = "Live Z offset";
+          content =
+            '<p class="detail">' +
+            tools[f()[4]] +
+            " · Adjust the gap during this print.</p>" +
+            adjust("live", fmt(s.draft)) +
+            '<div class="spread"><small>Closer to bed</small><small>Farther from bed</small></div>' +
+            seg("zStep", ["0.02 mm", "0.1 mm"], s.zStep);
+          yes = "Apply offset";
+          action = "applyz";
+          break;
+        case "stop":
+          t = "Stop this print?";
+          content =
+            '<p class="detail">' +
+            f()[0] +
+            " is " +
+            s.amt +
+            "% complete. Stopping ends this job and turns off the heaters.</p>";
+          action = "end";
+          yes = "Stop print";
+          danger = true;
+          break;
+        case "home":
+          t = "Home all axes?";
+          content =
+            '<p class="detail">Check that the toolhead and bed can move freely.</p>';
+          action = "homed";
+          yes = "Home all axes";
+          break;
+        case "switch":
+          t = "Switch to " + tools[s.tool].toLowerCase() + "?";
+          content =
+            '<p class="detail">The print head will move to change nozzles.</p>';
+          action = "switched";
+          yes = "Switch nozzle";
+          break;
+        case "feed":
+          t = s.feed + " filament";
+          content =
+            '<p class="detail">' +
+            tools[s.tool] +
+            " · " +
+            (s.targets[s.tool]
+              ? s.targets[s.tool] + " °C target"
+              : "Choose a heating target first.") +
+            "</p>" +
+            btn("temp:" + s.tool, "Edit target", "soft wide");
+          yes = s.feed + " filament";
+          action = "fed";
+          disabled = !s.targets[s.tool];
+          break;
+        case "notice":
+          t = s.notice;
+          content = '<p class="detail">' + s.note + "</p>";
+          action = "close";
+          yes = "Done";
+          break;
+        default:
+          return "";
+      }
+      return (
+        '<div class="scrim"><div role="dialog" class="card dialog column"><h2>' +
+        t +
+        "</h2>" +
+        content +
+        '<div class="row">' +
+        (s.modal === "notice" ? "" : btn("close", "Cancel", "soft cta")) +
+        btn(
+          action,
+          yes,
+          (danger ? "danger" : "primary") + " cta fill",
+          disabled,
+        ) +
+        "</div></div></div>"
+      );
+    }
+    function render() {
+      panel.innerHTML =
+        header() +
+        "<main>" +
+        (s.job
+          ? job()
+          : [() => browser() + setup(), move, filament, calibration][
+              s.page
+            ]()) +
+        "</main>" +
+        (!s.job && !s.mode
+          ? "<nav>" +
+            pages
+              .map((t, i) =>
+                btn(
+                  "page:" + i,
+                  icon(["files", "move", "filament", "cal"][i], 29) + t,
+                  i === s.page ? "active" : "",
+                ),
+              )
+              .join("") +
+            "</nav>"
+          : "") +
+        dialog();
+      document.querySelector('[data-a="finish"]').disabled =
+        s.job !== "Printing" || !!s.modal;
+      document.querySelector('[data-a="demo"]').disabled =
+        !!s.mode || !!s.job || !!s.modal;
+    }
+    function notice(title, note) {
+      s.modal = "notice";
+      s.notice = title;
+      s.note = note;
+    }
+    function ready() {
+      s.actual = s.targets.map((t, i) => t || s.actual[i]);
+      s.job = "Printing";
+      s.amt = 38;
+      render();
+    }
+    function begin(demo) {
+      const m = f();
+      s.modal = "";
+      s.targets = [0, 0, m[6]];
+      s.targets[m[4]] = m[5];
+      s.active = m[4];
+      if (demo) ready();
+      else {
+        s.job = "Heating";
+        later(ready, 2100);
+      }
+    }
+    function click(a) {
+      const [k, v, w] = a.split(":"),
+        n = Number(v);
+      switch (k) {
+        case "reset":
+          clearTimeout(timer);
+          s = initial();
+          break;
+        case "page":
+          s.page = n;
+          break;
+        case "source":
+          s.path = n ? "USB" : "Local";
+          s.id = null;
+          s.zone = null;
+          break;
+        case "folder":
+          s.path += "/" + v;
+          s.id = null;
+          s.zone = null;
+          break;
+        case "up":
+          s.path = s.path.split("/")[0];
+          s.id = null;
+          s.zone = null;
+          break;
+        case "select":
+          if (n !== s.id) s.zone = null;
+          s.id = n;
+          break;
+        case "zone":
+          s.zone = n;
+          break;
+        case "start":
+          begin(false);
+          break;
+        case "demo":
+          s.id ??= 0;
+          s.zone ??= 0;
+          begin(true);
+          break;
+        case "finish":
+          s.job = "Complete";
+          s.amt = 100;
+          s.targets = [0, 0, 0];
+          s.modal = "";
+          break;
+        case "files":
+          s.page = 0;
+          s.job = "";
+          s.zone = null;
+          s.amt = 0;
+          break;
+        case "pause":
+          s.job = s.job === "Paused" ? "Printing" : "Paused";
+          break;
+        case "stop":
+          s.modal = "stop";
+          break;
+        case "end":
+          clearTimeout(timer);
+          s.job = "Stopped";
+          s.targets = [0, 0, 0];
+          s.modal = "";
+          break;
+        case "offset":
+          s.draft = s.offset[f()[4]];
+          s.modal = "offset";
+          break;
+        case "live":
+          s.draft = +(s.draft + n * [0.02, 0.1][s.zStep]).toFixed(2);
+          break;
+        case "applyz":
+          s.offset[f()[4]] = s.draft;
+          s.modal = "";
+          break;
+        case "temp":
+          s.edit = n;
+          s.draft = s.targets[n];
+          s.fresh = true;
+          s.returnTo = s.modal === "feed" ? "feed" : "";
+          s.modal = "temperature";
+          break;
+        case "set":
+          s.draft = n;
+          s.fresh = true;
+          break;
+        case "key":
+          s.draft =
+            v === "Clear"
+              ? 0
+              : v === "⌫"
+                ? Math.floor(s.draft / 10)
+                : s.fresh
+                  ? n
+                  : Math.min(999, s.draft * 10 + n);
+          s.fresh = false;
+          break;
+        case "applytemp":
+          s.targets[s.edit] = s.draft;
+          s.actual[s.edit] = s.draft || 24;
+          s.modal = s.returnTo;
+          break;
+        case "close":
+          s.modal = s.modal === "temperature" ? s.returnTo : "";
+          break;
+        case "step":
+        case "tool":
+        case "grid":
+        case "zStep":
+          s[k] = n;
+          break;
+        case "home":
+          s.modal = "home";
+          break;
+        case "homed":
+          s.xyz = [0, 0, 0];
+          s.modal = "";
+          break;
+        case "jog":
+          s.xyz[n] = Math.max(
+            0,
+            Math.min(400, s.xyz[n] + Number(w) * [0.1, 1, 10, 50][s.step]),
+          );
+          break;
+        case "activate":
+          s.modal = "switch";
+          break;
+        case "switched":
+          s.active = s.tool;
+          s.modal = "";
+          break;
+        case "feed":
+          s.feed = v;
+          s.modal = "feed";
+          break;
+        case "fed":
+          notice(
+            s.feed === "Load" ? "Filament loaded" : "Filament unloaded",
+            tools[s.tool] +
+              " · Target remains at " +
+              s.targets[s.tool] +
+              " °C.",
+          );
+          break;
+        case "level":
+          s.mode = "Bed setup";
+          break;
+        case "bedtemp":
+          s.draft = s.levelTemp;
+          s.modal = "bedtemp";
+          break;
+        case "levelpreset":
+          s.draft = 50 + n * 10;
+          break;
+        case "setlevel":
+          s.levelTemp = s.draft;
+          s.modal = "";
+          break;
+        case "probe":
+          s.mode = "Heating";
+          s.targets = [150, 0, s.levelTemp];
+          later(() => {
+            s.mode = "Probing";
+            s.actual = [150, 24, s.levelTemp];
+            s.offset = [0, 0];
+            later(() => (s.mode = "Level complete"), 2000);
+          });
+          break;
+        case "zcal":
+          s.cal = 0;
+          s.zPos = [0, 0];
+          s.mode = "Left gap";
+          break;
+        case "gap":
+          s.zPos[s.cal] = +(s.zPos[s.cal] + n * [0.02, 0.1][s.zStep]).toFixed(
+            2,
+          );
+          break;
+        case "nextgap":
+          if (!s.cal) {
+            s.cal = 1;
+            s.mode = "Right gap";
+          } else s.mode = "Review gaps";
+          break;
+        case "save":
+          notice(
+            "Calibration saved",
+            s.mode === "Review gaps"
+              ? "Both nozzle gaps have been saved."
+              : "Bed mesh saved. Check your nozzle gaps before printing.",
+          );
+        case "cancelcal":
+          clearTimeout(timer);
+          if (["Heating", "Probing", "Level complete"].includes(s.mode))
+            s.targets[2] = 0;
+          s.mode = "";
+          break;
+      }
+      render();
+    }
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-a]");
+      if (b && !b.disabled) click(b.dataset.a);
+    });
+    render();
+  </script>
+</html>
