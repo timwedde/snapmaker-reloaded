@@ -41,8 +41,15 @@ void main() {
         }
     }
     if (style.y == 2.0) {
-        ivec2 texel = ivec2(source.xy + floor(local));
-        color = ink * texelFetch(masks, texel, 0).r;
+        // Press animations scale glyphs. At rest use the exact mask texel.
+        float coverage;
+        if (source.z > 0.0) {
+            vec2 uv = (source.xy + local * source.zw / box.zw) / vec2(textureSize(masks, 0));
+            coverage = textureLod(masks, uv, 0.0).r;
+        } else {
+            coverage = texelFetch(masks, ivec2(source.xy + floor(local)), 0).r;
+        }
+        color = ink * (style.w == 1.0 ? coverage : pow(coverage, style.w));
     } else if (style.y == 5.0) {
         color = ink * clamp(0.5 - stroke(pixel), 0.0, 1.0);
     } else if (style.y == 7.0) {

@@ -39,7 +39,7 @@ pub struct State {
     pub offscreen: Option<Report>,
     pub worker: Option<Worker>,
     pub error: Option<String>,
-    samples: Rc<RefCell<Samples>>,
+    pub(crate) samples: Rc<RefCell<Samples>>,
     gate: FrameGate,
     cancel: Arc<AtomicBool>,
     last_tick: Instant,
@@ -128,6 +128,12 @@ impl State {
         }
     }
 
+    pub(crate) fn join_worker(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.handle.join();
+        }
+    }
+
     pub fn stop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
         self.gate.set_enabled(false);
@@ -137,7 +143,7 @@ impl State {
         self.page = Page::Bench;
     }
 
-    fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
+    pub(crate) fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
         let now = Instant::now();
         let mut redraw = false;
         if !self.paused {
@@ -162,8 +168,10 @@ impl State {
         if let Some(start) = self.test {
             let elapsed = now.duration_since(start);
             if self.cancel.load(Ordering::Relaxed) {
+                tx.instant();
                 self.stop();
             } else if elapsed.as_secs_f32() >= TEST_SECONDS {
+                tx.instant();
                 self.screen = Some(self.samples.take().finish(elapsed));
                 self.stop();
             } else {
@@ -177,6 +185,7 @@ impl State {
             redraw = true;
         }
         if let Some(worker) = &self.worker {
+            tx.instant();
             if worker.handle.is_finished() {
                 let result = self
                     .worker
@@ -203,6 +212,7 @@ impl State {
 impl Drop for State {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
+        self.join_worker();
     }
 }
 

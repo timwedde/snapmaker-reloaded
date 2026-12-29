@@ -497,7 +497,10 @@ fn benchmarks(s: &State, w: f32, h: f32, renderer: rune::RendererKind) -> El {
                     s.run_test();
                 })
             } else {
-                button("offscreen").on_press(move |s: &mut State| s.run_offscreen(renderer))
+                button("offscreen").on_press(move |s: &mut State, tx: &mut Tx| {
+                    tx.instant();
+                    s.run_offscreen(renderer)
+                })
             };
             start
                 .fill(c(accent))
@@ -510,14 +513,20 @@ fn benchmarks(s: &State, w: f32, h: f32, renderer: rune::RendererKind) -> El {
         let update = r.update?;
         let encode = r.cpu? - update;
         let rest = r.after_paint?;
+        let backend=if cfg!(target_os="android"){"OpenGL ES 3.0"}else{"CPU rendering"};
         Some(format!(
-            "CPU rendering  ·  On-screen means     Update {update:.2} ms     Paint {encode:.2} ms     After paint {rest:.2} ms"
+            "{backend}  ·  On-screen means     Update {update:.2} ms     Draw {encode:.2} ms     After draw {rest:.2} ms"
         ))
     });
     let message = s.error.as_deref().unwrap_or(match renderer {
         rune::RendererKind::Cpu => stages
             .as_deref()
             .unwrap_or("CPU rendering for both tests. GPU timing is unavailable."),
+        #[cfg(target_os = "android")]
+        rune::RendererKind::Gpu => stages.as_deref().unwrap_or(
+            "OpenGL ES 3.0  ·  CPU mean includes draw submission. GPU timestamps unavailable.",
+        ),
+        #[cfg(not(target_os = "android"))]
         rune::RendererKind::Gpu => {
             "GPU rendering. Offscreen GPU time is sampled separately after the throughput run."
         }

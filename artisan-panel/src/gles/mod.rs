@@ -1,4 +1,4 @@
-//! Standalone, one-shot Android benchmark. Keep the production Rune host untouched.
+//! Android host for the interactive panel and its GLES benchmark.
 mod draw;
 mod egl;
 
@@ -12,6 +12,10 @@ use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent};
 use glow::HasContext;
 use rune::render::cpu_boot::{attach_text, fill_masks};
 use std::time::{Duration, Instant};
+
+use android_activity::input::{InputEvent, MotionAction};
+use rune::{Runtime, TouchPhase};
+use std::sync::atomic::AtomicBool;
 
 #[link(name = "log")]
 unsafe extern "C" {
@@ -35,147 +39,192 @@ fn android_main(app: AndroidApp) {
     }
 }
 
-fn run(app: &AndroidApp) -> Result<(), String> {
-    let mut surface = None;
-    let mut quit = false;
-    let mut poll = |surface: &mut Option<egl::Egl>, wait| -> Result<bool, String> {
-        let mut result = Ok(());
-        app.poll_events(wait, |event| match event {
-            PollEvent::Main(MainEvent::InitWindow { .. }) => {
-                result = (|| {
-                    let window = app.native_window().ok_or("Missing window")?;
-                    if (window.width(), window.height()) != (1280, 800) {
-                        return Err(format!(
-                            "Unexpected size {}x{}",
-                            window.width(),
-                            window.height()
-                        ));
-                    }
-                    *surface = Some(unsafe { egl::Egl::new(window.ptr().as_ptr().cast())? });
-                    Ok(())
-                })();
-            }
-            PollEvent::Main(
-                MainEvent::TerminateWindow { .. } | MainEvent::Destroy | MainEvent::Pause,
-            ) => {
-                *surface = None;
-                quit = true;
-            }
-            PollEvent::Main(MainEvent::InputAvailable) => {
-                if let Ok(mut events) = app.input_events_iter() {
-                    while events.next(|_| InputStatus::Unhandled) {}
-                }
-            }
-            _ => {}
-        });
-        result?;
-        Ok(!quit)
-    };
-    while surface.is_none() {
-        if !poll(&mut surface, None)? {
-            return Ok(());
-        }
-    }
-    let gl = &surface.as_ref().unwrap().gl;
-    log(unsafe {
-        format!(
-            "{} {}",
-            gl.get_parameter_string(glow::RENDERER),
-            gl.get_parameter_string(glow::VERSION)
-        )
-    });
-    let mut painter = unsafe { draw::Painter::new(gl)? };
-    let mut rt = rune::Runtime::new(
+fn runtime() -> Runtime<State> {
+    let mut rt = Runtime::new(
         State::new(),
         view::view,
         (1280., 800.),
         rune::Env::new(true, 1.),
     );
+    // Rune's native GPU backend owns its uploads. GLES needs the atlas bytes instead.
+    let backing = rt.images.backing();
+    rt.set_renderer_kind(rune::RendererKind::Gpu);
+    rt.images.set_backing(backing);
+    rt.set_spatial_nodes_enabled(false);
     attach_text(&mut rt.text.atlas);
-    let initial_elapsed = rt.state.elapsed;
-    let mut last_offscreen = None;
-    let mut draw = |egl: &egl::Egl, time: f32, offscreen: bool| -> Result<(), String> {
-        rt.update(|s, tx| {
-            let elapsed = initial_elapsed + if offscreen { 0 } else { time as u32 };
-            if s.elapsed != elapsed {
-                s.elapsed = elapsed;
-                s.dashboard.update_job(elapsed, s.speed);
-            }
-            animate(s, tx, time);
-        });
-        rt.frame(1. / 60.);
-        fill_masks(&mut rt.text.atlas, 4);
-        if last_offscreen.replace(offscreen) != Some(offscreen) {
-            painter.reset_history();
-        }
-        let age = if offscreen { 1 } else { egl.age() };
-        unsafe { painter.draw(&egl.gl, &mut rt, age)? }
-        Ok(())
+    rt
+}
+
+fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>) -> InputStatus {
+    let InputEvent::MotionEvent(event) = event else {
+        return InputStatus::Unhandled;
     };
-    for offscreen in [false, true] {
-        let egl = surface.as_mut().unwrap();
-        if offscreen {
-            egl.offscreen()?
-        } else {
-            egl.onscreen()?
+    let phase = match event.action() {
+        MotionAction::Down | MotionAction::PointerDown => TouchPhase::Started,
+        MotionAction::Move => TouchPhase::Moved,
+        MotionAction::Up | MotionAction::PointerUp => TouchPhase::Ended,
+        MotionAction::Cancel => TouchPhase::Cancelled,
+        _ => return InputStatus::Unhandled,
+    };
+    for p in event.pointers() {
+        if matches!(phase, TouchPhase::Moved | TouchPhase::Cancelled)
+            || p.pointer_index() == event.pointer_index()
+        {
+            rt.touch(
+                p.pointer_id() as u64,
+                phase,
+                p.x(),
+                p.y(),
+                event.event_time() as f64 * 1e-9,
+            );
         }
-        for _ in 0..8 {
-            draw(egl, 0., offscreen)?;
-            if !offscreen {
-                egl.swap()?
-            }
-        }
-        unsafe { egl.gl.finish() };
-        let err = unsafe { egl.gl.get_error() };
-        if err != glow::NO_ERROR {
-            return Err(format!("GL error {err:#x}"));
-        }
-        log(format!("start offscreen={offscreen}"));
-        let mut samples = Samples::default();
-        let start = Instant::now();
-        let mut pending = None;
-        while start.elapsed().as_secs_f32() < TEST_SECONDS {
-            if !poll(&mut surface, Some(Duration::ZERO))? {
-                return Ok(());
-            }
-            let egl = surface.as_ref().unwrap();
-            let now = Instant::now();
-            draw(egl, now.duration_since(start).as_secs_f32(), offscreen)?;
-            samples.frame(now, None);
-            if offscreen {
-                // Submit every frame, overlapping the next one with GPU execution.
-                let gl = &egl.gl;
-                unsafe {
-                    let fence = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0)?;
-                    gl.flush();
-                    if let Some(previous) = pending.replace(fence) {
-                        let status = gl.client_wait_sync(previous, 0, 1_000_000_000);
-                        gl.delete_sync(previous);
-                        if !matches!(status, glow::ALREADY_SIGNALED | glow::CONDITION_SATISFIED) {
-                            return Err(format!("GPU wait failed {status:#x}"));
-                        }
-                    }
-                }
-            } else {
-                egl.swap()?
-            }
-        }
-        let gl = &surface.as_ref().unwrap().gl;
-        unsafe {
-            gl.finish();
-            if let Some(last) = pending {
-                gl.delete_sync(last);
-            }
-        }
-        let report = samples.finish(start.elapsed());
-        log(format!(
-            "{}: {} frames, {:.2} FPS, frame-start P95 {:.2} ms, P99 {:.2} ms",
-            if offscreen { "Offscreen" } else { "On screen" },
-            report.frames,
-            report.fps,
-            report.p95.unwrap_or_default(),
-            report.p99.unwrap_or_default()
+    }
+    InputStatus::Handled
+}
+
+fn window(app: &AndroidApp) -> Result<(egl::Egl, draw::Painter), String> {
+    let window = app.native_window().ok_or("Missing window")?;
+    if (window.width(), window.height()) != (1280, 800) {
+        return Err(format!(
+            "Unexpected size {}x{}",
+            window.width(),
+            window.height()
         ));
     }
-    Ok(())
+    let egl = unsafe { egl::Egl::new(Some(window.ptr().as_ptr().cast()))? };
+    log(unsafe {
+        format!(
+            "{} {}",
+            egl.gl.get_parameter_string(glow::RENDERER),
+            egl.gl.get_parameter_string(glow::VERSION)
+        )
+    });
+    let painter = unsafe { draw::Painter::new(&egl.gl)? };
+    Ok((egl, painter))
+}
+
+fn suspend(rt: &mut Runtime<State>) {
+    rt.window_focus(false);
+    if rt.state.test.is_some() || rt.state.worker.is_some() {
+        rt.update(|s, tx| {
+            tx.instant();
+            s.stop();
+            s.join_worker();
+        });
+    }
+}
+
+fn run(app: &AndroidApp) -> Result<(), String> {
+    // Runtime drops first so a cancelled worker releases EGL before the display.
+    let mut surface = None;
+    let mut rt = runtime();
+    rt.poll = Some(State::poll);
+    let mut resumed = false;
+    let mut quit = false;
+    let mut wait = None;
+    let mut last = Instant::now();
+    loop {
+        let mut result = Ok(());
+        app.poll_events(wait, |event| match event {
+            PollEvent::Main(MainEvent::InitWindow { .. }) => {
+                rt.text.atlas.widen_dirty_rows();
+                result = window(app).map(|w| surface = Some(w));
+            }
+            PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
+                suspend(&mut rt);
+                surface = None;
+            }
+            PollEvent::Main(MainEvent::Destroy) => quit = true,
+            PollEvent::Main(MainEvent::Resume { .. }) => resumed = true,
+            PollEvent::Main(MainEvent::GainedFocus) => rt.window_focus(true),
+            PollEvent::Main(MainEvent::Pause | MainEvent::LostFocus) => {
+                if matches!(event, PollEvent::Main(MainEvent::Pause)) {
+                    resumed = false;
+                }
+                suspend(&mut rt);
+            }
+            PollEvent::Main(MainEvent::InputAvailable) => {
+                if let Ok(mut events) = app.input_events_iter() {
+                    while events.next(|e| input(&mut rt, e)) {}
+                }
+            }
+            _ => {}
+        });
+        result?;
+        if quit {
+            suspend(&mut rt);
+            return Ok(());
+        }
+        wait = None;
+        let Some((egl, painter)) = &mut surface else {
+            continue;
+        };
+        if !resumed {
+            continue;
+        }
+        let start = Instant::now();
+        let moving = rt.frame(start.duration_since(last).as_secs_f64());
+        last = start;
+        let update = start.elapsed();
+        fill_masks(&mut rt.text.atlas, 4);
+        unsafe { painter.draw(&egl.gl, &mut rt)? }
+        if rt.state.test.is_some() {
+            rt.state
+                .samples
+                .borrow_mut()
+                .display_frame(start, update, start.elapsed());
+        }
+        egl.swap()?;
+        wait = if moving || rt.state.test.is_some() {
+            Some(Duration::ZERO)
+        } else {
+            rt.next_wake()
+                .map(|delay| delay.saturating_sub(start.elapsed()))
+        };
+    }
+}
+
+pub(crate) fn measure(cancel: &AtomicBool) -> Result<crate::metrics::Report, String> {
+    let egl = unsafe { egl::Egl::new(None)? };
+    let gl = &egl.gl;
+    let mut painter = unsafe { draw::Painter::new(gl)? };
+    let mut rt = runtime();
+    let mut draw = |time: f32| -> Result<(), String> {
+        crate::offscreen::check(cancel)?;
+        rt.update(|s, tx| animate(s, tx, time));
+        rt.frame(1. / 60.);
+        fill_masks(&mut rt.text.atlas, 4);
+        unsafe { painter.draw(gl, &mut rt) }
+    };
+    for _ in 0..8 {
+        draw(0.)?
+    }
+    unsafe { gl.finish() };
+    let mut samples = Samples::default();
+    let start = Instant::now();
+    let mut pending = None;
+    while start.elapsed().as_secs_f32() < TEST_SECONDS {
+        let now = Instant::now();
+        draw(now.duration_since(start).as_secs_f32())?;
+        samples.frame(now, Some(now.elapsed().as_secs_f64() * 1000.));
+        // Keep at most two draws in flight and include the final drain in throughput.
+        unsafe {
+            let fence = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0)?;
+            gl.flush();
+            if let Some(previous) = pending.replace(fence) {
+                let status = gl.client_wait_sync(previous, 0, 1_000_000_000);
+                gl.delete_sync(previous);
+                if !matches!(status, glow::ALREADY_SIGNALED | glow::CONDITION_SATISFIED) {
+                    return Err(format!("GPU wait failed {status:#x}"));
+                }
+            }
+        }
+    }
+    unsafe {
+        gl.finish();
+        if let Some(last) = pending {
+            gl.delete_sync(last)
+        }
+    }
+    Ok(samples.finish(start.elapsed()))
 }

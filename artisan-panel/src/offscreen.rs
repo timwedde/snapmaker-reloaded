@@ -3,6 +3,7 @@ use crate::{
     metrics::{Report, Samples},
     view,
 };
+#[cfg(not(target_os = "android"))]
 use rune::{
     App, AppSpec,
     tooling::{HeadlessStepper, HeadlessStepperConfig},
@@ -13,7 +14,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 const SIZE: (u32, u32) = (1280, 800);
@@ -30,7 +31,10 @@ impl Worker {
             .stack_size(8 * 1024 * 1024)
             .spawn(move || match renderer {
                 rune::RendererKind::Cpu => measure_cpu(&cancel),
+                #[cfg(not(target_os = "android"))]
                 rune::RendererKind::Gpu => measure_gpu(&cancel),
+                #[cfg(target_os = "android")]
+                rune::RendererKind::Gpu => crate::gles::measure(&cancel),
                 _ => Err("Unsupported renderer".into()),
             })
             .map_err(|e| e.to_string())?;
@@ -48,6 +52,7 @@ pub(crate) fn animate(s: &mut State, tx: &mut rune::Tx, time: f32) {
     s.advance_scan(time);
 }
 
+#[cfg(not(target_os = "android"))]
 fn scene() -> App<State> {
     App::new(AppSpec::new(
         "Offscreen",
@@ -57,6 +62,7 @@ fn scene() -> App<State> {
     ))
 }
 
+#[cfg(not(target_os = "android"))]
 fn drain(step: &HeadlessStepper<State>) -> Result<(), String> {
     step.gpu()
         .device
@@ -65,7 +71,7 @@ fn drain(step: &HeadlessStepper<State>) -> Result<(), String> {
         .map_err(|e| format!("GPU wait failed: {e:?}"))
 }
 
-fn check(cancel: &AtomicBool) -> Result<(), String> {
+pub(crate) fn check(cancel: &AtomicBool) -> Result<(), String> {
     if cancel.load(Ordering::Relaxed) {
         Err("Cancelled".to_string())
     } else {
@@ -73,6 +79,7 @@ fn check(cancel: &AtomicBool) -> Result<(), String> {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn measure_gpu(cancel: &AtomicBool) -> Result<Report, String> {
     let config = HeadlessStepperConfig::default()
         .scale(1.)
@@ -87,7 +94,7 @@ fn measure_gpu(cancel: &AtomicBool) -> Result<Report, String> {
     drain(&step)?;
     let mut samples = Samples::default();
     let start = Instant::now();
-    let limit = Duration::from_secs_f32(TEST_SECONDS);
+    let limit = std::time::Duration::from_secs_f32(TEST_SECONDS);
     while start.elapsed() < limit {
         // Bound queued work on the 32-bit device without waiting after every submit.
         for _ in 0..8 {

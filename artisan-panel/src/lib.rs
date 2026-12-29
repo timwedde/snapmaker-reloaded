@@ -8,9 +8,6 @@ mod view;
 
 pub use app::start;
 
-#[cfg(all(target_os = "android", not(feature = "gles-bench")))]
-rune::android_main!(app::start);
-
-#[cfg(all(target_os = "android", feature = "gles-bench"))]
+#[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 mod gles;

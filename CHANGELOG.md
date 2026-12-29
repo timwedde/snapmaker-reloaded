@@ -7,7 +7,6 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 ### Added
 
 - Try Artisan Panel, a separate Rune prototype with simulated print controls and on-screen and uncapped offscreen benchmarks for FPS, CPU and GPU timing, frame pacing and estimated missed refreshes.
-- Benchmark the simulated dashboard on the Artisan’s GPU with a separate OpenGL ES 3.0 test app.
 - Install Reloaded alongside the stock touchscreen app on the Snapmaker Artisan A400.
 - Manage local and USB files, start jobs and monitor 3D printing, laser and CNC workflows.
 - Follow guided bed leveling, nozzle calibration and tool setup.
@@ -29,8 +28,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
-- Speed up the Artisan Panel GLES benchmark by redrawing only changed regions of each reused buffer.
-- Make Artisan Panel smoother with live dashboard updates, instant page changes and asynchronous Android rendering.
+- Use OpenGL ES 3.0 for Artisan Panel’s interactive controls and both benchmarks on the touchscreen.
 - Open Home on first boot. Set the machine name and Wi-Fi network in Settings.
 - Removed the FDM first-use guide. Filament loading and calibration remain available separately.
 - Leave FDM Control immediately while the nozzles and bed turn off in the background.
@@ -39,7 +37,6 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
-- Run Artisan Panel and both benchmarks with CPU rendering on touchscreens where Vulkan fails to start.
 - Fix Snapmaker Orca uploads disconnecting after a successful OctoPrint connection test.
 - Turn on the enclosure lights at full brightness when the touchscreen starts.
 - Support original Artisan controllers for machining setup, camera and thickness workflows, laser unlock and factory reset. Guarded aiming, automatic 1.6 W test burns and machining recovery require Reloaded controller firmware.

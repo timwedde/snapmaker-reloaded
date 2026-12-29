@@ -64,6 +64,17 @@ impl Samples {
         }
     }
 
+    #[cfg(target_os = "android")]
+    pub fn display_frame(&mut self, start: Instant, update: Duration, encode: Duration) {
+        self.hz = Some(60.);
+        self.update.push(update.as_secs_f64() * 1000.);
+        if let Some(end) = self.last_encoded.replace(start + encode) {
+            self.after_paint
+                .push(start.saturating_duration_since(end).as_secs_f64() * 1000.);
+        }
+        self.frame(start, Some(encode.as_secs_f64() * 1000.));
+    }
+
     pub fn frame(&mut self, start: Instant, cpu: Option<f64>) {
         self.frames += 1;
         if let Some(last) = self.last.replace(start) {

@@ -1,11 +1,11 @@
-//! GLES 3 painter for the fixed dashboard. The benchmark owns a dedicated
+//! GLES 3 painter for Artisan Panel. Each surface owns a dedicated
 //! context, so bindings stay live and context teardown releases all GL objects.
 use glow::{Context, HasContext, PixelUnpackData};
 use rune_paint::{Instance, Kind};
 use rune_text::ATLAS_SIZE;
 
 pub(super) struct Painter {
-    history: std::collections::VecDeque<Vec<Instance>>,
+    previous: Vec<Instance>,
     clear: Option<[f32; 4]>,
     damage: Vec<Bounds>,
     batch: Vec<Instance>,
@@ -70,7 +70,7 @@ impl Painter {
             gl.enable(glow::BLEND);
             gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             Ok(Self {
-                history: Default::default(),
+                previous: Vec::new(),
                 clear: None,
                 damage: Vec::new(),
                 batch: Vec::new(),
@@ -80,23 +80,26 @@ impl Painter {
         }
     }
 
-    pub(super) fn reset_history(&mut self) {
-        self.history.clear();
-    }
-
     pub(super) unsafe fn draw(
         &mut self,
         gl: &Context,
         rt: &mut rune::Runtime<crate::app::State>,
-        age: usize,
     ) -> Result<(), String> {
         let atlas = &mut rt.text.atlas;
-        if atlas.page_count() != 1 || rt.images.pages.len() != 1 {
-            return Err("Panel expects one glyph page and one image page".into());
+        if atlas.page_count() > 1 || rt.images.pages.len() > 1 {
+            return Err(format!(
+                "Expected at most one atlas page each, got {} glyph and {} image pages",
+                atlas.page_count(),
+                rt.images.pages.len()
+            ));
         }
-        let page = &rt.images.pages[0];
         unsafe {
-            if self.image_gen != Some(page.content_gen()) {
+            if rt.images.pages.is_empty() {
+                self.image_gen = None;
+            }
+            if let Some(page) = rt.images.pages.first()
+                && self.image_gen != Some(page.content_gen())
+            {
                 if page.data().len() < (page.width * page.height * 4) as usize {
                     return Err("Missing preview pixels".into());
                 }
@@ -163,18 +166,13 @@ impl Painter {
             }
 
             let clear = [r, g, b, a];
-            if self.clear != Some(clear) {
-                self.history.clear();
-                self.clear = Some(clear);
-            }
-            // Age 1 is the last submitted frame. A new or untracked buffer needs a full repaint.
-            let previous = age.checked_sub(1).and_then(|i| self.history.get(i));
+            let valid = self.clear == Some(clear);
             self.damage.clear();
-            if let Some(old) = previous {
-                differences(old, items, &mut self.damage);
+            if valid {
+                differences(&self.previous, items, &mut self.damage);
             }
             let area: f32 = self.damage.iter().map(|d| (d.2 - d.0) * (d.3 - d.1)).sum();
-            if previous.is_none() || a != 1. || area > 1280. * 800. * 0.5 {
+            if !valid || a != 1. || area > 1280. * 800. * 0.5 {
                 gl.clear_color(r, g, b, a);
                 gl.clear(glow::COLOR_BUFFER_BIT);
                 paint(gl, items);
@@ -204,15 +202,9 @@ impl Painter {
                 }
                 paint(gl, &self.batch);
             }
-            // Four frames cover the Artisan's triple buffering. Older buffers redraw in full.
-            let mut frame = if self.history.len() == 4 {
-                self.history.pop_back().unwrap()
-            } else {
-                Vec::new()
-            };
-            frame.clear();
-            frame.extend_from_slice(items);
-            self.history.push_front(frame);
+            self.clear = Some(clear);
+            self.previous.clear();
+            self.previous.extend_from_slice(items);
         }
         Ok(())
     }
