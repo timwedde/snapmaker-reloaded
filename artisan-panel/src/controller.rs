@@ -1,0 +1,379 @@
+//! One UART owner. Every blocking exchange pumps controller requests, including
+//! indexed G-code pulls. Never retry a write with an uncertain outcome.
+mod print;
+mod telemetry;
+
+use crate::{
+    gcode::Job,
+    machine::{Command, Phase, Status},
+    sacp::{Frame, Link},
+};
+use Phase::*;
+use std::{
+    collections::VecDeque,
+    path::PathBuf,
+    sync::mpsc::{Receiver, Sender, TryRecvError},
+    time::{Duration, Instant},
+};
+
+pub(crate) struct Session {
+    pub(crate) status: Status,
+    link: Link,
+    commands: Receiver<Command>,
+    updates: Sender<Status>,
+    events: VecDeque<Frame>,
+    last_event: Vec<(u8, u8, u16)>,
+    state: Option<(u8, bool, Instant)>,
+    probe_seq: Option<u16>,
+    head: u8,
+    bed: u8,
+    fault: Option<String>,
+    uncertain: bool,
+    job: Option<Job>,
+    pending: Option<print::Action>,
+    running: Option<Instant>,
+    elapsed: Duration,
+    stop_requested: bool,
+    next_poll: Instant,
+}
+
+pub fn run(
+    path: PathBuf,
+    commands: Receiver<Command>,
+    updates: Sender<Status>,
+) -> Result<(), String> {
+    let mut s = Session {
+        link: Link::open(&path)?,
+        commands,
+        updates,
+        status: Status::default(),
+        events: VecDeque::new(),
+        last_event: vec![],
+        state: None,
+        probe_seq: None,
+        head: 0,
+        bed: 0,
+        fault: None,
+        uncertain: false,
+        job: None,
+        pending: None,
+        running: None,
+        elapsed: Duration::ZERO,
+        stop_requested: false,
+        next_poll: Instant::now(),
+    };
+    s.ok(1, 7, &[2])?;
+    for set in [1, 0xac] {
+        s.ok(1, 0, &[set, 0xa0, 244, 1])?;
+    }
+    s.inventory()?;
+    if let Err(e) = s.verify_faults().and_then(|_| s.poll()) {
+        s.status.error = Some(e);
+    }
+    s.status.connected = true;
+    s.publish();
+    loop {
+        s.receive(Duration::from_millis(20))?;
+        s.check_action();
+        s.refresh_if_due();
+        let command = if std::mem::take(&mut s.stop_requested) {
+            Command::Stop
+        } else {
+            match s.commands.try_recv() {
+                Ok(c) => c,
+                Err(TryRecvError::Empty) => continue,
+                Err(TryRecvError::Disconnected) => return s.ok(1, 7, &[2]),
+            }
+        };
+        s.status.busy = true;
+        s.publish();
+        s.events.clear();
+        if let Err(e) = s.execute(command) {
+            s.status.error = Some(e);
+        }
+        s.status.busy = false;
+        s.publish();
+    }
+}
+
+fn accepted(data: &[u8]) -> Result<(), String> {
+    if data == [0] {
+        Ok(())
+    } else {
+        Err(format!("Controller rejected command ({data:?})"))
+    }
+}
+
+impl Session {
+    pub(crate) fn publish(&self) {
+        let _ = self.updates.send(self.status.clone());
+    }
+    fn refresh_if_due(&mut self) {
+        if Instant::now() >= self.next_poll {
+            if let Err(e) = self.poll() {
+                self.status.error = Some(e);
+            }
+            self.publish();
+        }
+    }
+
+    pub(crate) fn cancelled(&mut self) -> bool {
+        loop {
+            match self.commands.try_recv() {
+                Ok(Command::Cancel) | Err(TryRecvError::Disconnected) => return true,
+                Ok(Command::Stop) => self.stop_requested = true,
+                Ok(_) => continue,
+                Err(TryRecvError::Empty) => return false,
+            }
+        }
+    }
+
+    fn receive(&mut self, timeout: Duration) -> Result<Option<Frame>, String> {
+        let Some(f) = self.link.recv(timeout)? else {
+            return Ok(None);
+        };
+        match (f.ack, f.set, f.id) {
+            (true, 1, 0xa0) => {
+                self.state = match f.data.as_slice() {
+                    [0, mode, queued @ 0..=1] => Some((*mode, *queued != 0, Instant::now())),
+                    _ => None,
+                };
+                if matches!(self.state, Some((11 | 12, _, _))) {
+                    self.fault = Some("Emergency stop or power loss".into());
+                    if self.job.is_some() {
+                        self.transition(Failed);
+                    }
+                    self.status.error = self.fault.clone();
+                    self.publish();
+                }
+            }
+            (true, 0xac, 0xa0) => self.progress(&f.data),
+            (true, 0xa0, 0xa1) if self.probe_seq == Some(f.seq) => self.enqueue(f)?,
+            (true, _, _) => return Ok(Some(f)),
+            (false, 0xac, 2) => self.pull(&f)?,
+            (false, 4, 0 | 1) => {
+                self.link.ack(&f, &[0])?;
+                self.fault = Some(format!(
+                    "Controller fault inventory changed ({:02x?})",
+                    f.data
+                ));
+                self.status.error = self.fault.clone();
+                self.publish();
+            }
+            (false, 0xac, 1 | 0x14..=0x18)
+            | (false, 1, 0x33 | 0x36)
+            | (false, 0x10, 0x0b | 0x0c)
+            | (false, 0xa0, 0x0b..=0x0e | 0x17..=0x19) => {
+                self.link.ack(&f, &[0])?;
+                if let Some(last) = self
+                    .last_event
+                    .iter_mut()
+                    .find(|e| (e.0, e.1) == (f.set, f.id))
+                {
+                    if last.2 == f.seq {
+                        return Ok(None);
+                    }
+                    last.2 = f.seq;
+                } else {
+                    self.last_event.push((f.set, f.id, f.seq));
+                }
+                if f.set == 0xac {
+                    self.notification(f.id, &f.data)
+                } else {
+                    self.enqueue(f)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(None)
+    }
+    fn enqueue(&mut self, f: Frame) -> Result<(), String> {
+        if self.events.len() >= 128 {
+            return Err("Unexpected completion flood".into());
+        }
+        self.events.push_back(f);
+        Ok(())
+    }
+
+    pub(crate) fn request(&mut self, set: u8, id: u8, data: &[u8]) -> Result<Vec<u8>, String> {
+        let seq = self
+            .link
+            .send(set, id, data)
+            .inspect_err(|_| self.uncertain = true)?;
+        if (set, id) == (0xa0, 3) {
+            self.probe_seq = Some(seq);
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            if let Some(f) = self.receive(left).inspect_err(|_| self.uncertain = true)?
+                && (f.set, f.id, f.seq) == (set, id, seq)
+            {
+                return Ok(f.data);
+            }
+        }
+        if !matches!(
+            (set, id),
+            (1, 0x20 | 0x30) | (0x10 | 0x14, 1) | (4, 2) | (0xa0, 0x16 | 0x1a)
+        ) {
+            self.uncertain = true;
+        }
+        Err(format!(
+            "Missing ACK {set:02X}:{id:02X}. Check machine before reconnecting"
+        ))
+    }
+
+    fn ok(&mut self, set: u8, id: u8, data: &[u8]) -> Result<(), String> {
+        accepted(&self.request(set, id, data)?)
+    }
+
+    pub(crate) fn wait(&mut self, set: u8, id: u8, timeout: Duration) -> Result<Vec<u8>, String> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if (set, id) == (0xa0, 0xa1) {
+                self.safe()?;
+            }
+            if let Some(i) = self.events.iter().position(|f| (f.set, f.id) == (set, id)) {
+                return Ok(self.events.remove(i).unwrap().data);
+            }
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                if (set, id) != (0xa0, 0xa1) {
+                    self.uncertain = true;
+                }
+                return Err(format!("Missing completion {set:02X}:{id:02X}"));
+            };
+            self.receive(left.min(Duration::from_millis(500)))?;
+            self.refresh_if_due();
+        }
+    }
+
+    fn action(&mut self, set: u8, id: u8, data: &[u8], done: u8) -> Result<Vec<u8>, String> {
+        self.events.retain(|f| (f.set, f.id) != (set, done));
+        self.ok(set, id, data)?;
+        let reply = self
+            .wait(set, done, Duration::from_secs(120))
+            .inspect_err(|_| self.uncertain = true)?;
+        self.safe()?;
+        Ok(reply)
+    }
+
+    pub(crate) fn home(&mut self) -> Result<(), String> {
+        self.idle()?;
+        accepted(&self.action(1, 0x35, &[0], 0x36)?)?;
+        self.position()?.ok_or("Homing unconfirmed")?;
+        Ok(())
+    }
+
+    pub(crate) fn target(
+        &mut self,
+        heater: usize,
+        celsius: u16,
+        whole: bool,
+    ) -> Result<(), String> {
+        self.adjustable()?;
+        let whole = if self.job.is_some() {
+            self.status.whole
+        } else {
+            whole
+        };
+        let [lo, hi] = celsius.to_le_bytes();
+        match heater {
+            0 | 1 if celsius <= 300 => self.ok(0x10, 2, &[self.head, heater as u8, lo, hi])?,
+            2 if celsius <= if whole { 80 } else { 110 } => {
+                let mode = if self.job.is_some() { 255 } else { whole as u8 };
+                self.ok(0x14, 4, &[self.bed, mode, lo, hi])?;
+            }
+            _ => return Err("Invalid heater or temperature".into()),
+        }
+        self.temperatures()?;
+        if self.status.targets[heater] != celsius || (heater == 2 && self.status.whole != whole) {
+            return Err("Temperature target not confirmed".into());
+        }
+        Ok(())
+    }
+
+    fn execute(&mut self, command: Command) -> Result<(), String> {
+        use Command::*;
+        match command {
+            ClearError => {
+                self.verify_faults()?;
+                self.status.error = None;
+            }
+            Home => self.home()?,
+            Jog { axis, mm } => {
+                if axis > 2 || !matches!(mm.abs(), 0.1 | 1.0 | 10.0 | 50.0) {
+                    return Err("Invalid jog step".into());
+                }
+                self.idle()?;
+                let xyz = self.status.xyz.ok_or("Home before moving")?;
+                let mut data = vec![1, axis as u8];
+                data.extend((((xyz[axis] + mm) * 1000.).round() as i32).to_le_bytes());
+                data.extend([8, 7, 0]); // 1800 mm/min, absolute
+                let finished = telemetry::coordinates(&self.action(1, 0x34, &data, 0x33)?)?;
+                if finished.is_none() || self.position()? != finished {
+                    return Err("Move readback mismatch".into());
+                }
+            }
+            Switch(tool) if tool < 2 => {
+                self.idle()?;
+                self.status.xyz.ok_or("Home before switching")?;
+                accepted(&self.action(0x10, 5, &[self.head, tool as u8], 0x0b)?)?;
+                self.temperatures()?;
+                if self.status.tool != tool {
+                    return Err("Tool change unconfirmed".into());
+                }
+            }
+            Feed { unload } => {
+                self.adjustable()?;
+                if self.job.is_some() && self.status.phase != Paused {
+                    return Err("Pause before feeding".into());
+                }
+                let temp = self.status.actual[self.status.tool];
+                if temp <= 180. || temp > 300. {
+                    return Err("Heat active nozzle above 180 °C".into());
+                }
+                let mut data = vec![self.head, 0];
+                for v in if unload {
+                    [10, 300, 100, 300]
+                } else {
+                    [90, 240, 0, 0]
+                } {
+                    data.extend((v * 1000_i32).to_le_bytes())
+                }
+                accepted(&self.action(0x10, 9, &data, 0x0c)?)?;
+            }
+            Target { heater, celsius } if self.status.phase != BedHeating => {
+                self.target(heater, celsius, self.status.whole)?
+            }
+            LiveZ { tool, mm } if tool < 2 && mm.abs() <= 0.5 => {
+                self.adjustable()?;
+                if self.job.is_none() {
+                    return Err("Live Z requires a print".into());
+                }
+                let mut data = vec![self.head, tool as u8];
+                data.extend(((mm * 1000.).round() as i32).to_le_bytes());
+                accepted(&self.action(0xa0, 0x15, &data, 0x19)?)?;
+                self.offsets()?;
+                if (self.status.offsets[tool] - mm).abs() > 0.0011 {
+                    return Err("Live Z readback mismatch".into());
+                }
+            }
+            Start { path, whole } => self.start(&path, whole)?,
+            Pause | Resume | Stop => self.control(command)?,
+            Finish
+                if matches!(self.status.phase, Complete | Stopped | Failed | SavedMesh)
+                    && self.job.is_none() =>
+            {
+                self.status.phase = Idle
+            }
+            Level { .. } | ReadMesh | CalibrateZ => {
+                self.idle()?;
+                crate::calibration::execute(self, command)?;
+            }
+            Save | Cancel if self.job.is_none() => {
+                crate::calibration::execute(self, command)?;
+            }
+            _ => return Err("Command unavailable".into()),
+        }
+        Ok(())
+    }
+}
