@@ -41,7 +41,7 @@ impl Worker {
     }
 }
 
-fn animate(s: &mut State, tx: &mut rune::Tx, time: f32) {
+pub(crate) fn animate(s: &mut State, tx: &mut rune::Tx, time: f32) {
     if s.scan.is_some() {
         tx.live_only();
     }

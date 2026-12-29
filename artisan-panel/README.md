@@ -32,3 +32,18 @@ The optimized APK uses a local debug key. Preserve `target/android/debug.keystor
 Keep the panel in the foreground for each 15-second test. **On screen** counts drawn frames at display pacing. **Offscreen** renders at 1280 × 800 without a display limit after eight warm-up frames. GPU timings require hardware timestamps and are unavailable on the Artisan’s CPU renderer.
 
 The pinned Rune fork presents CPU frames asynchronously after the first frame. **After paint** measures time from encoding to the next frame start, including scheduling. Presentation can overlap the next frame. P95 and P99 describe frame-start intervals. Missed refreshes are estimates, not measured display drops.
+
+### Experimental Android GLES renderer
+
+This separate, noninteractive APK draws the benchmark dashboard directly with OpenGL ES 3.0. It supports the scene’s rectangles, lines, glyphs and preview image. Rune still handles layout and text shaping. The regular panel uses its normal renderer.
+
+On an idle printer, run both 15-second passes with the same Android toolchain as above.
+
+```sh
+rune android build --release --abi armeabi-v7a --strip symbols --compile-sdk 36 -F gles-bench --android-manifest src/gles/AndroidManifest.xml --out-dir target/gles-apk --skip-so-check
+adb install -r target/gles-apk/artisan-panel-armeabi-v7a.apk
+adb shell am start -n dev.snapmaker.panelgles/android.app.NativeActivity
+adb logcat -s PanelGLES:I
+```
+
+The test uses Android’s NativeActivity entry point, so the build skips RuneActivity’s symbol check. The display holds the last frame during the uncapped offscreen pass. GPU fences bound queued work and the final wait counts toward elapsed time. The activity closes after logging both results.

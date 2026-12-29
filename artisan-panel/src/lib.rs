@@ -1,4 +1,4 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod app;
 mod dashboard;
@@ -8,5 +8,9 @@ mod view;
 
 pub use app::start;
 
-#[cfg(target_os = "android")]
+#[cfg(all(target_os = "android", not(feature = "gles-bench")))]
 rune::android_main!(app::start);
+
+#[cfg(all(target_os = "android", feature = "gles-bench"))]
+#[allow(unsafe_code)]
+mod gles;

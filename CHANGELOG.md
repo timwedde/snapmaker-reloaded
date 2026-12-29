@@ -7,6 +7,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 ### Added
 
 - Try Artisan Panel, a separate Rune prototype with simulated print controls and on-screen and uncapped offscreen benchmarks for FPS, CPU and GPU timing, frame pacing and estimated missed refreshes.
+- Benchmark the simulated dashboard on the Artisan’s GPU with a separate OpenGL ES 3.0 test app.
 - Install Reloaded alongside the stock touchscreen app on the Snapmaker Artisan A400.
 - Manage local and USB files, start jobs and monitor 3D printing, laser and CNC workflows.
 - Follow guided bed leveling, nozzle calibration and tool setup.
