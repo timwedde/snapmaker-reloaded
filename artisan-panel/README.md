@@ -8,7 +8,7 @@ From this directory, run `cargo run --locked` on macOS. Use `cargo test --locked
 
 ## Android
 
-Use Rust with the ARMv7 Android target, a JDK, the Android SDK with platform 36, Build Tools and NDK, and `kotlinc` on PATH. Set `ANDROID_HOME` to the SDK. Build with the matching Rune CLI.
+Build from this directory so Cargo applies the Artisan Cortex-A53 CPU settings, including NEON. The APK targets this processor and is unsuitable for older ARMv7 chips. Use Rust with the ARMv7 Android target, a JDK, the Android SDK with platform 36, Build Tools and NDK, and `kotlinc` on PATH. Set `ANDROID_HOME` to the SDK. Build with the matching Rune CLI.
 
 ```sh
 rustup target add armv7-linux-androideabi
@@ -28,6 +28,6 @@ This builds an optimized APK with a local debug signature under `target/android/
 
 Use an optimized build (`cargo run --release --locked` on macOS). Both tests animate the scan line and temperature graphs for 15 seconds. Leave the controls alone during measurement. The benchmark screen identifies the renderer. On the Artisan tested here, Vulkan initialization fails, so Rune uses its CPU painter for both tests. Offscreen CPU rendering writes to a reusable pixel buffer without presenting it to Android.
 
-- **On screen** counts Rune's drawn frames at the current window size and display pacing. Missed refreshes estimate the shortfall between the reported target Hz × elapsed time and drawn frames. They are unavailable without a refresh target. This does not measure physical scanout, compositor drops or touch latency.
+- **On screen** counts Rune's drawn frames at the current window size and display pacing. Missed refreshes estimate the shortfall between the reported target Hz × elapsed time and drawn frames. They are unavailable without a refresh target. For CPU rendering, the footer splits mean frame time into Rune’s UI update, paint, Android surface presentation (including pixel conversion), and the gap until the next drawn frame starts. This does not measure physical scanout, compositor drops or touch latency.
 - **Offscreen** renders the dashboard at 1280 × 800 on a worker without a display surface or frame limiter. Eight warm-up frames are excluded. On GPU runs, the queue drains every eight frames and at the end, with waits included in FPS. GPU timestamps are collected separately over 30 more frames after two warm-ups because Rune waits for query readback. The run can take longer than 15 seconds. To run just this test from a desktop terminal use `cargo run --release --locked -- --offscreen`.
 - **CPU mean** is update and encode wall time per frame, including software rasterization on CPU runs. **GPU mean** uses hardware timestamps when available. The two can overlap. **P95/P99** are nearest-rank percentiles of consecutive frame start intervals, including stalls between frames. Offscreen intervals include the periodic queue drains. Missing samples appear as unavailable.

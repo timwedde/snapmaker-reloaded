@@ -6,6 +6,9 @@ pub struct Report {
     pub frames: usize,
     pub fps: f64,
     pub cpu: Option<f64>,
+    pub update: Option<f64>,
+    pub present: Option<f64>,
+    pub gap: Option<f64>,
     pub gpu: Option<f64>,
     pub gpu_count: usize,
     pub p95: Option<f64>,
@@ -18,6 +21,10 @@ pub struct Report {
 pub struct Samples {
     frames: usize,
     cpu: Vec<f64>,
+    update: Vec<f64>,
+    present: Vec<f64>,
+    gap: Vec<f64>,
+    last_return: Option<Instant>,
     pub gpu: Vec<f64>,
     intervals: Vec<f64>,
     last: Option<Instant>,
@@ -34,6 +41,18 @@ impl Samples {
                     .refresh_hz()
                     .filter(|v| v.is_finite() && *v > 0.)
                     .or(self.hz);
+                if let Some(ms) = f.update_ms() {
+                    self.update.push(ms);
+                }
+                if let (Some(last), Some(start)) = (self.last_return, f.started()) {
+                    self.gap
+                        .push(start.saturating_duration_since(last).as_secs_f64() * 1000.);
+                }
+                self.last_return = f.present_returned();
+                if let Some(end) = self.last_return {
+                    self.present
+                        .push(end.saturating_duration_since(f.at()).as_secs_f64() * 1000.);
+                }
                 self.frame(
                     f.started().unwrap_or(f.at()),
                     f.update_ms().zip(f.encode_ms()).map(|(a, b)| a + b),
@@ -77,6 +96,9 @@ impl Samples {
             frames: self.frames,
             fps: self.frames as f64 / seconds,
             cpu: mean(&self.cpu),
+            update: mean(&self.update),
+            present: mean(&self.present),
+            gap: mean(&self.gap),
             gpu: mean(&self.gpu),
             gpu_count: self.gpu.len(),
             p95: percentile(95),

@@ -1,6 +1,6 @@
 use crate::app::{LAYERS, Page, SECONDS_PER_LAYER, State, TEST_SECONDS, TOTAL};
 use rune::tok::{TextStyle, motion};
-use rune::{Color, Cx, El, LineCap, ScrollSpec, Shape, canvas, col, el, row, spacer, text};
+use rune::{Color, Cx, El, LineCap, ScrollSpec, Shape, Tx, canvas, col, el, row, spacer, text};
 
 const WHITE: u32 = 0xf2f6f7;
 const MUTED: u32 = 0x9daeb6;
@@ -34,7 +34,7 @@ fn icon(path: &str, size: f32, color: u32) -> El {
 fn card() -> El {
     col().fill(c(PANEL)).radius(24.)
 }
-fn button(key: &'static str, action: impl Fn(&mut State) + 'static) -> El {
+fn button(key: &'static str) -> El {
     row()
         .key(key)
         .role("button")
@@ -44,7 +44,6 @@ fn button(key: &'static str, action: impl Fn(&mut State) + 'static) -> El {
         .fill(c(RAISED))
         .press(c(WHITE).alpha(0.13))
         .press_scale(0.97)
-        .on_press(action)
 }
 fn duration(seconds: u32) -> String {
     format!(
@@ -80,8 +79,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .role("button")
                 .center()
                 .radius(16.)
-                .on_press(move |s: &mut State| {
+                .on_press(move |s: &mut State, tx: &mut Tx| {
                     if !running {
+                        tx.instant();
                         s.page = page
                     }
                 })
@@ -98,17 +98,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         "Benchmarks".into()
     };
     header = header.child(spacer()).child(
-        button("benchmark", |s| {
-            if s.test.is_some() || s.worker.is_some() {
-                s.stop()
-            } else {
-                s.page = Page::Bench
-            }
-        })
-        .size(244., 60.)
-        .fill(c(0x153730))
-        .child(icon(PULSE, 26., MINT))
-        .child(label(test, 20., 650., MINT)),
+        button("benchmark")
+            .on_press(|s: &mut State, tx: &mut Tx| {
+                tx.instant();
+                if s.test.is_some() || s.worker.is_some() {
+                    s.stop()
+                } else {
+                    s.page = Page::Bench
+                }
+            })
+            .size(244., 60.)
+            .fill(c(0x153730))
+            .child(icon(PULSE, 26., MINT))
+            .child(label(test, 20., 650., MINT)),
     );
     let body = if s.page == Page::Bench {
         benchmarks(s, w, h, cx.renderer_kind())
@@ -252,7 +254,8 @@ fn job(s: &State, w: f32, h: f32) -> El {
                 .gap(16.)
                 .w_full()
                 .child(
-                    button("pause", State::toggle)
+                    button("pause")
+                        .on_press(State::toggle)
                         .h(82.)
                         .grow(1.)
                         .fill(c(accent))
@@ -268,22 +271,18 @@ fn job(s: &State, w: f32, h: f32) -> El {
                         .child(label(pause, 25., 700., BG)),
                 )
                 .child(
-                    button("speed", |s| {
-                        s.speed = match s.speed {
-                            100 => 150,
-                            150 => 200,
-                            200 => 50,
-                            _ => 100,
-                        }
-                    })
-                    .h(82.)
-                    .grow(1.)
-                    .child(label(
-                        format!("Speed  {}%", s.speed),
-                        23.,
-                        650.,
-                        WHITE,
-                    )),
+                    button("speed")
+                        .on_press(|s: &mut State| {
+                            s.speed = match s.speed {
+                                100 => 150,
+                                150 => 200,
+                                200 => 50,
+                                _ => 100,
+                            }
+                        })
+                        .h(82.)
+                        .grow(1.)
+                        .child(label(format!("Speed  {}%", s.speed), 23., 650., WHITE)),
                 ),
         )
 }
@@ -346,7 +345,8 @@ fn controls(s: &State, w: f32, h: f32) -> El {
                 .motion(motion::SNAPPY),
         );
     col().size(w, h).gap(20.).child(temps).child(
-        button("light", |s| s.light = !s.light)
+        button("light")
+            .on_press(|s: &mut State| s.light = !s.light)
             .w_full()
             .h(116.)
             .px(28.)
@@ -505,9 +505,12 @@ fn benchmarks(s: &State, w: f32, h: f32, renderer: rune::RendererKind) -> El {
                 .child(label(msg, 21., 600., MUTED))
         } else {
             let start = if screen {
-                button("screen", State::run_test)
+                button("screen").on_press(|s: &mut State, tx: &mut Tx| {
+                    tx.instant();
+                    s.run_test();
+                })
             } else {
-                button("offscreen", move |s| s.run_offscreen(renderer))
+                button("offscreen").on_press(move |s: &mut State| s.run_offscreen(renderer))
             };
             start
                 .fill(c(accent))
@@ -516,8 +519,19 @@ fn benchmarks(s: &State, w: f32, h: f32, renderer: rune::RendererKind) -> El {
         };
         body = body.child(panel.child(el().h(12.)).child(action.w_full().h(68.)));
     }
+    let stages = s.screen.as_ref().and_then(|r| {
+        let update = r.update?;
+        let encode = r.cpu? - update;
+        let present = r.present?;
+        let gap = r.gap?;
+        Some(format!(
+            "CPU rendering  ·  On-screen means     Update {update:.2} ms     Paint {encode:.2} ms     Present {present:.2} ms     Between frames {gap:.2} ms"
+        ))
+    });
     let message = s.error.as_deref().unwrap_or(match renderer {
-        rune::RendererKind::Cpu => "CPU rendering for both tests. GPU timing is unavailable.",
+        rune::RendererKind::Cpu => stages
+            .as_deref()
+            .unwrap_or("CPU rendering for both tests. GPU timing is unavailable."),
         rune::RendererKind::Gpu => {
             "GPU rendering. Offscreen GPU time is sampled separately after the throughput run."
         }
