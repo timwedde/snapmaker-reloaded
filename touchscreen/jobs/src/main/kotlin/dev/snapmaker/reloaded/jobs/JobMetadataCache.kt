@@ -8,7 +8,7 @@ import java.nio.file.StandardCopyOption
 
 /** Persists parsed descriptive metadata per artifact so library reloads avoid re-scanning G-code files. */
 object JobMetadataCache {
-    private const val MAGIC = 0x4D455431 // "MET1"
+    private const val MAGIC = 0x4D455432 // "MET2"
     private const val FILE_NAME = "metadata.bin"
 
     fun write(directory: Path, metadata: JobMetadata) {
@@ -48,6 +48,9 @@ object JobMetadataCache {
             out.writeDoubleOpt(metadata.jogSpeedMmMin)
             out.writeDoubleOpt(metadata.spindleSpeed)
             out.writeBoolean(metadata.conflictingDeclarations)
+            for (axis in "XYZB") out.writeRangeOpt(metadata.inferredBounds[axis])
+            out.writeDoubleOpt(metadata.inferredLaserPowerPercent)
+            out.writeBoolean(metadata.inferredTime)
         }
         Files.move(staged, directory.resolve(FILE_NAME), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
@@ -90,6 +93,11 @@ object JobMetadataCache {
                     jogSpeedMmMin = input.readDoubleOpt(),
                     spindleSpeed = input.readDoubleOpt(),
                     conflictingDeclarations = input.readBoolean(),
+                    inferredBounds = buildMap {
+                        for (axis in "XYZB") input.readRangeOpt()?.let { put(axis, it) }
+                    },
+                    inferredLaserPowerPercent = input.readDoubleOpt(),
+                    inferredTime = input.readBoolean(),
                 )
                 if (input.read() != -1) null else meta
             }

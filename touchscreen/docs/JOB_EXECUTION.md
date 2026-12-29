@@ -10,6 +10,14 @@ Leading stock reference: `A400Application::initBaseServices()` → `BaseMachine`
 - **`batch(startLine, byteLimit = 511)`** validates directory stamps before/after reading and checks every line's SHA-256. Lines fit **strictly less** than `byteLimit` (`output.size + lineLen < byteLimit`). EOF is an empty batch at `startLine == physicalLineCount` with `endLineInclusive = -1` (encoded on wire as `uint32 0xffffffff`), emitted after the last non-empty data batch.
 - **`validateIdentity()` / `open()`** hashes `original.gcode`, `canonical.gcode`, and `lines.idx` completely before authorizing execution (`START`/`RECOVER`). Listing (`readUnverifiedIdentity()`) never authorizes a print.
 
+## Missing file details
+
+`JobMetadataReader` streams commands through `MotionReader` during the header scan. Explicit slicer fields take precedence, even at the end of the file. The MET2 cache stores the results. A cache miss triggers a scan of the original file without changing the job or its journal.
+
+- File details show the highest requested nozzle and bed temperatures and, for laser jobs, peak power from M3/M4 or inline G1 P (%) or S (0–255). Temperature commands with an explicit tool do not switch the active extruder.
+- Estimated seconds use programmed distance and feed plus G4 dwell. Acceleration, warmup and moves without a known feed are excluded. The scan starts at zero and tracks G20/G21, G90/G91, G92, extrusion mode and XY arcs with I/J offsets. Unsupported motion modes and radius arcs suppress motion estimates. Rotary B movement suppresses time because degree-based feed semantics are uncertain.
+- The ≈ symbol marks inferred time, power and travel. Only declared ranges can satisfy machining admission or supply physical boundary vertices. The preview includes rapid travel and cannot establish clearance.
+
 ## Start Review & Bytecode-Recovered `GcodeParser` (`PRINT_START`)
 
 - **Stock FDM start review (`BrowseA400FileDetailFragment`, `BrowseFileDetailViewModel`):** warns (with Continue override) on toolhead ID mismatch, dual-nozzle diameter mismatch (head 13 only), and ordinary `Extruder 0/1 Retraction Distance > 2 mm` (excludes switch retraction). When either retraction header is absent, Reloaded infers that nozzle’s longest ordinary G0/G1 retraction below 8 mm. It tracks absolute and relative extrusion, G92 resets, tool changes and arcs. No FDM XY bounds preflight exists in stock (controller runs `G28` on start). Continue applies Whole/Inner bed mode (`14:03`) and verifies targets before `AC:03`.

@@ -177,14 +177,16 @@ private fun FocusMethod.label() = when (this) {
 
 @Composable
 private fun BoundaryDetails(metadata: JobMetadata) {
-    Text(stringResource(R.string.mj_preview))
-    val axes = listOf("X" to metadata.xBounds, "Y" to metadata.yBounds, "Z" to metadata.zBounds) +
-        if (metadata.isRotate == true) listOf("B" to metadata.bBounds) else emptyList()
-    for ((axis, range) in axes) {
-        val unit = if (axis == "B") "°" else "mm"
-        Text("$axis   " + (range?.let { "${it.start} … ${it.endInclusive} $unit" } ?: "—"))
+    val axes = if (metadata.isRotate == true) "XYZB" else "XYZ"
+    val inferred = axes.any { it in metadata.inferredBounds }
+    Text(stringResource(if (inferred) R.string.mj_inferred else R.string.mj_preview))
+    for (axis in axes) {
+        val unit = if (axis == 'B') "°" else "mm"
+        val prefix = if (axis in metadata.inferredBounds) "≈ " else ""
+        val range = metadata.previewBounds(axis)
+        Text("$axis   " + (range?.let { "$prefix${it.start} … ${it.endInclusive} $unit" } ?: "—"))
     }
-    if (axes.any { it.second == null }) Text(stringResource(R.string.mj_missing), color = Color(0xFFFFB800))
+    if (axes.any { metadata.previewBounds(it) == null }) Text(stringResource(R.string.mj_missing), color = Color(0xFFFFB800))
 }
 
 @Composable

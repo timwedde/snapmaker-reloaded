@@ -132,6 +132,7 @@
     <string name="mj_diameter">Material Diameter</string>
     <string name="mj_touch">Touch Material</string>
     <string name="mj_boundary">Review Boundary</string>
+    <string name="mj_inferred">≈ marks estimated travel from G-code. Check the entire path and clamp clearance. Only declared limits can be traced.</string>
     <string name="mj_preview">The outline shows file limits. Check clamps and clearances along the entire path.</string>
     <string name="mj_missing">The file omits some axis limits. Verify the complete path separately.</string>
     <string name="mj_unwrapped">B × Y · unwrapped surface</string>

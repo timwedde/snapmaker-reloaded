@@ -161,7 +161,7 @@ internal fun FileDetailDialog(name: String, path: Path, bytes: Long, modified: L
 private fun detailValues(data: JobMetadata, type: WorkType): List<Pair<String, String>> = buildList {
     fun channels(left: String, right: String?) = "L: $left" + (right?.let { " R: $it" } ?: "")
     data.declaredToolheadId?.let { add(stringResource(R.string.stock_file_toolhead) to moduleName(it)) }
-    val estimate = data.estimatedSeconds?.takeIf { it > 0 }?.let { stringResource(R.string.stock_file_time) to duration(it) }
+    val estimate = data.estimatedSeconds?.takeIf { it > 0 }?.let { stringResource(R.string.stock_file_time) to (if (data.inferredTime) "≈ " else "") + duration(it) }
     if (type != WorkType.FDM) {
         estimate?.let { add(it) }
         if (data.declaredToolheadId == null) data.toolhead?.let { add(stringResource(R.string.stock_file_toolhead) to it) }
@@ -169,20 +169,25 @@ private fun detailValues(data: JobMetadata, type: WorkType): List<Pair<String, S
             add(stringResource(R.string.job_file_mode) to stringResource(if (it) R.string.job_file_rotary else R.string.job_file_flat))
         }
         if (data.isRotate == true) data.diameterMm?.let { add(stringResource(R.string.job_file_diameter) to "$it mm") }
-        data.powerPercent?.let { add(stringResource(R.string.job_file_power) to "$it%") }
+        val power = data.powerPercent ?: data.inferredLaserPowerPercent?.takeIf { type == WorkType.LASER }
+        power?.let { add(stringResource(R.string.job_file_power) to (if (data.powerPercent == null) "≈ $it%" else "$it%")) }
         data.workSpeedMmMin?.let { add(stringResource(R.string.job_file_speed) to "$it mm/min") }
         data.jogSpeedMmMin?.let { add(stringResource(R.string.job_file_jog) to "$it mm/min") }
         if (type == WorkType.CNC) data.spindleSpeed?.let { add(stringResource(R.string.job_file_spindle) to it.toString()) }
-        for ((axis, range) in listOf("X" to data.xBounds, "Y" to data.yBounds, "Z" to data.zBounds, "B" to data.bBounds)) {
-            if (range != null && (axis != "B" || data.isRotate == true)) {
-                add(axis to ("${range.start} … ${range.endInclusive}" + if (axis == "B") "" else " mm"))
-            }
+        for (axis in if (data.isRotate == true) "XYZB" else "XYZ") {
+            val range = data.previewBounds(axis) ?: continue
+            val prefix = if (axis in data.inferredBounds) "≈ " else ""
+            val unit = if (axis == 'B') "°" else " mm"
+            add(axis.toString() to "$prefix${range.start} … ${range.endInclusive}$unit")
         }
         return@buildList
     }
     data.filament0?.let { add(stringResource(R.string.file_detail_filament) to channels(it, data.filament1)) }
-    data.nozzle0TargetC?.takeIf { it > 0 }?.let {
-        add(stringResource(R.string.file_detail_nozzle_temp) to channels("${it.toInt()}°C", data.nozzle1TargetC?.takeIf { value -> value > 0 }?.let { value -> "${value.toInt()}°C" }))
+    fun target(value: Double?) = value?.takeIf { it > 0 }?.let { "${it.toInt()}°C" }
+    val left = target(data.nozzle0TargetC)
+    val right = target(data.nozzle1TargetC)
+    if (left != null || right != null) {
+        add(stringResource(R.string.file_detail_nozzle_temp) to channels(left ?: "—", right))
     }
     data.nozzle0DiameterMm?.let { add(stringResource(R.string.stock_file_nozzle) to channels("$it mm", data.nozzle1DiameterMm?.let { value -> "$value mm" })) }
     data.bedTargetC?.takeIf { it > 0 }?.let { add(stringResource(R.string.stock_bed_temp) to "${it.toInt()}°C") }

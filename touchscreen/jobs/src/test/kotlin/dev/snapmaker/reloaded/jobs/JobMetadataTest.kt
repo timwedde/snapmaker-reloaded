@@ -5,7 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JobMetadataTest {
-    @Test fun streamedThumbnailOffsetsAndOrcaMetadataDoNotInterpretExecutableCommands() {
+    @Test fun streamedThumbnailOffsetsAndOrcaMetadataSurviveMotionParsing() {
         val path = Files.createTempFile("artisan-metadata", ".gcode")
         try {
             val encoded = "A".repeat(100_000)
@@ -216,6 +216,64 @@ class JobMetadataTest {
         val declared = readMetadata("; Extruder 1 Retraction Distance: 0\n" + moves)
         assertEquals(0.0, declared.extruder1RetractionMm)
         assertEquals(2.0, declared.extruder0RetractionMm)
+    }
+
+    @Test fun infersMotionAndPeaksWithoutTurningEstimatesIntoDeclaredTravel() {
+        val data = readMetadata("""
+            G21
+            G90
+            G0 X3 Y4 F60
+            G92 X0
+            G1X3Y8 I S204
+            G91
+            G1 Y-2
+            G4 P500
+            G4 S1
+            M104 S195 T1
+            M109 R205 T1
+            T1
+            M104 S0
+            M104 T0 S210 (S280)
+            M190 S65
+            M140 S0
+            M3 S153
+            M5
+            ;TIME: 45
+            ;Extruder 0 Print Temperature: 200
+            ;min_y(mm): -1
+            ;max_y(mm): 12
+        """.trimIndent())
+        assertEquals(45L, data.estimatedSeconds)
+        assertFalse(data.inferredTime)
+        assertEquals(200.0, data.nozzle0TargetC)
+        assertEquals(205.0, data.nozzle1TargetC)
+        assertEquals(65.0, data.bedTargetC)
+        assertEquals(80.0, data.inferredLaserPowerPercent)
+        assertNull(data.xBounds)
+        assertEquals(3.0..6.0, data.previewBounds('X'))
+        assertEquals(-1.0..12.0, data.previewBounds('Y'))
+        val dir = Files.createTempDirectory("metadata-cache")
+        try {
+            JobMetadataCache.write(dir, data)
+            assertEquals(data, JobMetadataCache.read(dir))
+        } finally { dir.toFile().deleteRecursively() }
+    }
+
+    @Test fun estimatesUnitsDwellAndArcExtremaButWithholdsUnsupportedPaths() {
+        val data = readMetadata("G20\nG1 X1 F60\nG21\nG91\nG1 Y3 Z4 F60\nG4 P500\nG4 S1")
+        assertTrue(data.inferredTime)
+        assertEquals(8L, data.estimatedSeconds)
+        assertEquals(25.4..25.4, data.previewBounds('X'))
+        val arc = readMetadata("G0 X10 Y0\nG3 X-10 Y0 I-10 J0 F60\nM3 P28")
+        assertEquals(31L, arc.estimatedSeconds)
+        assertEquals(0.0..10.0, arc.previewBounds('Y'))
+        assertEquals(28.0, arc.inferredLaserPowerPercent)
+        val unsupported = readMetadata("G1 X1 F60\nG18\nG2 X2 Z1 R1")
+        assertTrue(unsupported.inferredBounds.isEmpty())
+        assertNull(unsupported.estimatedSeconds)
+        val rotary = readMetadata("G1 B90 Y1 F60\nG1 B180 Y2")
+        assertNull(rotary.estimatedSeconds)
+        assertEquals(90.0..180.0, rotary.previewBounds('B'))
     }
 
     private fun readMetadata(contents: String): JobMetadata {

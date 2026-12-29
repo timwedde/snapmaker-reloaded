@@ -5,7 +5,7 @@ import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** Descriptive slicer declarations only. Never use these as verified machine limits. */
+/** Declared axis bounds stay separate from display-only estimates. */
 data class JobMetadata(
     val declaredType: String? = null,
     val machine: String? = null,
@@ -38,7 +38,18 @@ data class JobMetadata(
     val jogSpeedMmMin: Double? = null,
     val spindleSpeed: Double? = null,
     val conflictingDeclarations: Boolean = false,
+    val inferredBounds: Map<Char, ClosedFloatingPointRange<Double>> = emptyMap(),
+    val inferredLaserPowerPercent: Double? = null,
+    val inferredTime: Boolean = false,
 ) {
+    fun previewBounds(axis: Char): ClosedFloatingPointRange<Double>? = when (axis) {
+        'X' -> xBounds
+        'Y' -> yBounds
+        'Z' -> zBounds
+        'B' -> bBounds
+        else -> null
+    } ?: inferredBounds[axis]
+
     /** Reject contradictory declarations, including known tool names outside the stock identity header. */
     fun matchesWorkType(type: WorkType): Boolean {
         if (conflictingDeclarations) return false
@@ -120,15 +131,15 @@ object JobMetadataReader {
                 return count > 0
             }
 
-            val retracts = RetractionReader()
+            val motion = MotionReader()
             fun readMotionLine() {
                 while (ensureData()) {
                     val byte = buf[pos++]
                     fileOffset++
                     if (byte == '\n'.code.toByte()) break
-                    retracts.accept(byte)
+                    motion.accept(byte)
                 }
-                retracts.finish()
+                motion.finish()
             }
 
             fun nextCommentByte(): Int {
@@ -277,16 +288,23 @@ object JobMetadataReader {
         if (("min_b(mm)" in values || "max_b(mm)" in values) && bounds("b") == null) conflicting = true
         val estimated = positive("estimated_time(s)", "Estimated Print Time", "TIME")?.toLong()
             ?: text("estimated printing time (normal mode)")?.let(::durationSeconds)
-        return JobMetadata(text("header_type"), text("machine", "Printer"), text("tool_head"), estimated,
+        val duration = estimated ?: motion.seconds()
+        val power = positive("power(%)")?.takeIf { it <= 100 }
+        val inferred = motion.bounds().filterKeys {
+            val axis = it.lowercaseChar()
+            "min_$axis(mm)" !in values && "max_$axis(mm)" !in values
+        }
+        return JobMetadata(text("header_type"), text("machine", "Printer"), text("tool_head"), duration,
             text("total layer number", "layer_count")?.toLongOrNull()?.takeIf { it >= 0 },
             positive("layer_height", "layer_height(mm)"), positive("total filament used [g]", "material_weight(g)") ?: filamentTotal("g"), thumbnail,
             positive("Extruder 0 Nozzle Size"), positive("Extruder 1 Nozzle Size"),
-            positive("Extruder 0 Retraction Distance") ?: retracts.distance(0),
-            positive("Extruder 1 Retraction Distance") ?: retracts.distance(1), identity.toolheadId,
+            positive("Extruder 0 Retraction Distance") ?: motion.retraction(0),
+            positive("Extruder 1 Retraction Distance") ?: motion.retraction(1), identity.toolheadId,
             text("Lines", "file_total_lines")?.toIntOrNull()?.takeIf { it > 0 }?.toLong(),
             text("Extruder 0 Material"), text("Extruder 1 Material"),
-            positive("Extruder 0 Print Temperature", "nozzle_temperature(°C)"),
-            positive("Extruder 1 Print Temperature"), positive("Bed Temperature", "build_plate_temperature(°C)"),
+            positive("Extruder 0 Print Temperature", "nozzle_temperature(°C)") ?: motion.temperature(0),
+            positive("Extruder 1 Print Temperature") ?: motion.temperature(1),
+            positive("Bed Temperature", "build_plate_temperature(°C)") ?: motion.temperature(2),
             positive("material_length(m)") ?: positive("total filament used [mm]")?.div(1000)
                 ?: filamentTotal("m") ?: filamentTotal("mm")?.div(1000),
             isRotate = when (text("is_rotate")?.lowercase()) {
@@ -296,9 +314,11 @@ object JobMetadataReader {
             },
             diameterMm = positive("diameter")?.takeIf { it > 0 },
             xBounds = bounds("x"), yBounds = bounds("y"), zBounds = bounds("z"), bBounds = bounds("b"),
-            powerPercent = positive("power(%)")?.takeIf { it <= 100 },
+            powerPercent = power,
             workSpeedMmMin = positive("work_speed(mm/minute)"), jogSpeedMmMin = positive("jog_speed(mm/minute)"),
-            spindleSpeed = positive("spindle_speed(mm/minute)"), conflictingDeclarations = conflicting)
+            spindleSpeed = positive("spindle_speed(mm/minute)"), conflictingDeclarations = conflicting,
+            inferredBounds = inferred, inferredLaserPowerPercent = if (power == null) motion.power() else null,
+            inferredTime = estimated == null && duration != null)
     }
 
     private fun durationSeconds(value: String): Long? {

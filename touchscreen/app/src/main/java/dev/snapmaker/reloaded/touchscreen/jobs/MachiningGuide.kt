@@ -29,12 +29,12 @@ internal fun JobMetadata.boundaryPreview(): BoundaryPreview? {
     val horizontal = when (isRotate) {
         true -> {
             val scale = (diameterMm?.takeIf { it > 0 } ?: return null) * PI / 360
-            val b = bBounds ?: return null
+            val b = previewBounds('B') ?: return null
             b.start * scale..b.endInclusive * scale
         }
-        false, null -> xBounds ?: return null
+        false, null -> previewBounds('X') ?: return null
     }
-    val y = yBounds ?: return null
+    val y = previewBounds('Y') ?: return null
     if (listOf(horizontal, y).any { it.isEmpty() || !(it.endInclusive - it.start).isFinite() }) return null
     return BoundaryPreview(horizontal, y)
 }
