@@ -12,7 +12,7 @@ internal const val cameraAvailable = true
 
 /** Synthetic calibration target. The shared capture path rotates it clockwise before detection. */
 @Suppress("UNUSED_PARAMETER")
-internal suspend fun cameraCapture(context: Context, address: String): ByteArray {
+internal suspend fun cameraCapture(context: Context, address: String, mode: CameraMode = CameraMode.SNAPSHOT, quality: Int = 10): ByteArray {
     val image = createBitmap(800, 800, Bitmap.Config.ARGB_8888)
     try {
         val canvas = Canvas(image)

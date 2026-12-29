@@ -1,0 +1,16 @@
+<resources>
+    <string name="manual_no_head">No verified toolhead header. Check the programmed power, speeds and tool against the installed head.</string>
+    <string name="manual_no_rotary">No rotary header. This job will run as flat work.</string>
+    <string name="manual_no_sensor">The 1.6 W head has no temperature or tilt feedback. Keep the enclosure closed and supervise the entire operation.</string>
+    <string name="manual_clearance">Rotary module attached. Check the full tool and carriage path against the chuck, tailstock and clamps.</string>
+    <string name="manual_confirm_tool">I checked this file for %1$s and verified the work mode and clearance along the entire path.</string>
+    <string name="sweep_touch">Secure flat, laser-safe scrap. Jog the module to touch its surface at the bottom centre of the test area. Remove any gauge before raising Z.</string>
+    <string name="sweep_raise">Record contact and raise Z</string>
+    <string name="sweep_lift">Confirm surface contact and clear the head for a %1$.3f mm lift. The laser stays off.</string>
+    <string name="sweep_area">Clear X ±20 mm, Y +10 mm and Z ±5 mm around this position. Wear laser goggles, start extraction and close the enclosure.</string>
+    <string name="sweep_burn">Burn 21 focus lines</string>
+    <string name="sweep_warning">The laser will fire at 70% power. Confirm the scrap covers the pattern and the entire path is clear. Stay at the machine with the emergency stop accessible.</string>
+    <string name="sweep_choose">Choose the thinnest line from left to right (+X). Long marks are 1, 6, 11, 16 and 21. Close the enclosure before saving.</string>
+    <string name="sweep_choice">Line %1$d · focal length %2$.3f mm</string>
+    <string name="sweep_reset">Discard test and start over</string>
+</resources>

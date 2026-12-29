@@ -1,6 +1,7 @@
 package dev.snapmaker.reloaded.touchscreen.machining
 
-import android.content.Context
+import java.util.concurrent.atomic.AtomicBoolean
+import dev.snapmaker.reloaded.protocol.ModuleInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Canvas
@@ -39,13 +40,52 @@ internal fun LaserCamera(machine: MachiningMachine, onSaved: (() -> Unit)? = nul
     }
     val context = LocalContext.current
     var photo by remember(machine) { mutableStateOf<CameraPhoto?>(null) }
+    val operator = rememberLaserOperator(machine)
+    var engraved by remember(machine) { mutableStateOf(false) }
+    var stop by remember(machine) { mutableStateOf<AtomicBoolean?>(null) }
+    var calibrated by remember(machine) { mutableStateOf(false) }
     var capturing by remember(machine) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (machine.head.deviceId == 14 && onSaved == null) ThicknessCalibration(machine)
+        Text(stringResource(R.string.ms_guide_a400_camera_calibration_title), style = MaterialTheme.typography.titleLarge)
+        val pending = stop
+        if (pending != null) {
+            Text(stringResource(R.string.camera_engraving))
+            StockPrimaryButton({ pending.set(true) }) { Text(stringResource(R.string.stop_job)) }
+        } else if (!engraved) {
+            LaserAction(machine, stringResource(R.string.camera_engrave), stringResource(R.string.camera_engrave_confirm),
+                operator != null && machine.canAdjustLaser()) { wire ->
+                val request = AtomicBoolean()
+                stop = request
+                try {
+                    machine.engraveCameraTarget(context, wire, checkNotNull(operator), request)
+                    engraved = true
+                } finally { stop = null }
+            }
+        } else {
+            val vector = context.cameraVector(machine.head)
+            LaserAction(machine, stringResource(R.string.camera_align),
+                stringResource(R.string.camera_align_confirm, vector[0], vector[1], vector[2]),
+                operator != null && machine.canAdjustLaser()) { wire ->
+                val camera = CameraMotion(wire, machine.head) { check(operator?.get() == true); machine.guard() }
+                camera.prepare()
+                check(context.cameraVector(machine.head) == vector)
+                camera.position(vector[0], vector[1], vector[2], 1500)
+                val shot = camera.withLight(100) {
+                    cameraPhoto(context, wire, machine.head, CameraMode.CALIBRATION, guard = camera::guard)
+                }
+                context.saveCalibrationPhoto(machine.head, shot)
+                calibrated = true
+                photo = shot
+            }
+        }
+        if (onSaved != null) return@Column
         Text(stringResource(R.string.camera_note))
         StockSecondaryButton({
             machine.perform { wire ->
                 capturing = true
                 try {
+                    calibrated = false
                     photo = machine.takeCameraPhoto(context, wire)
                 } finally {
                     capturing = false
@@ -55,16 +95,17 @@ internal fun LaserCamera(machine: MachiningMachine, onSaved: (() -> Unit)? = nul
             Text(stringResource(if (capturing) R.string.camera_wait else R.string.camera_capture))
         }
     }
-    photo?.let { CameraPreview(it, onSaved) { photo = null } }
+    photo?.let { CameraPreview(it, machine.head.takeIf { calibrated }, onSaved) { photo = null } }
 }
 
 @Composable
-private fun CameraPreview(photo: CameraPhoto, onSaved: (() -> Unit)?, close: () -> Unit) {
+private fun CameraPreview(photo: CameraPhoto, head: ModuleInfo?, onSaved: (() -> Unit)?, close: () -> Unit) {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("camera-references", Context.MODE_PRIVATE) }
+    val prefs = remember { context.cameraPrefs() }
     val bitmap = remember(photo) { photo.bitmap.asImageBitmap() }
     var saved by remember(photo) {
-        mutableStateOf(prefs.getString(photo.referenceKey, null)?.let {
+        val previous = if (head != null) context.cameraGeometry(head) else prefs.getString(photo.referenceKey, null)
+        mutableStateOf(previous?.let {
             readCameraReference(it, photo.corners, bitmap.width, bitmap.height)
         })
     }
@@ -147,7 +188,7 @@ private fun CameraPreview(photo: CameraPhoto, onSaved: (() -> Unit)?, close: () 
                         detected == null -> Text(stringResource(R.string.camera_missing))
                         points == detected -> Text(stringResource(R.string.camera_detected))
                     }
-                    if (!corrected) Text(stringResource(R.string.camera_instructions))
+                    if (!corrected) Text(stringResource(if (head == null) R.string.camera_instructions else R.string.camera_share))
                     StockSecondaryButton({ corrected = !corrected }, enabled = valid) {
                         Text(stringResource(if (corrected) R.string.camera_edit else R.string.camera_rectify))
                     }
@@ -171,11 +212,13 @@ private fun CameraPreview(photo: CameraPhoto, onSaved: (() -> Unit)?, close: () 
                         StockSecondaryButton({ points = automatic }) { Text(stringResource(R.string.camera_auto)) }
                     }
                     StockPrimaryButton({
-                        prefs.edit { putString(photo.referenceKey, cameraReference(points, photo.corners)) }
+                        val geometry = cameraReference(points, photo.corners)
+                        if (head != null) context.saveCameraGeometry(head, geometry)
+                        else prefs.edit { putString(photo.referenceKey, geometry) }
                         saved = points
                         onSaved?.invoke()
                     }, enabled = valid && points != saved) {
-                        Text(stringResource(if (saved == null) R.string.camera_save else R.string.camera_replace))
+                        Text(stringResource(if (head != null) R.string.camera_publish else if (saved == null) R.string.camera_save else R.string.camera_replace))
                     }
                     StockSecondaryButton(close) { Text(stringResource(R.string.files_close)) }
                 }

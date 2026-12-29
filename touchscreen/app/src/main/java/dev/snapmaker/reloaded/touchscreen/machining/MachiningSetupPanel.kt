@@ -39,7 +39,14 @@ internal fun MachiningSetupPanel(machine: MachiningMachine?, back: () -> Unit) {
     key(machine) {
         val context = LocalContext.current
         val prefs = remember { context.getSharedPreferences("machining-setup", Context.MODE_PRIVATE) }
-        var step by remember { mutableStateOf(plan.resume(prefs.getString(plan.key, null))) }
+        val previous = remember { prefs.getString(plan.configurationKey, null) }
+        var step by remember { mutableStateOf(plan.resume(prefs.getString(plan.key, null), previous)) }
+        LaunchedEffect(plan.key) {
+            prefs.edit {
+                if (previous != null && previous != plan.key) remove(plan.key)
+                putString(plan.configurationKey, plan.key)
+            }
+        }
         var active by remember { mutableStateOf(false) }
         val index = plan.steps.indexOf(step)
         val rotary = machine.rotary != null
@@ -164,7 +171,8 @@ private fun LaserSetupStep(machine: MachiningMachine, step: SetupStep, verified:
     MachiningJogPane(machine) {
             when (step) {
                 CAMERA -> LaserCamera(machine, onSaved = verified)
-                MANUAL_FOCUS -> {
+                THICKNESS -> ThicknessCalibration(machine, verified)
+                MANUAL_FOCUS -> if (machine.rotary == null) ManualFocusSweep(machine, verified) else {
                     val initial = machine.snapshot.coordinates
                     Text(stringResource(R.string.lsr_manual))
                     LaserAction(machine, stringResource(R.string.stock_continue), stringResource(R.string.machining_setup_focus),

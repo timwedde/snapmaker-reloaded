@@ -146,6 +146,7 @@ class JobSession internal constructor(
     private var batchReaderArtifact: JobArtifact? = null
     private var batchReader: JobArtifact.BatchReader? = null
     private var artifact: JobArtifact? = null
+    private var recoverySelection = false
     private var review: MachiningReview? = null
     private var startedSetup: MachiningReview? = null
     private var machiningAdmission: (MachiningReview) -> Unit = {}
@@ -173,9 +174,9 @@ class JobSession internal constructor(
     suspend fun selectForPrint(artifact: JobArtifact) = selectArtifact(artifact, PRINT_SELECT_PHASES)
 
     /** First artifact after explicit recovery discovery; recover() rechecks the native file identity. */
-    suspend fun selectRecoveryArtifact(artifact: JobArtifact) = selectArtifact(artifact, setOf(JobPhase.EMPTY))
+    suspend fun selectRecoveryArtifact(artifact: JobArtifact) = selectArtifact(artifact, setOf(JobPhase.EMPTY), recovery = true)
 
-    private suspend fun selectArtifact(artifact: JobArtifact, phases: Set<JobPhase>?) = lifecycle.withLock {
+    private suspend fun selectArtifact(artifact: JobArtifact, phases: Set<JobPhase>?, recovery: Boolean = false) = lifecycle.withLock {
         fun requireSelectable() {
             if (phases == null) {
                 check(!state.value.connected && this.artifact == null && !closed) {
@@ -193,6 +194,7 @@ class JobSession internal constructor(
         withContext(ioDispatcher) { artifact.validateIdentity() }
         synchronized(lock) {
             requireSelectable()
+            recoverySelection = recovery
             review = null; startedSetup = null; this.artifact = artifact
             mutableState.value = if (phases == null) JobState(phase = JobPhase.READY, identity = artifact.identity)
             else JobState(connected = true, phase = JobPhase.READY, identity = artifact.identity,
@@ -242,9 +244,14 @@ class JobSession internal constructor(
         }
         val metadata = withContext(ioDispatcher) {
             selected.validateIdentity()
-            JobMetadataReader.read(selected.directory.resolve("original.gcode"))
+            JobMetadataReader.read(selected.directory.resolve("original.gcode")).also {
+                if (it.isRotate != true) requireFlatCommands(selected.directory.resolve("canonical.gcode"))
+            }
         }
-        val checked = controller.inspectMachining(selected.identity, metadata, current.phase)
+        val checkpoint = if (current.phase == JobPhase.READY && recoverySelection)
+            machiningCheckpoint(selected.identity) else null
+        val checked = controller.inspectMachining(selected.identity, metadata, current.phase,
+            checkBounds = checkpoint != null || current.phase != JobPhase.READY, checkpoint = checkpoint)
         synchronized(lock) {
             check(state.value.connected && state.value.phase == current.phase && !state.value.emergencyStopReported)
             if (current.phase == JobPhase.PAUSED) check(startedSetup?.sameSetup(checked) == true) {
@@ -256,9 +263,14 @@ class JobSession internal constructor(
     }
 
     /** Consume one local confirmation. No file batches or durable intent until the checks pass. */
-    suspend fun confirmMachining(confirmed: MachiningReview, admitted: (MachiningReview) -> Unit = {}): JobActionReceipt {
-        val action = if (confirmed.phase == JobPhase.READY) JobAction.START else JobAction.RESUME
-        return act(action, setOf(confirmed.phase), machining = confirmed, guardMachining = admitted)
+    suspend fun confirmMachining(confirmed: MachiningReview, admitted: (MachiningReview) -> Unit = {},
+        beforeSend: () -> Unit = {}): JobActionReceipt {
+        val action = when {
+            confirmed.checkpoint != null -> JobAction.RECOVER
+            confirmed.phase == JobPhase.READY -> JobAction.START
+            else -> JobAction.RESUME
+        }
+        return act(action, setOf(confirmed.phase), beforeSend, machining = confirmed, guardMachining = admitted)
     }
 
     suspend fun start(beforeSend: () -> Unit = {}) = act(JobAction.START, setOf(JobPhase.READY), beforeSend)
@@ -315,6 +327,12 @@ class JobSession internal constructor(
         // Firmware08 additionally validates the saved device ID and machine permission.
         // Keep those rejections and separate18 completion authoritative.
         return act(JobAction.RECOVER, setOf(JobPhase.READY))
+    }
+
+    private suspend fun machiningCheckpoint(identity: JobIdentity): MachiningCheckpoint {
+        requireIdleController()
+        requireMatchingRecovery(identity)
+        return JobWire.machiningCheckpoint(request(0xac, 7, byteArrayOf(1)), identity)
     }
 
     private suspend fun requireMatchingRecovery(identity: JobIdentity) {
@@ -695,7 +713,11 @@ class JobSession internal constructor(
             if (machining != null || action in setOf(JobAction.START, JobAction.RECOVER)) withContext(ioDispatcher) { selected.validateIdentity() }
             val fresh = machining?.let { confirmed ->
                 if (action == JobAction.START) check(recoveryInfo().result == 208) { "Resolve controller recovery before Start" }
-                val checked = controller.inspectMachining(confirmed.identity, confirmed.metadata, confirmed.phase)
+                val checkpoint = if (action == JobAction.RECOVER) machiningCheckpoint(selected.identity) else null
+                check(checkpoint == confirmed.checkpoint) { "Recovery checkpoint changed. Review again" }
+                val checked = controller.inspectMachining(confirmed.identity, confirmed.metadata, confirmed.phase, checkpoint = checkpoint)
+                if (checkpoint != null) check(confirmed.laserStatus?.focalLengthWord == checked.laserStatus?.focalLengthWord &&
+                    confirmed.laserStatus?.platformHeight == checked.laserStatus?.platformHeight) { "Laser focus changed. Review again" }
                 check(confirmed.sameSetup(checked) && confirmed.coordinates == checked.coordinates) {
                     "Machine setup or position changed. Review again"
                 }
@@ -720,7 +742,7 @@ class JobSession internal constructor(
                 JobAction.PAUSE -> JobWire.pause()
                 JobAction.RESUME -> JobWire.resume()
                 JobAction.STOP -> JobWire.stop()
-                JobAction.RECOVER -> JobWire.recover(selected.identity)
+                JobAction.RECOVER -> JobWire.recover(selected.identity, fresh?.checkpoint)
             }
             try {
                 val guard = { synchronized(lock) {
@@ -735,7 +757,7 @@ class JobSession internal constructor(
                         if (fresh != null) {
                             guardMachining(fresh)
                             fresh.guard(controller)
-                            if (action == JobAction.START) {
+                            if (action == JobAction.START || action == JobAction.RECOVER) {
                                 startedSetup = fresh
                                 machiningAdmission = guardMachining
                             }

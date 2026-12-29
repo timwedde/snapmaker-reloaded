@@ -353,6 +353,7 @@ err_code_t JobCtrl::save_env(bool from_isr/*=false*/, bool save_all_info/*=true*
     return E_JOB_NO_TOOLHEAD;
   }
 
+  _env.machining_checkpoint = 0;
   if (save_all_info) {
     _env.toolhead_env_buf_size = MODULE_ENV_MAX_SIZE;
     if (E_SUCCESS != cur_toolhead->save_env(_env.toolhead_env_buf, _env.toolhead_env_buf_size)) {
@@ -376,6 +377,10 @@ err_code_t JobCtrl::save_env(bool from_isr/*=false*/, bool save_all_info/*=true*
   }
 
   _env.active_coordinate = motion_platform_svc.get_active_coordinate_system();
+  if (save_all_info && (_env.type == TH_TYPE_CNC || _env.type == TH_TYPE_LASER)) {
+    _env.machining_origin = motion_platform_svc.get_position_shift();
+    _env.machining_checkpoint = 0x4D434831; // MCH1
+  }
   if (!from_isr)
     LOCK(_lock, JOB_LOCK_WAIT_TICK);
   // if (save_all_info) {

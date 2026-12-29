@@ -137,6 +137,8 @@ class MainActivity : ComponentActivity() {
                 }
                 luban?.let { LubanDialogs(it,
                     showDialogs = emergency.observation == null && emergency.request == 0L && !importing) }
+                LaserUnlockPrompt(model, allowed = page == AppPage.HOME && !firstUse && !importing &&
+                    emergency.observation == null && emergency.request == 0L)
                 EmergencyStopAlarm(emergency.observation?.pressed == true)
                 if (emergency.observation != null && emergency.request == 0L) {
                     EmergencyNoticeDialog(emergency.observation?.pressed, emergencyPresentation::requestRecovery)

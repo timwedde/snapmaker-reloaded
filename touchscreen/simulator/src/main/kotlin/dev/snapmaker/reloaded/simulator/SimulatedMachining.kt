@@ -105,9 +105,14 @@ internal class SimulatedMachining(val id: Int, var locked: Boolean) {
         when (command) {
             1 -> return payload {
                 u8(0); u8(7); u8(2); i32(focalLength); i32(platformHeight); i32(rotaryHeight)
-                i32(0); i32(0); u8(1); u8(0); u8(2); u8(0)
+                i32(power); i32(power); u8(1); u8(0); u8(2); u8(0)
             }
-            2 -> if (reader.u32() != 0L) return byteArrayOf(6) // Zero-output fixture only.
+            2 -> {
+                val requested = reader.u32().toInt()
+                if (requested != 0 && (locked || id == 23 || safetyState != 0 || requested != weakPower))
+                    return byteArrayOf(6)
+                power = requested
+            }
             // A400 registers 12:03 on more heads but the handler also requires a camera.
             // There is no separate lamp readback.
             3 -> if (id != 14) return byteArrayOf(9)

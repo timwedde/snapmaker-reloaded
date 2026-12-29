@@ -123,7 +123,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
     // Native recovery saves live Z, but filament enable comes from persistent settings instead.
     private var persistedSensorEnabled = recovery?.adjustments?.filamentSensorEnabled ?: true
     init {
-        require(fdm || (recovery == null && scenario !in setOf(JobScenario.FDM_WITH_ACCESSORIES, JobScenario.START_RUNOUT)))
+        require(fdm || scenario !in setOf(JobScenario.FDM_WITH_ACCESSORIES, JobScenario.START_RUNOUT))
         telemetry.restoreAdjustmentState(SimulatedAdjustmentState(filamentSensorEnabled = persistedSensorEnabled))
         if (scenario == JobScenario.START_RUNOUT) telemetry.simulateFilamentPresence(telemetry.activeNozzle(), false)
         if (purifierPresent) reportScope.launch {
@@ -622,21 +622,28 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
                 emit(JobWire.responseFrame(frame, JobTuningWire.reply(frame.payload[0].toInt() and 255, values)))
             }
             7 -> {
-                require(frame.payload.isEmpty())
                 val saved = recovery
-                val response = if (saved == null || saved.identity.workType != 0) JobWire.recoveryInfoResponse(208)
-                    else JobWire.recoveryInfoResponse(0, saved.identity.md5, saved.identity.fileName)
+                val response = when {
+                    saved == null || saved.identity.workType != (telemetry.machining?.workType ?: 0) -> JobWire.recoveryInfoResponse(208)
+                    frame.payload.isEmpty() -> JobWire.recoveryInfoResponse(0, saved.identity.md5, saved.identity.fileName)
+                    !fdm && frame.payload.contentEquals(byteArrayOf(1)) -> payload {
+                        u8(0); u8(saved.identity.workType); u16(saved.toolheadId); u32(saved.nextLine)
+                        u32(saved.nextLine); repeat(3) { i32(0) } // Synthetic token and G54 origin.
+                    }
+                    else -> byteArrayOf(6)
+                }
                 emit(JobWire.responseFrame(frame, response))
             }
             8 -> {
-                val requested = JobWire.decodeRecoveryRequest(frame.payload)
+                val requested = JobWire.decodeRecoveryRequest(if (fdm) frame.payload else frame.payload.dropLast(4).toByteArray())
                 val saved = recovery
                 // emergency_handler.cpp: missing record207, wrong type/device13,
                 // mismatched exact MD5/name6. These are distinct native rejections.
                 val rejection = when {
                     saved == null -> 207
-                    !telemetry.isFilamentPresent(telemetry.activeNozzle()) -> 222
-                    saved.identity.workType != 0 || saved.toolheadId != toolheadId -> 13
+                    fdm && !telemetry.isFilamentPresent(telemetry.activeNozzle()) -> 222
+                    saved.identity.workType != (telemetry.machining?.workType ?: 0) || saved.toolheadId != toolheadId -> 13
+                    !fdm && PayloadReader(frame.payload.takeLast(4).toByteArray()).u32() != saved.nextLine -> 207
                     saved.identity.md5 != requested.md5 || saved.identity.fileName != requested.fileName -> 6
                     else -> 0
                 }
@@ -650,9 +657,11 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
                 mutableState.value = SimulatedJobState(started = true, recovered = true, nextRequestedLine = saved.nextLine,
                     consumedLines = saved.nextLine,
                     feedratePercent = saved.feedratePercent, flowPercent = saved.flowPercent)
-                telemetry.restoreThermalState(saved.thermal)
-                telemetry.restoreAdjustmentState(saved.adjustments)
-                persistedSensorEnabled = saved.adjustments.filamentSensorEnabled
+                if (fdm) {
+                    telemetry.restoreThermalState(saved.thermal)
+                    telemetry.restoreAdjustmentState(saved.adjustments)
+                    persistedSensorEnabled = saved.adjustments.filamentSensorEnabled
+                } else telemetry.simulateHomed(true)
                 recovery = null
                 onRecoveryCleared() // job_ctrl.cpp:1207 prepares flash after successful recovery.
                 actionResult(frame, 0x18)

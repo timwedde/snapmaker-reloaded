@@ -171,6 +171,8 @@ struct JobEnv {
   bool tool_changing;
   bool air_pump_switch;
   block_laser_t laser_inline_status;
+  xyz_pos_t machining_origin;
+  uint32_t machining_checkpoint;
 };
 
 enum JobReqAction {

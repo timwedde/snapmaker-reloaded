@@ -12,6 +12,11 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Connect through Luban or send print files from Snapmaker Orca.
 - Install signed touchscreen and controller updates from GitHub or USB. When updating both, confirm the controller update after the touchscreen restarts.
 - Explore the touchscreen in a simulator without connecting a machine.
+- Jog, set work zero, adjust laser focus and trace a file boundary with the tool off during CNC and laser setup.
+- Review third-party machining files with missing toolhead or rotary declarations. Check clearance explicitly for flat work with a rotary module attached.
+- Unlock supported lasers, aim with a timed weak beam, calibrate 1.6 W focus and use the 10 W camera to measure stock thickness.
+- Engrave a camera target and save calibration for each camera.
+- Review interrupted flat CNC and laser jobs before resuming from a verified Reloaded controller checkpoint.
 
 ### Fixed
 

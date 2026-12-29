@@ -15,6 +15,7 @@ internal fun originGroups(type: WorkType, rotary: Boolean, advanced: Boolean): L
 }
 
 internal fun focusMethods(head: Int, rotary: Boolean): List<FocusMethod> = when {
+    head == 2 -> listOf(FocusMethod.MANUAL)
     head !in setOf(14, 19, 20, 23) -> emptyList()
     rotary -> listOf(FocusMethod.DIAMETER, FocusMethod.TOUCH) + listOfNotNull(FocusMethod.MANUAL.takeIf { head == 14 })
     head == 14 -> listOf(FocusMethod.AUTO, FocusMethod.THICKNESS, FocusMethod.TARGET, FocusMethod.MANUAL)
@@ -31,8 +32,7 @@ internal fun JobMetadata.boundaryPreview(): BoundaryPreview? {
             val b = bBounds ?: return null
             b.start * scale..b.endInclusive * scale
         }
-        false -> xBounds ?: return null
-        null -> return null
+        false, null -> xBounds ?: return null
     }
     val y = yBounds ?: return null
     if (listOf(horizontal, y).any { it.isEmpty() || !(it.endInclusive - it.start).isFinite() }) return null

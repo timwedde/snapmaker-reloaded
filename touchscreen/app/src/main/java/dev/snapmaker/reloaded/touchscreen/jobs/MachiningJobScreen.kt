@@ -36,9 +36,10 @@ internal fun MachiningJobScreen(model: PrintOwner, job: JobState, file: StoredJo
 
     PrintActionDialogs(model, home) { pause, _, stop, canStop ->
         if (checked != null) {
-            key(checked) {
+            key(checked.identity, checked.phase) {
                 MachiningPreparation(checked, name, busy, model::cancelMachiningReview, exitSetup,
-                    { model.confirmMachining(checked) }, stop.takeIf { canStop }) {
+                    { model.confirmMachining(checked) }, stop.takeIf { canStop },
+                    { model.positionMachining(checked, it) }) {
                     MachiningNotices(job, error, matchingMode, busy, stop.takeIf { canStop })
                 }
             }
@@ -51,7 +52,7 @@ internal fun MachiningJobScreen(model: PrintOwner, job: JobState, file: StoredJo
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         Text(stringResource(R.string.machining_job_ready), style = MaterialTheme.typography.headlineMedium)
                         MachiningNotices(job, error, matchingMode, busy, stop.takeIf { canStop })
-                        Text(stringResource(R.string.mj_control_help))
+                        Text(stringResource(R.string.setup_ready))
                         fixtures()
                     }
                 }

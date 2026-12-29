@@ -1,0 +1,12 @@
+<resources>
+    <string name="lsr_unlock">Unlock laser</string>
+    <string name="lsr_password">Enter the last four characters of the machine serial number. Close the enclosure first.</string>
+    <string name="lsr_unlock_failed">Unlock was not confirmed. Check the enclosure, safety alerts and machine connection before retrying.</string>
+    <string name="lsr_door_required">Close the enclosure and verify that laser door detection is on.</string>
+    <string name="lsr_aim">Weak beam</string>
+    <string name="lsr_aim_active">Weak beam · stop pending until zero is confirmed</string>
+    <string name="lsr_aim_start">Aim for 10 seconds</string>
+    <string name="lsr_aim_warning">This turns on the laser at indicator power for up to 10 seconds. Everyone nearby must wear suitable laser safety goggles. Close the enclosure and stay at the touchscreen. Tap “Turn laser off” to end aiming early.</string>
+    <string name="lsr_level_invalid">Cannot verify laser indicator power.</string>
+    <string name="lsr_safety_missing">Cannot verify the laser safety report.</string>
+</resources>

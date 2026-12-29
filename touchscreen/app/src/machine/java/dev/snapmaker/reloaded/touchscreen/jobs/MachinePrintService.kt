@@ -25,7 +25,9 @@ import dev.snapmaker.reloaded.touchscreen.ArtisanApplication
 import dev.snapmaker.reloaded.touchscreen.Connections
 import dev.snapmaker.reloaded.touchscreen.MachineConnection
 import dev.snapmaker.reloaded.touchscreen.R
+import dev.snapmaker.reloaded.touchscreen.machining.LaserIdentity
 import dev.snapmaker.reloaded.touchscreen.machining.MachiningMachine
+import java.util.concurrent.atomic.AtomicBoolean
 import dev.snapmaker.reloaded.touchscreen.machining.activeHead
 import dev.snapmaker.reloaded.touchscreen.remote.LubanOwner
 import kotlinx.coroutines.*
@@ -219,6 +221,26 @@ open class MachinePrintService : BasePrintService() {
         }
     }
 
+    internal suspend fun unlockAtStartup(expected: LaserIdentity, password: String, visible: AtomicBoolean) {
+        check(routing.tryLock())
+        try {
+            fun unclaimed() = !destroying && lease == null && recoveryProbe?.isActive != true &&
+                !updating && !updates.blocksConnection && updateUnclaimed() && connection.connected
+            check(unclaimed())
+            val machine = MachiningMachine(scope, connection.borrow().controller, connection.state,
+                admitted = ::unclaimed, refresh = connection::refresh)
+            try {
+                check(LaserIdentity(machine.snapshot.product, machine.head) == expected)
+                machine.unlockAtStartup(password, visible)
+            } finally {
+                machine.close()
+                connection.refresh()
+            }
+        } finally {
+            routing.unlock()
+        }
+    }
+
     internal suspend fun factoryReset(expected: ControllerSession): Int =
         withContext(Dispatchers.Main.immediate) {
             routing.withLock {
@@ -257,8 +279,14 @@ open class MachinePrintService : BasePrintService() {
         closeCurrentWorkflow()
         when (next) {
             Lease.MACHINING -> {
+                val laser = connection.state.value.snapshot?.modules?.activeHead()?.deviceId in
+                    dev.snapmaker.reloaded.touchscreen.machining.aimingHeads
                 val machine = MachiningMachine(scope, connection.borrow().controller, connection.state,
-                    admitted = { lease == Lease.MACHINING && !destroying && luban.server.state.value.client == null },
+                    admitted = {
+                        lease == Lease.MACHINING && !destroying && luban.server.state.value.client == null &&
+                            (!laser || !luban.server.state.value.hasClient &&
+                                (application as ArtisanApplication).emergency.state.value.observation == null)
+                    },
                     refresh = connection::refresh)
                 foreground(Lease.MACHINING, true)
                 currentMachine.value = machine
@@ -283,7 +311,10 @@ open class MachinePrintService : BasePrintService() {
         if (updating || updates.blocksConnection) return
         val saved = owner.state.value
         val identity = saved.identity ?: return
-        if (identity.workType != WorkType.FDM) return
+        // AC07 invalidates a record when queried with the wrong tool type.
+        val head = connection.state.value.snapshot?.modules?.activeHead()?.deviceId
+        if (identity.workType != WorkType.FDM && head !in (if (identity.workType == WorkType.CNC)
+                setOf(1, 15) else setOf(14, 19, 20, 23))) return
         fun eligible(): Boolean {
             val report = connection.state.value.controllerState ?: return false
             return connection.connected && report.mode == ControllerMode.IDLE &&

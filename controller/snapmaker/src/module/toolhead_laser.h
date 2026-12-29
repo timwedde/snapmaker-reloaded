@@ -322,6 +322,10 @@ class ToolHeadLaser: public ModuleBase {
     uint16_t check_online_tick;
     uint8_t  offline_count;
 
+    // A disconnected screen cannot send the usual aiming stop.
+    volatile uint32_t aim_deadline = 0;
+    volatile bool focus_active = false;
+    bool manual_laser_allowed();
     float    power_current;
     float    power_limit;
     uint16_t power_pwm;

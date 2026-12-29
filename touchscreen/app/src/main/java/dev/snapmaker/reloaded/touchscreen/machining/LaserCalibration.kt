@@ -135,8 +135,10 @@ private fun LaserFocus(machine: MachiningMachine) {
         Text(stringResource(R.string.lsr_cached))
     }
     if (head.deviceId == 2) {
-        Text(stringResource(R.string.lsr_manual))
-        LaserResult(machine, null)
+        if (rotary) {
+            Text(stringResource(R.string.lsr_manual))
+            LaserResult(machine, null)
+        } else ManualFocusSweep(machine)
         return
     }
     NumberInput(stock, { stock = it; saved = null },

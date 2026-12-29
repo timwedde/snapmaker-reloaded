@@ -30,11 +30,12 @@ import dev.snapmaker.reloaded.touchscreen.stockClick
 
 @Composable
 internal fun MachiningPreparation(review: MachiningReview, name: String, busy: Boolean,
-    cancel: () -> Unit, exitSetup: () -> Unit, confirm: () -> Unit, stop: (() -> Unit)?,
-    notices: @Composable () -> Unit) {
+    cancel: () -> Unit, exitSetup: (() -> Unit)?, confirm: () -> Unit, stop: (() -> Unit)?,
+    position: ((SetupOperation) -> Unit)?, notices: @Composable () -> Unit) {
     val ready = review.phase == JobPhase.READY
     val laser = review.identity.workType == WorkType.LASER
-    val rotary = review.rotary != null
+    val rotary = review.metadata.isRotate == true
+    val canPosition = ready && review.checkpoint == null && position != null
     val metadata = review.metadata
     var step by remember { mutableIntStateOf(0) }
     var advanced by remember { mutableStateOf(false) }
@@ -46,7 +47,7 @@ internal fun MachiningPreparation(review: MachiningReview, name: String, busy: B
     val title = when {
         step == last -> R.string.mj_safety
         step == boundary -> R.string.mj_boundary
-        originStep < 0 -> R.string.mj_focus
+        originStep < 0 -> if (canPosition) R.string.setup_focus else R.string.mj_focus
         else -> R.string.mj_origin
     }
     Column(Modifier.fillMaxSize().padding(48.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -56,13 +57,16 @@ internal fun MachiningPreparation(review: MachiningReview, name: String, busy: B
             Text("${step + 1} / ${last + 1}", style = MaterialTheme.typography.titleLarge)
         }
         notices()
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         HorizontalDivider()
+        var manual by remember(review, step) { mutableStateOf(false) }
+        var focusVerified by remember(review, focus) { mutableStateOf(false) }
         var origin by remember(step) { mutableStateOf(false) }
         var tool by remember(step) { mutableStateOf(false) }
         var stock by remember(step) { mutableStateOf(false) }
         val proceed = when {
-            step == last -> origin && tool && (!rotary || stock)
-            originStep < 0 -> focus != null
+            step == last -> origin && tool && (!rotary || stock) && (!review.requiresManualReview || manual)
+            originStep < 0 -> focus != null && (!ready || review.checkpoint != null || focusVerified)
             else -> true
         }
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
@@ -101,21 +105,29 @@ internal fun MachiningPreparation(review: MachiningReview, name: String, busy: B
                                 }
                             }
                             Text(stringResource(R.string.mj_axis, groups[originStep]), style = MaterialTheme.typography.titleLarge)
-                            if (ready) Text(stringResource(R.string.mj_control_help))
+                            if (canPosition) PositionControls(review, groups[originStep], busy, checkNotNull(position))
                         }
-                        step == boundary -> BoundaryDetails(metadata)
+                        step == boundary -> {
+                            BoundaryDetails(metadata)
+                            if (canPosition) BoundaryControls(review, busy, checkNotNull(position))
+                        }
                         step == last -> {
                             focus?.let { Text(stringResource(it.label())) }
+                            ManualMachiningCheck(review, manual) { manual = it }
                             SafetyCheck(R.string.machining_job_check_origin, origin) { origin = it }
                             SafetyCheck(if (laser) R.string.machining_job_check_laser else R.string.machining_job_check_cnc, tool) { tool = it }
                             if (rotary) SafetyCheck(R.string.machining_job_check_rotary, stock) { stock = it }
                         }
                         else -> {
-                            Text(stringResource(R.string.mj_focus_help))
+                            Text(stringResource(if (canPosition) R.string.setup_focus_help else R.string.mj_focus_help))
                             focusMethods(review.head.deviceId, rotary).forEach { method ->
                                 FilterChip(focus == method, stockClick({ focus = method }), enabled = !busy,
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                                     label = { Text(stringResource(method.label())) })
+                            }
+                            if (ready && review.checkpoint == null) focus?.let {
+                                if (canPosition) FocusControls(review, it, busy, checkNotNull(position))
+                                SafetyCheck(R.string.setup_focus_verified, focusVerified) { focusVerified = it }
                             }
                         }
                     }
@@ -124,7 +136,7 @@ internal fun MachiningPreparation(review: MachiningReview, name: String, busy: B
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
             StockSecondaryButton(cancel, enabled = !busy) { Text(stringResource(R.string.cancel)) }
-            if (ready) StockSecondaryButton(exitSetup, enabled = !busy) { Text(stringResource(R.string.mj_control)) }
+            if (ready && exitSetup != null) StockSecondaryButton(exitSetup, enabled = !busy) { Text(stringResource(R.string.mj_control)) }
             if (stop != null) StockSecondaryButton(stop) { Text(stringResource(R.string.stock_stop), color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.weight(1f))
             // Bind taps to the page that was drawn. A second Next tap must never act as Start.
@@ -133,7 +145,7 @@ internal fun MachiningPreparation(review: MachiningReview, name: String, busy: B
             StockPrimaryButton({
                 if (step == page) {
                     if (page != last) step = page + 1
-                    else if (origin && tool && (!rotary || stock) && (!laser || focus != null)) confirm()
+                    else if (proceed && (!laser || focus != null)) confirm()
                 }
             }, Modifier.widthIn(min = 230.dp).height(92.dp),
                 enabled = !busy && proceed) {
@@ -144,7 +156,7 @@ internal fun MachiningPreparation(review: MachiningReview, name: String, busy: B
 }
 
 private fun FocusMethod.illustration(head: Int, rotary: Boolean): Int? = when (this) {
-    FocusMethod.MANUAL -> if (rotary) R.drawable.stock_job_focus_10w_four_axis_manual_focus else R.drawable.stock_job_focus_10w_manual_focus
+    FocusMethod.MANUAL -> if (head == 2) null else if (rotary) R.drawable.stock_job_focus_10w_four_axis_manual_focus else R.drawable.stock_job_focus_10w_manual_focus
     FocusMethod.TOUCH, FocusMethod.LEVER, FocusMethod.TARGET -> when (head) {
         14 -> if (rotary) R.drawable.stock_job_focus_10w_four_axis_touch_material else R.drawable.stock_job_focus_10w_touch_material
         23 -> if (rotary) R.drawable.stock_job_focus_2w_four_axis_touch_material else R.drawable.stock_job_focus_2w_touch_material

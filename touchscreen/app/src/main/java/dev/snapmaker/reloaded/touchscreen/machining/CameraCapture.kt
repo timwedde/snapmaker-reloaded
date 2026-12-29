@@ -8,6 +8,7 @@ import dev.snapmaker.reloaded.control.ControllerSession
 import dev.snapmaker.reloaded.controller.MotionAxis
 import dev.snapmaker.reloaded.protocol.MachineInformationCommands
 import dev.snapmaker.reloaded.protocol.ReadOnlyCommands
+import dev.snapmaker.reloaded.protocol.ModuleInfo
 import dev.snapmaker.reloaded.touchscreen.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -17,8 +18,12 @@ import java.io.IOException
 
 internal data class CameraPhoto(val bitmap: Bitmap, val corners: List<CameraPoint>, val referenceKey: String)
 
-internal suspend fun MachiningMachine.takeCameraPhoto(context: Context, wire: ControllerSession): CameraPhoto {
-    check(head.deviceId in cameraHeads && rotary == null)
+internal suspend fun MachiningMachine.takeCameraPhoto(context: Context, wire: ControllerSession,
+    mode: CameraMode = CameraMode.SNAPSHOT): CameraPhoto = cameraPhoto(context, wire, head, mode) { guard() }
+
+internal suspend fun cameraPhoto(context: Context, wire: ControllerSession, head: ModuleInfo,
+    mode: CameraMode, quality: Int = 10, guard: () -> Unit): CameraPhoto {
+    check(head.deviceId in cameraHeads)
     val dimensions = wire.query(ReadOnlyCommands.machineDimensions())
     val corners = cameraCorners(dimensions.length(MotionAxis.X), dimensions.length(MotionAxis.Y))
     // toolhead_laser.cpp sends a separate report_bt_mac request after the 12:01 ACK.
@@ -38,7 +43,7 @@ internal suspend fun MachiningMachine.takeCameraPhoto(context: Context, wire: Co
     guard()
     val bitmap = withContext(Dispatchers.IO) {
         val bytes = try {
-            cameraCapture(context, address)
+            cameraCapture(context, address, mode, quality)
         } catch (e: IOException) {
             throw IOException(context.getString(R.string.camera_failed), e)
         }

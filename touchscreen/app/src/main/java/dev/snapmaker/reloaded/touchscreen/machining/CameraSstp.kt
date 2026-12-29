@@ -5,19 +5,23 @@ import java.io.DataInputStream
 import java.io.InputStream
 import java.io.OutputStream
 
+internal enum class CameraMode { SNAPSHOT, THICKNESS, CALIBRATION, REMOTE }
+
 /** Stock BluetoothPacketBuilder.requestCapturePhoto() and LaserCameraController.onReceive().
  * SSTP uses big-endian words, with an odd trailing byte in the low half of the sum. */
 internal object CameraSstp {
     private const val MAX_BYTES = 4 * 1024 * 1024
 
-    fun capture(input: InputStream, output: OutputStream): ByteArray {
-        // AA55, length 2, version 0, length XOR, checksum, photo request 0D:00.
-        output.write(byteArrayOf(0xaa.toByte(), 0x55, 0, 2, 0, 2, 0xf2.toByte(), -1, 13, 0))
-        output.flush()
+    fun capture(input: InputStream, output: OutputStream, mode: CameraMode = CameraMode.SNAPSHOT, quality: Int = 10): ByteArray {
+        require(quality in 0..255)
         val stream = DataInputStream(input.buffered())
-        val image = ByteArrayOutputStream()
-        var started = false
-        while (true) {
+        fun send(vararg data: Byte) {
+            val sum = checksum(data)
+            output.write(byteArrayOf(0xaa.toByte(), 0x55, 0, data.size.toByte(), 0, data.size.toByte(),
+                (sum ushr 8).toByte(), sum.toByte()) + data)
+            output.flush()
+        }
+        fun read(event: Int): ByteArray {
             check(stream.readUnsignedShort() == 0xaa55)
             val length = stream.readUnsignedShort()
             check(length >= 2 && stream.readUnsignedByte() == 0)
@@ -25,7 +29,37 @@ internal object CameraSstp {
             val expected = stream.readUnsignedShort()
             val frame = ByteArray(length)
             stream.readFully(frame)
-            check(checksum(frame) == expected && frame[0].toInt() == 14)
+            check(checksum(frame) == expected && frame[0].toInt() == event)
+            return frame
+        }
+        fun configure(vararg data: Byte) {
+            send(*data)
+            check(read(data[0] + 1)[1].toInt() == 0) { "Camera rejected setting" }
+        }
+        try {
+            when (mode) {
+                CameraMode.THICKNESS -> configure(7, 0, 0, 2)
+                CameraMode.CALIBRATION -> { configure(23, 0, 0); configure(11, 0, 10) }
+                CameraMode.REMOTE -> configure(11, 0, quality.toByte())
+                CameraMode.SNAPSHOT -> Unit
+            }
+            send(13, 0)
+            return receive { read(14) }
+        } finally {
+            when (mode) {
+                CameraMode.THICKNESS -> configure(7, 0, 0, 0)
+                CameraMode.CALIBRATION -> configure(23, 0, 1)
+                CameraMode.REMOTE, CameraMode.SNAPSHOT -> Unit
+            }
+        }
+    }
+
+    private fun receive(next: () -> ByteArray): ByteArray {
+        val image = ByteArrayOutputStream()
+        var started = false
+        while (true) {
+            val frame = next()
+            val length = frame.size
             when (frame[1].toInt()) {
                 0 -> {
                     check(!started)

@@ -373,10 +373,21 @@ err_code_t ToolHeadLaser::hmi_cb_set_focal_length(void *obj, sacp_hmi_message_t 
   return host_hmi.send_ack(message, E_SUCCESS);
 }
 
+bool ToolHeadLaser::manual_laser_allowed() {
+  return smprinter.get_sys_status() == SYSTEM_STATUS_IDLE &&
+         get_device_id() != MODULE_DEVICE_ID_LASER_RED_2W_2023 &&
+         !get_safety_lock() && !get_safety_state() && system_svc.allow_moving() &&
+         smprinter.enclosure_is_insert() && !smprinter.get_enclosure_door_status() &&
+         system_svc.allow_turn_on_laser();
+}
+
 err_code_t ToolHeadLaser::hmi_cb_set_output(void *obj, sacp_hmi_message_t *message) {
   ToolHeadLaser &laser = *(ToolHeadLaser *)obj;
 
   int32_t *power;
+
+  if (message->length != 5)
+    return host_hmi.send_ack(message, E_PARAM);
 
   if (message->data[0] != laser.get_key()) {
     LOG_E("invalid module key[%u] in cmd[%x:%x]\n", message->data[0], message->cmd_set, message->cmd_id);
@@ -396,7 +407,22 @@ err_code_t ToolHeadLaser::hmi_cb_set_output(void *obj, sacp_hmi_message_t *messa
     return host_hmi.send_ack(message, E_EXCEPTION);
   }
 
-  laser.set_output((float)(*power / 1000.0));
+  if (*power < 0 || *power > 100000)
+    return host_hmi.send_ack(message, E_PARAM);
+
+  uint32_t deadline = 0;
+  if (*power > 0 && smprinter.get_sys_status() == SYSTEM_STATUS_IDLE) {
+    // Limit manual idle output independently of Android or UART availability.
+    if (*power > 3000 || laser.aim_deadline || laser.focus_active ||
+        motion_platform_svc.is_moving() || !laser.manual_laser_allowed())
+      return host_hmi.send_ack(message, E_INVALID_STATE);
+    deadline = millis() + 10000;
+    if (!deadline) deadline = 1;
+  }
+
+  const err_code_t result = laser.set_output((float)(*power / 1000.0));
+  if (result != E_SUCCESS) return host_hmi.send_ack(message, result);
+  laser.aim_deadline = deadline;
   planner.laser_inline.power = (float)(*power / 1000.0);
   planner.laser_inline.power_pwm = smprinter.laser_get_power_pwm();
   planner.laser_inline.status.power_is_map = true;
@@ -621,8 +647,8 @@ err_code_t ToolHeadLaser::hmi_cb_do_auto_focusing(void *obj, sacp_hmi_message_t 
   float line_len_short = 5;
   float line_len_long = 10;
 
-  // send_ack will change message->data, so need to send ack after picking data
-  host_hmi.send_ack(message, E_SUCCESS);
+  if (laser.aim_deadline || laser.focus_active || !laser.manual_laser_allowed())
+    return host_hmi.send_ack(message, E_INVALID_STATE);
 
   LOG_I("hmi_cb_do_auto_focusing: interval: %.3f\n", z_interval);
 
@@ -643,9 +669,11 @@ err_code_t ToolHeadLaser::hmi_cb_do_auto_focusing(void *obj, sacp_hmi_message_t 
     return host_hmi.send_ack(message, E_FAILURE);
   }
 
+  if (host_hmi.send_ack(message, E_SUCCESS) != E_SUCCESS) return E_FAILURE;
+  laser.focus_active = true;
   motion_platform_svc.moveto_z(next_z, 20.0f);
 
-  // Draw 10 Line
+  // The background routine latches an unsafe transition for the entire sweep.
   do {
     // Move to the start point
     // TODO: speed to be updated
@@ -653,7 +681,8 @@ err_code_t ToolHeadLaser::hmi_cb_do_auto_focusing(void *obj, sacp_hmi_message_t 
     motion_platform_svc.synchronize_planner();
 
     // Laser on
-    laser.set_output((float)70);
+    if (!laser.focus_active || !laser.manual_laser_allowed() || laser.set_output(70) != E_SUCCESS)
+      break;
 
     // Draw Line
     // TODO: speed to be updated
@@ -665,7 +694,8 @@ err_code_t ToolHeadLaser::hmi_cb_do_auto_focusing(void *obj, sacp_hmi_message_t 
     motion_platform_svc.synchronize_planner();
 
     // Laser off
-    laser.set_output((float)0);
+    laser.set_output(0);
+    if (!laser.focus_active || !laser.manual_laser_allowed()) break;
 
     // Move up Z increase
     if(i != (count - 1)) {
@@ -679,14 +709,18 @@ err_code_t ToolHeadLaser::hmi_cb_do_auto_focusing(void *obj, sacp_hmi_message_t 
 
   motion_platform_svc.synchronize_planner();
 
-  // Move to beginning
-  motion_platform_svc.moveto_z(start_pos[Z_AXIS], 20.0f);
-  motion_platform_svc.moveto_xy(start_pos[X_AXIS], start_pos[Y_AXIS], 20.0f);
-  motion_platform_svc.synchronize_planner();
+  laser.set_output(0);
+  const bool completed = i == count && laser.focus_active && laser.manual_laser_allowed();
+  laser.focus_active = false;
+  if (completed) {
+    motion_platform_svc.moveto_z(start_pos[Z_AXIS], 20.0f);
+    motion_platform_svc.moveto_xy(start_pos[X_AXIS], start_pos[Y_AXIS], 20.0f);
+    motion_platform_svc.synchronize_planner();
+  }
 
   uint16_t recv_len = 4;
   uint8_t  recv_buff[4];
-  err_code_t ret = E_SUCCESS;
+  err_code_t ret = completed ? E_SUCCESS : E_EXCEPTION;
 
   message->cmd_id = SACP_CMD_ID_LASER_CALI_AUTO_END;
   message->data   = &ret;
@@ -1067,6 +1101,17 @@ void ToolHeadLaser::set_safety_lock(bool lock_state) {
 
 err_code_t laser_routine(void *obj) {
   ToolHeadLaser &laser = *(ToolHeadLaser *)obj;
+
+  const uint32_t deadline = laser.aim_deadline;
+  if ((deadline && ((int32_t)(millis() - deadline) >= 0 || motion_platform_svc.is_moving())) ||
+      ((deadline || laser.focus_active) && !laser.manual_laser_allowed())) {
+    laser.focus_active = false;
+    laser.turn_off();
+    laser.set_output(0);
+    planner.laser_inline.power = 0;
+    planner.laser_inline.power_pwm = 0;
+    laser.aim_deadline = 0;
+  }
 
   // if ((int)(NOW-(SOON))<0), return
   if ((int)(millis() - laser.next_ms) < 0)

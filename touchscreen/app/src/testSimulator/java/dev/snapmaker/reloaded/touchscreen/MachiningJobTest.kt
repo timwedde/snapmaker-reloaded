@@ -5,6 +5,11 @@ import dev.snapmaker.reloaded.job.*
 import dev.snapmaker.reloaded.jobs.JobArtifact
 import dev.snapmaker.reloaded.protocol.SacpFrame
 import dev.snapmaker.reloaded.simulator.SimulatedJobController
+import dev.snapmaker.reloaded.touchscreen.jobs.SetupOperation
+import dev.snapmaker.reloaded.touchscreen.jobs.FocusMethod
+import dev.snapmaker.reloaded.controller.LaserCommands
+import dev.snapmaker.reloaded.controller.FixedPoint
+import dev.snapmaker.reloaded.controller.MotionAxis
 import dev.snapmaker.reloaded.touchscreen.jobs.PrintOwner
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -17,7 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class MachiningJobTest {
     private suspend fun fixture(head: Int, rotary: Boolean = false, declaredRotary: Boolean = rotary,
         laser: Boolean = head == 20, guard: (MachiningReview) -> Unit = {},
-        cncHead: String = "levelTwoCNCToolheadForSM2",
+        cncHead: String = "levelTwoCNCToolheadForSM2", limits: String = "",
         block: suspend (PrintOwner, SimulatedJobController, JobArtifact) -> Unit) =
         withTimeout(25000) {
             val root = Files.createTempDirectory("machining")
@@ -29,7 +34,7 @@ class MachiningJobTest {
             try {
                 val header = if (laser) ";header_type: laser\n;tool_head: 40W Laser Module"
                     else ";header_type: cnc\n;tool_head: $cncHead"
-                val body = ";Header Start\n$header\n;is_rotate: $declaredRotary\n;diameter: 40\n;Header End\n" + "G1 Y1\n".repeat(500)
+                val body = ";Header Start\n$header\n;is_rotate: $declaredRotary\n;diameter: 40\n${limits};Header End\n" + "G1 Y1\n".repeat(500)
                 val file = JobArtifact.import(body.byteInputStream(), root.resolve("file"), if (laser) "part.nc" else "part.cnc")
                 owner.settle()
                 owner.prepare(file.directory, expected = file.identity)
@@ -50,6 +55,45 @@ class MachiningJobTest {
         reviewMachining()
         settle()
         return checkNotNull(machiningReview.value) { error.value.orEmpty() }
+    }
+
+    @Test fun inlineSetupRefreshesWorkCoordinatesAndBoundaryReturnsToZeroWithoutStarting() = runBlocking {
+        for (rotary in listOf(false, true)) {
+            val axis = if (rotary) "b" else "x"
+            val limits = ";min_${axis}(mm): -5\n;max_${axis}(mm): 5\n;min_y(mm): -1\n;max_y(mm): 2\n"
+            fixture(if (rotary) 20 else 15, rotary, limits = limits) { owner, peer, _ ->
+                var review = owner.review()
+                // The first corner is outside travel until the work origin shifts.
+                val before = review.coordinates
+                owner.positionMachining(review, SetupOperation.Boundary)
+                owner.settle()
+                assertNotNull(owner.error.value)
+                review = owner.review()
+                assertEquals(before, review.coordinates)
+                suspend fun perform(operation: SetupOperation) {
+                    owner.positionMachining(review, operation)
+                    owner.settle()
+                    assertNull(owner.error.value)
+                    review = checkNotNull(owner.machiningReview.value)
+                }
+                if (rotary) {
+                    val wire = checkNotNull(owner.controllerSession)
+                    assertEquals(0, wire.immediateCommand(LaserCommands.rotaryCenterHeight(review.head.key, FixedPoint(50000))))
+                    review = owner.review()
+                    perform(SetupOperation.Focus(FocusMethod.DIAMETER, "40", FixedPoint(70000)))
+                    assertEquals(0.0, review.coordinates.coordinates.single { it.axis == 2 }.value, 0.0)
+                    assertEquals(-70.0, review.coordinates.originOffsets.single { it.axis == 2 }.value, 0.0)
+                }
+                perform(SetupOperation.Zero(if (rotary) "YB" else "XY"))
+                perform(SetupOperation.Jog(MotionAxis.Y, FixedPoint(1000)))
+                assertEquals(1.0, review.coordinates.coordinates.single { it.axis == 1 }.value, 0.0)
+                val offsets = review.coordinates.originOffsets
+                perform(SetupOperation.Boundary)
+                assertEquals(0.0, review.coordinates.coordinates.single { it.axis == 1 }.value, 0.0)
+                assertEquals(offsets, review.coordinates.originOffsets)
+                assertFalse(peer.state.value.started)
+            }
+        }
     }
 
     @Test fun liveCncRequiresRunningSpindleAndRepeatOnlyPreparesFreshReview() = runBlocking {

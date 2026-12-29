@@ -1,0 +1,9 @@
+<resources>
+    <string name="mr_title">Interrupted machining job</string>
+    <string name="mr_warning">Recovery may home all axes, move back to the cut and restart the spindle or laser. A shifted workpiece or obstructed path can cause a collision or fire. If anything is uncertain, discard recovery.</string>
+    <string name="mr_checkpoint">File line %1$d · Saved G54 offsets in mm · X %2$.3f · Y %3$.3f · Z %4$.3f</string>
+    <string name="mr_tool">I checked the same cutter, tool length, work origin and clamping. The cutter is clear of the stock.</string>
+    <string name="mr_focus">I checked the same material, work origin, focus height and ventilation. The stock has not moved and there is no fire or smouldering.</string>
+    <string name="mr_clearance">The homing and return paths are clear of clamps and stock. The door is closed and I will stay with the machine.</string>
+    <string name="mr_resume">Resume machining</string>
+</resources>

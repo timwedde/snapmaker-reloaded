@@ -8,6 +8,7 @@ import dev.snapmaker.reloaded.controller.ControllerCommand
 import dev.snapmaker.reloaded.machine.*
 import dev.snapmaker.reloaded.protocol.*
 import kotlinx.coroutines.*
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 
@@ -59,7 +60,9 @@ internal class MachiningMachine(
     private var operation: Job? = null
     private var monitor: Job? = null
     private var shutdown by mutableStateOf<(suspend (ControllerSession) -> Unit)?>(null)
-    val spindleArmed get() = shutdown != null
+    val spindleArmed get() = shutdown != null && head.deviceId in cncHeads
+    private var aiming by mutableStateOf<AtomicBoolean?>(null)
+    val laserArmed get() = aiming != null
     private var pendingStop: (suspend (ControllerSession) -> Unit)? = null
     private var closing = false
     val idle get() = valid && mode == ControllerMode.IDLE && !busy && shutdown == null
@@ -90,19 +93,20 @@ internal class MachiningMachine(
 
     // Repeated inside the UART writer after any queued telemetry requests.
     fun guard(modes: Set<ControllerMode> = setOf(ControllerMode.IDLE), stopping: Boolean = false) {
-        machiningCheck(wire.connected && admitted(), R.string.mc_connection)
+        machiningCheck(wire.connected && (admitted() || stopping && laserArmed), R.string.mc_connection)
         val state = dashboard.value
         machiningCheck(state.snapshot?.modules?.activeHead() == head, R.string.mc_head)
         if (stopping) return
         check(!closing && valid && state.snapshot?.modules == inventory && pendingStop == null)
         freshState(modes)
+        aiming?.let { laserGuard(wire, it) }
         if (inventory.any { it.deviceId in setOf(5, 16) }) {
             val report = wire.enclosureReports.value ?: throw MachiningFailure(R.string.mc_feedback)
             val enclosure = report.records.single()
             machiningCheck(System.nanoTime() - report.receivedAtNanos in 0..2_000_000_000L &&
                 enclosure.status == 2 && !enclosure.doorOpen &&
                 inventory.single { it.deviceId in setOf(5, 16) }.key == enclosure.key, R.string.mc_door)
-            if (shutdown != null) check(enclosure.doorChecks.singleOrNull { it.workType == 2 }?.enabled == true)
+            if (spindleArmed) check(enclosure.doorChecks.singleOrNull { it.workType == 2 }?.enabled == true)
         }
     }
 
@@ -131,11 +135,16 @@ internal class MachiningMachine(
         guard(modes)
     }
 
+    suspend fun unlockAtStartup(password: String, visible: AtomicBoolean) {
+        preflight(setOf(ControllerMode.IDLE))
+        unlockLaser(wire, password, visible)
+    }
+
     fun perform(modes: Set<ControllerMode> = setOf(ControllerMode.IDLE), stopping: Boolean = false,
         block: suspend (ControllerSession) -> Unit) {
-        if (closing || !admitted()) return
+        if (closing || !admitted() && !(stopping && laserArmed)) return
         if (busy) {
-            if (stopping) pendingStop = block
+            if (stopping) pendingStop = shutdown ?: block
             return
         }
         if (!stopping && (shutdown != null || !valid)) return
@@ -160,26 +169,44 @@ internal class MachiningMachine(
 
     fun monitorSpindle(controller: ControllerSession, stop: suspend (ControllerSession) -> Unit) {
         check(controller === wire && shutdown == null && head.deviceId in cncHeads)
+        monitorOutput(stop)
+    }
+
+    fun monitorLaser(controller: ControllerSession, visible: AtomicBoolean) {
+        check(controller === wire && shutdown == null && head.deviceId in aimingHeads)
+        aiming = visible
+        monitorOutput { stopLaser(it) }
+    }
+
+    private fun monitorOutput(stop: suspend (ControllerSession) -> Unit) {
         shutdown = stop
         monitor = scope.launch {
+            val started = System.nanoTime()
             while (isActive) {
                 delay(200)
-                if (runCatching { guard() }.isFailure) {
+                val expired = laserArmed && System.nanoTime() - started >= 10_000_000_000L
+                if (expired || runCatching { guard() }.isFailure) {
                     stopSpindleOnExit()
-                    break
+                    if (!laserArmed) break
                 }
             }
         }
     }
 
     fun stopSpindleOnExit() {
-        shutdown?.let { perform(stopping = true, block = it) }
+        val stop = shutdown
+        if (stop != null) perform(stopping = true, block = stop)
+        else if (busy && head.deviceId in aimingHeads) {
+            // Back during laser preflight must invalidate the queued write too.
+            pendingStop = { stopLaser(it) }
+        }
     }
 
     fun spindleStopped() {
         monitor?.cancel()
         monitor = null
         shutdown = null
+        aiming = null
         pendingStop = null
     }
 
@@ -194,10 +221,12 @@ internal class MachiningMachine(
 }
 
 internal suspend fun MachiningMachine.send(wire: ControllerSession, command: ControllerCommand<Unit>,
-    modes: Set<ControllerMode> = setOf(ControllerMode.IDLE), stopping: Boolean = false) {
+    modes: Set<ControllerMode> = setOf(ControllerMode.IDLE), stopping: Boolean = false,
+    beforeWrite: () -> Unit = {}) {
     require(command.completion == null)
     val result = command.decodeImmediateResult(wire.request(command.commandSet, command.commandId, command.payload) {
         guard(modes, stopping)
+        beforeWrite()
     })
     machiningCheck(result == 0, R.string.mc_command, result)
 }

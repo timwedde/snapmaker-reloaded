@@ -60,7 +60,7 @@ data class JobMetadata(
     }
 }
 
-private fun toolheadIdFor(name: String?): Int? = when (name) {
+fun toolheadIdFor(name: String?): Int? = when (name) {
     "singleExtruderToolheadForSM2" -> 0
     "dualExtruderToolheadForSM2" -> 13
     "levelOneLaserToolheadForSM2" -> 2
@@ -251,6 +251,8 @@ object JobMetadataReader {
                     }
                     val field = valueOut.toString(Charsets.UTF_8.name()).trim()
                     val previous = values.put(name, field)
+                    if (name == "is_rotate" && field.lowercase() !in setOf("true", "false", "0", "1")) conflicting = true
+                    if (name == "tool_head" && field.isEmpty()) conflicting = true
                     if (name in formatKeys && previous != null && previous != field) conflicting = true
                 }
 
@@ -274,6 +276,7 @@ object JobMetadataReader {
             val max = text("max_$axis(mm)")?.toDoubleOrNull() ?: return null
             return if (min.isFinite() && max.isFinite() && min <= max) min..max else null
         }
+        if (("min_b(mm)" in values || "max_b(mm)" in values) && bounds("b") == null) conflicting = true
         val estimated = positive("estimated_time(s)", "Estimated Print Time", "TIME")?.toLong()
             ?: text("estimated printing time (normal mode)")?.let(::durationSeconds)
         return JobMetadata(text("header_type"), text("machine", "Printer"), text("tool_head"), estimated,

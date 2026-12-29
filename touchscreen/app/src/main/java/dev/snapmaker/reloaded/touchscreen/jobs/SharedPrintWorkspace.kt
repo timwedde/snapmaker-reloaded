@@ -107,7 +107,10 @@ fun SharedPrintWorkspace(state: JobLibraryState, consumePrintRequest: () -> Unit
     if (identity != null && identity.workType != WorkType.FDM) {
         Column(Modifier.fillMaxSize()) {
             banner()
-            MachiningJobScreen(model, job, selectedFile, busy, error, home, type == identity.workType) {
+            if (recoveryMode && job.phase == JobPhase.READY || !job.connected && job.phase == JobPhase.UNKNOWN) {
+                MachiningRecovery(model, job, busy, error, type == identity.workType, connectionsAllowed,
+                    inspect = { connect { model.inspectRecovery() } }, discard = { confirmDecline = true })
+            } else MachiningJobScreen(model, job, selectedFile, busy, error, home, type == identity.workType) {
                 progressDetails()
                 batchControl()
             }
@@ -166,7 +169,7 @@ fun SharedPrintWorkspace(state: JobLibraryState, consumePrintRequest: () -> Unit
             (selectionError ?: error)?.let { Text(it, Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.error) }
             Box(Modifier.weight(1f)) {
                 JobLibraryScreen(state, import, remove, cancel, rename, removeAll, modificationAllowed = !busy && !hasRecord, tools = { dismiss ->
-            if (type == WorkType.FDM) OutlinedButton(onClick = { dismiss(); connect { model.inspectRecovery() } },
+            OutlinedButton(onClick = { dismiss(); connect { model.inspectRecovery() } },
                 enabled = !busy && !job.connected && connectionsAllowed) {
                 Text(stringResource(R.string.check_controller_recovery))
             }

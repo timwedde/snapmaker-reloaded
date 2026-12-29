@@ -71,6 +71,10 @@ class SimulatorMachiningUiTest {
         }
         fun review(action: String) {
             compose.clickStock(compose.activity.getString(R.string.mj_lever))
+            if (owner.state.value.phase == JobPhase.READY) {
+                compose.onNode(hasText(compose.activity.getString(R.string.setup_focus_verified)) and isToggleable())
+                    .performScrollTo().performClick()
+            }
             compose.clickStock("Next")
             compose.onNodeWithText(compose.activity.getString(R.string.mj_origin)).assertExists()
             compose.clickStock("Next")

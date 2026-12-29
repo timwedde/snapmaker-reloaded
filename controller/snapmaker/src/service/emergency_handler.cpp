@@ -417,6 +417,30 @@ void EmergencyHandler::job_cb_notify_emergency_stop(void *p, uint8_t result) {
 }
 
 
+static_assert(sizeof(JobEnv) < ENV_VALID_FLAG_ADDR, "JobEnv overlaps flash recovery metadata");
+
+// Check persisted G54 before authorizing homing, then verify the active frame again.
+// A valid flash checksum alone does not establish a usable interrupted move.
+static bool machining_checkpoint_ready(const JobEnv &saved, bool after_home = false) {
+  if ((saved.type != TH_TYPE_CNC && saved.type != TH_TYPE_LASER) ||
+      saved.machining_checkpoint != 0x4D434831 || !saved.gfi_valid || !saved.cur_line_num ||
+      saved.position_invalid || saved.tool_changing || saved.active_coordinate != 0 ||
+      (after_home && !motion_platform_svc.is_all_axes_homed()))
+    return false;
+  if (!smprinter.enclosure_online_check() || !smprinter.enclosure->get_enclosure_check_switch_sta() ||
+      smprinter.get_enclosure_door_status())
+    return false;
+  if (motion_platform_svc.is_all_axes_homed() && motion_platform_svc.get_active_coordinate_system() != 0)
+    return false;
+  const xyz_pos_t origin = motion_platform_svc.is_all_axes_homed()
+    ? motion_platform_svc.get_position_shift() : motion_platform_svc.get_active_coordinate_system(0);
+  LOOP_LINEAR_AXES(i) {
+    if (!isfinite(origin[i]) || origin[i] != saved.machining_origin[i] || !isfinite(saved.current_pos[i]))
+      return false;
+  }
+  return true;
+}
+
 err_code_t EmergencyHandler::hmi_cb_check_recovery_info(void *obj, sacp_hmi_message_t *msg) {
   EmergencyHandler &handler = *(EmergencyHandler *)obj;
   JobEnv *job_env = (JobEnv *)(&handler.env[0]);
@@ -438,6 +462,24 @@ err_code_t EmergencyHandler::hmi_cb_check_recovery_info(void *obj, sacp_hmi_mess
     return host_hmi.send_ack(msg, E_JOB_POWER_LOSE_CHECK_FAILURE);
   }
 
+
+  // AC07(1) requests a machining checkpoint. An ordinary AC07 still
+  // returns the identity for discovery and explicit discard.
+  if (msg->length == 1 && msg->data[0] == 1) {
+    if (!machining_checkpoint_ready(*job_env))
+      return host_hmi.send_ack(msg, E_JOB_IVALID_POWER_LOSE_DATA);
+    msg->data[0] = E_SUCCESS;
+    msg->data[1] = job_env->type;
+    memcpy(msg->data + 2, &job_env->device_id, 2);
+    memcpy(msg->data + 4, &job_env->cur_line_num, 4);
+    memcpy(msg->data + 8, handler.env + ENV_CHECKSUM_ADDR, 4);
+    for (int i = 0; i < 3; ++i) {
+      const int32_t offset = (int32_t)(job_env->machining_origin[i] * 1000);
+      memcpy(msg->data + 12 + i * 4, &offset, 4);
+    }
+    msg->length = 24;
+    return host_hmi.send_ack(msg);
+  }
 
   buff = msg->data;
   *buff++ = E_SUCCESS;
@@ -508,7 +550,13 @@ err_code_t EmergencyHandler::hmi_cb_req_recovery_job(void *obj, sacp_hmi_message
     return host_hmi.send_ack(msg, E_INVALID_STATE);
   }
 
-  if (msg->length < 2) {
+  const uint16_t identity_len = 4 + GCODE_MD5_LENGTH + strlen((char *)env_file_info->name);
+  if (job_env->type != TH_TYPE_3DP &&
+      (msg->peer != SACP_HOST_ID_SCREEN || !machining_checkpoint_ready(*job_env) || msg->length != identity_len + 4 ||
+       memcmp(msg->data + identity_len, handler.env + ENV_CHECKSUM_ADDR, 4) != 0))
+    return host_hmi.send_ack(msg, E_JOB_IVALID_POWER_LOSE_DATA);
+
+  if (msg->length < identity_len) {
     LOG_E("EmergencyHandler: invalid message length\n");
     return host_hmi.send_ack(msg, E_PARAM);
   }
@@ -615,6 +663,12 @@ err_code_t EmergencyHandler::hmi_cb_req_recovery_job(void *obj, sacp_hmi_message
       motion_platform_svc.run_gcode((char *)"G28");
       motion_platform_svc.run_gcode((char *)"G54");
     }
+    if (!machining_checkpoint_ready(*job_env, true) || smprinter.get_sys_status() != SYSTEM_STATUS_RECOVERING) {
+      if (smprinter.get_sys_status() == SYSTEM_STATUS_RECOVERING)
+        smprinter.set_sys_status(SYSTEM_STATUS_IDLE, NULL);
+      msg->data[0] = E_INVALID_STATE;
+      return host_hmi.send_sync(msg, recv_buff, &recv_length);
+    }
     break;
 
   default:
@@ -634,10 +688,13 @@ err_code_t EmergencyHandler::hmi_cb_req_recovery_job(void *obj, sacp_hmi_message
   memcpy(&msg_notify_recovery, msg, sizeof(sacp_hmi_message_t));
 
   // resume job
-  job_ctrl_svc.req_resume(client->id, job_cb_notify_recovery, &msg_notify_recovery, RESUME_TYPE_RECOVERY);
-
-  // msg->data[0] = E_SUCCESS;
-  // return host_hmi.send_sync(msg, recv_buff, &recv_length);;
+  ret = job_ctrl_svc.req_resume(client->id, job_cb_notify_recovery, &msg_notify_recovery, RESUME_TYPE_RECOVERY);
+  if (ret != E_SUCCESS) {
+    if (smprinter.get_sys_status() == SYSTEM_STATUS_RECOVERING)
+      smprinter.set_sys_status(SYSTEM_STATUS_IDLE, NULL);
+    msg->data[0] = ret;
+    return host_hmi.send_sync(msg, recv_buff, &recv_length);
+  }
   return E_SUCCESS;
 }
 

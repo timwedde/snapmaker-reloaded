@@ -223,16 +223,17 @@ private fun HomeRecovery(owner: PrintOwner, openPrint: () -> Unit) {
     val busy by owner.busy.collectAsStateWithLifecycle()
     val file by owner.state.collectAsStateWithLifecycle()
     if (!available || !file.connected || file.emergencyStopReported || busy) return
+    val machining = file.identity?.workType != WorkType.FDM
     var discard by remember(file.identity) { mutableStateOf(false) }
     StockAlertDialog(onDismissRequest = { if (discard) discard = false else openPrint() },
-        title = { Text(stringResource(if (discard) R.string.decline_recovery_title else R.string.recover_print)) },
+        title = { Text(stringResource(if (discard) R.string.decline_recovery_title else if (machining) R.string.mr_title else R.string.recover_print)) },
         text = { Text(if (discard) stringResource(R.string.decline_recovery_help) else file.identity?.fileName.orEmpty()) },
         confirmButton = {
             TextButton(onClick = stockClick({
-                if (discard) owner.declineRecovery() else owner.recover()
+                if (discard) owner.declineRecovery() else if (!machining) owner.recover()
                 openPrint()
             }), enabled = !discard || decline) {
-                Text(stringResource(if (discard) R.string.decline_recovery_confirm else R.string.stock_resume))
+                Text(stringResource(if (discard) R.string.decline_recovery_confirm else if (machining) R.string.machining_job_review else R.string.stock_resume))
             }
         },
         dismissButton = {

@@ -1,0 +1,15 @@
+<resources>
+    <string name="thickness_instructions">Secure the 10 mm calibration target at the center of the platform. Keep the travel path clear and close the enclosure.</string>
+    <string name="thickness_confirm">Home if needed and move to Z 170, 150 and 170 mm? The camera will measure the red focus dot three times.</string>
+    <string name="thickness_no_spot">Cannot measure a single focus dot. Check the target and ambient light.</string>
+    <string name="thickness_required">Calibrate thickness measurement for this 10 W module first.</string>
+    <string name="thickness_verify_failed">The 10 mm target failed verification. Check its placement and try again.</string>
+    <string name="thickness_saved">Thickness calibration verified and saved.</string>
+    <string name="camera_engrave">Engrave calibration target</string>
+    <string name="camera_engrave_confirm">Secure blank white A4 paper flat at the center. Clear the motion path, use laser goggles and extraction, close the enclosure and stay with the machine. Home if needed, center the head at focus height and engrave a 100 mm square at 30 percent power, 700 mm/min?</string>
+    <string name="camera_engraving">Engraving calibration target…</string>
+    <string name="camera_align">Move and photograph target</string>
+    <string name="camera_align_confirm">Leave the engraved sheet fixed. Clear the travel path and close the enclosure. Move to X %1$.2f, Y %2$.2f, Z %3$.2f mm and photograph the target?</string>
+    <string name="camera_share">Check the centered 100 mm square. Tap to adjust the corners clockwise from the top left. Luban can read the saved calibration.</string>
+    <string name="camera_publish">Save camera calibration</string>
+</resources>

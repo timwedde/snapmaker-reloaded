@@ -1,0 +1,19 @@
+<resources>
+    <string name="setup_ready">Home all axes and select work coordinates in Control. You can adjust the work origin during setup.</string>
+    <string name="setup_steps">Each tap moves the machine. Select a step in mm or degrees and check clearance before moving.</string>
+    <string name="setup_zero">Set %1$s zero</string>
+    <string name="setup_zero_detail">Save this position as work zero for %1$s? This changes the origin for subsequent moves and jobs.</string>
+    <string name="setup_clearance">Raise the bit above the stock and all clamps before tracing.</string>
+    <string name="setup_run">Run Boundary</string>
+    <string name="setup_trace">Trace the %1$s outline at work Z %2$.3f mm with the tool off, then return to %1$s zero? Clear the whole path, including the approach and return. Rotary spans of a full turn or more trace one revolution.</string>
+    <string name="setup_no_boundary">Tracing requires file limits for both axes and a matching rotary setup.</string>
+    <string name="setup_focus">Set laser focus</string>
+    <string name="setup_focus_help">Choose a method. Check the height and work Z before moving to the next step.</string>
+    <string name="setup_focus_verified">I verified the focus and work Z for this stock.</string>
+    <string name="setup_measure">Measure thickness</string>
+    <string name="setup_measure_detail">The camera will move to 70 mm right and 8 mm forward of center at machine Z 170 mm. Clear the path and place flat stock under the measurement point. Check the measured thickness before focusing.</string>
+    <string name="setup_material">Material size · %1$s mm</string>
+    <string name="setup_calibrate">Check the material size and laser calibration in Control.</string>
+    <string name="setup_focus_move">Move to focus</string>
+    <string name="setup_focus_confirm">Move to machine Z %1$.3f mm and save this height as work Z zero? Verify the stored calibration, material size and clearance. Retract any focus lever first.</string>
+</resources>

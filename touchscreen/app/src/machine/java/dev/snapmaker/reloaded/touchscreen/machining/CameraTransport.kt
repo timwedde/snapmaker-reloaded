@@ -14,7 +14,7 @@ import java.util.UUID
 
 internal val cameraAvailable = true
 
-internal suspend fun cameraCapture(context: Context, address: String): ByteArray {
+internal suspend fun cameraCapture(context: Context, address: String, mode: CameraMode = CameraMode.SNAPSHOT, quality: Int = 10): ByteArray {
     if (Build.VERSION.SDK_INT >= 31) {
         check(context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
             context.getString(R.string.camera_permission)
@@ -30,7 +30,7 @@ internal suspend fun cameraCapture(context: Context, address: String): ByteArray
             device.createRfcommSocketToServiceRecord(service).use { socket ->
                 async(Dispatchers.IO) {
                     socket.connect()
-                    CameraSstp.capture(socket.inputStream, socket.outputStream)
+                    CameraSstp.capture(socket.inputStream, socket.outputStream, mode, quality)
                 }.await()
             }
         }

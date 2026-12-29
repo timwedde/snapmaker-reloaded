@@ -59,7 +59,7 @@ internal suspend fun ControllerSession.readMachining(setup: MachiningReview, pha
     val percent = checkNotNull(speed.values?.singleOrNull()) { "Missing work speed (${speed.result})" }
     val cnc = if (setup.identity.workType == WorkType.CNC) query(ReadOnlyCommands.cncStatus(key)) else null
     val laser = if (cnc == null) query(MachineInformationCommands.laserStatus(key)) else null
-    val safety = if (laser != null) laserSafetyReports.value.fresh() else null
+    val safety = if (setup.head.hasLaserSafetySensor) laserSafetyReports.value.fresh() else null
     check((cnc?.status ?: laser?.status) == 2 && (safety == null || safety.key == key))
     check(controllerReports.value.fresh().mode == phase.machiningMode()) { "Controller mode changed" }
     return MachiningTelemetry(setup, phase, coordinates, percent, cnc, laser, safety, observed).also { check(it.fresh) }

@@ -17,6 +17,7 @@ data class BatchResponse(val result: Int, val startLine: Long, val endLineInclus
 data class StartJob(val md5: String, val fileName: String, val workType: Int)
 data class RecoveryIdentity(val md5: String, val fileName: String)
 data class RecoveryInfo(val result: Int, val md5: String?, val fileName: String?)
+data class MachiningCheckpoint(val headId: Int, val line: Long, val checksum: Long, val origin: List<Double>)
 data class ConsumedLines(val result: Int, val count: Long?)
 
 /** A400 client_node.cpp and emergency_handler.cpp payloads, without transport or retry policy. */
@@ -32,7 +33,18 @@ object JobWire {
     fun resume() = JobRequest(0x05, byteArrayOf())
     fun stop() = JobRequest(0x06, byteArrayOf())
     fun recoveryInfo() = JobRequest(0x07, byteArrayOf())
-    fun recover(identity: JobIdentity) = JobRequest(0x08, identityPayload(identity))
+    fun recover(identity: JobIdentity, checkpoint: MachiningCheckpoint? = null) =
+        JobRequest(0x08, identityPayload(identity) + write { checkpoint?.let { u32(it.checksum) } })
+
+    internal fun machiningCheckpoint(payload: ByteArray, identity: JobIdentity): MachiningCheckpoint {
+        check(payload.size == 24) { "No verified machining checkpoint. Check firmware, homing and the original G54 origin." }
+        return read(payload) { r ->
+            check(r.u8() == 0 && r.u8() == identity.workType.wireValue) { "Recovery type mismatch" }
+            MachiningCheckpoint(r.u16(), r.u32(), r.u32(), List(3) { r.fixed() }).also {
+                check(it.line in 1 until identity.physicalLineCount) { "Invalid recovery line" }
+            }
+        }
+    }
     /** ACK-only handler return; native flash erase failure is not reported. */
     fun clearRecovery() = JobRequest(0x09, byteArrayOf())
 

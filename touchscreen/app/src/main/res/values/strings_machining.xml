@@ -57,7 +57,7 @@
     <string name="lsr_zero">Controller reports zero power. Check the module.</string>
     <string name="lsr_angles">%1$.1f °C · Pitch %2$.1f° · Roll %3$.1f° · Sensor code %4$d</string>
     <string name="lsr_lock">Lock</string>
-    <string name="lsr_lock_info">Enable the software lock? Unlocking requires the original touchscreen software.</string>
+    <string name="lsr_lock_info">Enable the software lock? Unlock with the last four characters of the machine serial number.</string>
     <string name="lsr_cross">Crosshair</string>
     <string name="lsr_light">Focus assist light</string>
     <string name="lsr_read">Read setting</string>
@@ -121,7 +121,6 @@
     <string name="mj_basic">Basic Mode</string>
     <string name="mj_advanced">Advanced Mode</string>
     <string name="mj_control">Exit setup</string>
-    <string name="mj_control_help">To change the origin, exit setup, open Control on Home and set the work origin in G54. Select this file again to refresh the checks.</string>
     <string name="mj_axis">Verify %1$s against the file origin.</string>
     <string name="mj_focus">How was the laser focused?</string>
     <string name="mj_focus_help">Check the focus already set for this material. Selecting a method here does not move the head or change its height.</string>
@@ -133,7 +132,7 @@
     <string name="mj_diameter">Material Diameter</string>
     <string name="mj_touch">Touch Material</string>
     <string name="mj_boundary">Review Boundary</string>
-    <string name="mj_preview">File bounds only. No motion or toolpath simulation. Check all clearances before continuing.</string>
+    <string name="mj_preview">The outline shows file limits. Check clamps and clearances along the entire path.</string>
     <string name="mj_missing">The file omits some axis limits. Verify the complete path separately.</string>
     <string name="mj_unwrapped">B × Y · unwrapped surface</string>
     <string name="mj_safety">Safety checks</string>

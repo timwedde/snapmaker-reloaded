@@ -294,7 +294,10 @@ class PrintOwner(
                     check(it.identity == previous.identity) { "Recovery artifact does not match the saved app identity" }
                 }
             }
-            check(artifact.identity.workType == WorkType.FDM) { "Machining cannot resume from a power-loss record" }
+            if (artifact.identity.workType != WorkType.FDM) {
+                check(previous.phase == JobPhase.UNKNOWN && previous.action in setOf(JobAction.START, JobAction.PAUSE,
+                    JobAction.RESUME, JobAction.RECOVER)) { "No interrupted machining run matches this file" }
+            }
             artifactId = previous.artifactId
             job.selectRecoveryArtifact(artifact)
             collectors?.cancelAndJoin()
@@ -310,7 +313,12 @@ class PrintOwner(
     fun recover() = action {
         check(mutableRecoveryAvailable.value && state.value.connected)
         val job = requireNotNull(session)
+        check(job.state.value.identity?.workType == WorkType.FDM) { "Review machining recovery first" }
         job.recover()
+        handleRecoveryRefusal(job)
+    }
+
+    private suspend fun handleRecoveryRefusal(job: JobSession) {
         if (job.state.value.recoveryRefused) {
             // The request was refused before acceptance. Keep the checkpoint and journal.
             withContext(NonCancellable + Dispatchers.IO) { recoveryIntent.clear() }
@@ -541,9 +549,11 @@ class PrintOwner(
 
     private suspend fun reviewPreparedMachining() {
         mutableMachiningReview.value = null
-        check(!recoveryMode.value)
         val job = checkNotNull(session)
+        val recovering = recoveryMode.value && job.state.value.phase == JobPhase.READY
+        check(!recovering || recoveryAvailable.value)
         val review = job.reviewMachining()
+        check((review.checkpoint != null) == recovering)
         guardMachining(review)
         synchronized(actionLock) {
             check(!closing && session === job && job.state.value.connected && job.state.value.phase == review.phase)
@@ -551,12 +561,40 @@ class PrintOwner(
         }
     }
 
+    internal fun positionMachining(review: MachiningReview, operation: SetupOperation) = action(ActionPolicy.SETTINGS) {
+        val job = checkNotNull(session)
+        fun guard() {
+            check(session === job && !recoveryMode.value && mutableMachiningReview.value === review &&
+                job.state.value.let { it.connected && it.phase == JobPhase.READY && !it.emergencyStopReported })
+            guardMachining(review)
+            review.guardPosition(job.controllerSession)
+        }
+        check(mutableMachiningReview.value === review && review.phase == JobPhase.READY)
+        try {
+            val position = review.position(job.controllerSession, operation, ::guard)
+            val fresh = job.reviewMachining()
+            check(fresh.head == review.head && fresh.enclosure == review.enclosure && fresh.rotary == review.rotary &&
+                fresh.coordinates == position) { "Machine changed after positioning. Review again" }
+            guard()
+            check(mutableMachiningReview.compareAndSet(review, fresh))
+        } catch (failure: Throwable) {
+            mutableMachiningReview.compareAndSet(review, null)
+            throw failure
+        }
+    }
+
     fun cancelMachiningReview() { mutableMachiningReview.value = null }
 
     fun confirmMachining(review: MachiningReview) = action {
-        check(!recoveryMode.value && mutableMachiningReview.compareAndSet(review, null)) { "Review this job again" }
+        check(mutableMachiningReview.compareAndSet(review, null)) { "Review this job again" }
+        val job = checkNotNull(session)
+        if (review.phase == JobPhase.READY) {
+            check((review.checkpoint != null) == recoveryMode.value)
+            check(review.checkpoint == null || recoveryAvailable.value)
+        }
         guardMachining(review)
-        checkNotNull(session).confirmMachining(review, guardMachining)
+        job.confirmMachining(review, guardMachining)
+        if (review.checkpoint != null) handleRecoveryRefusal(job)
     }
 
     fun reviewStart(mode: BedHeatMode = startBedMode.value) = action(ActionPolicy.SETTINGS) {

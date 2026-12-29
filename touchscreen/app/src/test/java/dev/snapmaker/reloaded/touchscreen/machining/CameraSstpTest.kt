@@ -19,6 +19,17 @@ class CameraSstpTest {
         assertArrayEquals(bytes("aa5500020002f2ff0d00"), output.toByteArray())
     }
 
+    @Test fun thicknessUsesManualExposureAndRestoresAutoOnRejectedCapture() {
+        val exposureAck = "aa5500020002f7ff0800"
+        val output = ByteArrayOutputStream()
+        val rejected = "aa5500020002f1000eff"
+        assertThrows(IllegalStateException::class.java) {
+            CameraSstp.capture(bytes(exposureAck + rejected + exposureAck).inputStream(), output, CameraMode.THICKNESS)
+        }
+        assertArrayEquals(bytes("aa5500040004f8fd07000002" + "aa5500020002f2ff0d00" +
+            "aa5500040004f8ff07000000"), output.toByteArray())
+    }
+
     @Test fun rejectsIncompleteCorruptOrOutOfOrderPhotos() {
         for (frame in listOf(chunk, start + end, start + start, start + "aa5500020002f1000eff",
             start + chunk.replace("ffd8", "ffd9"), start + chunk.replace("0005f2", "0004f2"))) {

@@ -7,6 +7,7 @@ import dev.snapmaker.reloaded.controller.CoordinateSystem
 import dev.snapmaker.reloaded.jobs.JobIdentity
 import dev.snapmaker.reloaded.jobs.JobMetadata
 import dev.snapmaker.reloaded.jobs.WorkType
+import dev.snapmaker.reloaded.jobs.toolheadIdFor
 import dev.snapmaker.reloaded.protocol.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -21,9 +22,18 @@ class MachiningReview internal constructor(
     val rotary: ModuleInfo?,
     val coordinates: CoordinateInfo,
     internal val observed: Long = System.nanoTime(),
+    val checkpoint: MachiningCheckpoint? = null,
+    val laserStatus: LaserStatus? = null,
 ) {
+    val requiresManualReview get() = metadata.declaredToolheadId == null || metadata.isRotate == null ||
+        (rotary != null && metadata.isRotate != true) || head.deviceId == 2
+
+    private fun workOrigin() = coordinates.originOffsets.map { axis ->
+        checkpoint?.origin?.getOrNull(axis.axis)?.let { axis.copy(value = it) } ?: axis
+    }
+
     internal fun sameSetup(other: MachiningReview) = identity == other.identity && head == other.head &&
-        enclosure == other.enclosure && rotary == other.rotary && coordinates.originOffsets == other.coordinates.originOffsets
+        enclosure == other.enclosure && rotary == other.rotary && workOrigin() == other.workOrigin()
 
     // enclosure.h orders these differently from snapmaker.h::toolHeadType.
     internal fun requireClosed(status: EnclosureStatus) {
@@ -32,6 +42,23 @@ class MachiningReview internal constructor(
             status.doorChecks.singleOrNull { it.workType == type.wireValue }?.enabled == true) {
             "Close the enclosure and enable door detection for this tool"
         }
+    }
+
+    suspend fun inspectPosition(controller: ControllerSession, expected: CoordinateInfo, boundary: Boolean): MachiningReview {
+        check(phase == JobPhase.READY && checkpoint == null)
+        val current = controller.inspectMachining(identity, metadata, phase, checkBounds = boundary)
+        check(head == current.head && enclosure == current.enclosure && rotary == current.rotary &&
+            current.coordinates == expected) { "Machine setup or position changed. Review again" }
+        controller.requireNoRecovery()
+        val inventory = controller.query(FaultNotifications.inventory())
+        check(inventory.faults.isEmpty() && inventory.restrictions.isEmpty()) { "Resolve machine faults before positioning" }
+        check((current.laserStatus?.targetPower ?: 0.0) == 0.0) { "Turn off laser power first" }
+        return current
+    }
+
+    fun guardPosition(controller: ControllerSession) {
+        check(phase == JobPhase.READY && checkpoint == null)
+        guardOutput(controller, ControllerMode.IDLE)
     }
 
     internal fun guard(controller: ControllerSession) {
@@ -47,7 +74,7 @@ class MachiningReview internal constructor(
             "Resolve machine faults before continuing"
         }
         requireClosed(controller.enclosureReports.value.fresh())
-        if (identity.workType == WorkType.LASER) {
+        if (head.hasLaserSafetySensor) {
             val laser = controller.laserSafetyReports.value.fresh()
             check(laser.key == head.key && laser.state == 0) { "Laser safety check failed" }
         }
@@ -61,69 +88,98 @@ internal fun <T> TelemetryReport<T>?.fresh(): T {
     return records.single()
 }
 
+// A400 registers 12:a0 only for heads with a security sensor. ID 2 has 12:01 and 12:0a.
+internal val ModuleInfo.hasLaserSafetySensor get() = deviceId in setOf(14, 19, 20, 23)
+
 internal fun List<ModuleInfo>.onlyHead(): ModuleInfo {
     val head = singleOrNull { it.deviceId in setOf(0, 1, 2, 13, 14, 15, 19, 20, 23) }
     check(head != null && head.status == 2 && distinctBy { it.key }.size == size) { "Expected one online toolhead with unique module keys" }
     return head
 }
 
-internal suspend fun ControllerSession.inspectMachining(identity: JobIdentity, metadata: JobMetadata, phase: JobPhase): MachiningReview {
+internal suspend fun ControllerSession.inspectMachining(identity: JobIdentity, metadata: JobMetadata, phase: JobPhase,
+    checkBounds: Boolean = true, checkpoint: MachiningCheckpoint? = null): MachiningReview {
     val type = identity.workType
     check(type != WorkType.FDM && WorkType.fromFileName(identity.fileName) == type && metadata.matchesWorkType(type)) {
         "File declarations disagree with the job type"
     }
-    val rotate = checkNotNull(metadata.isRotate) { "An explicit is_rotate header is required" }
+    val rotate = metadata.isRotate == true
     if (rotate) check((metadata.diameterMm ?: 0.0) > 0) { "Rotary work requires a stock diameter" }
     else check(metadata.bBounds?.let { it.start == 0.0 && it.endInclusive == 0.0 } != false) { "Flat job declares B travel" }
     check(query(ReadOnlyCommands.productInfo()).model == 3) { "Artisan controller required" }
     val modules = query(ReadOnlyCommands.modules())
+    if (modules.any { it.deviceId == 517 }) {
+        check(modules.single { it.deviceId == 517 }.status == 2 && !query(ReadOnlyCommands.emergencyStopPressed())) {
+            "Check the emergency stop button"
+        }
+    }
     val head = modules.onlyHead()
-    check(head.deviceId == metadata.declaredToolheadId && when (type) {
+    check((metadata.declaredToolheadId == null || metadata.declaredToolheadId == head.deviceId) &&
+        (metadata.toolhead == null || toolheadIdFor(metadata.toolhead) == head.deviceId) && when (type) {
         WorkType.CNC -> head.deviceId in setOf(1, 15)
-        WorkType.LASER -> head.deviceId in setOf(14, 19, 20, 23)
-    }) { "File must identify the exact installed CNC or laser head" }
+        WorkType.LASER -> head.deviceId == 2 || head.hasLaserSafetySensor
+    }) { "File and installed toolhead disagree" }
+    if (checkpoint != null) {
+        check(metadata.isRotate == false && modules.none { it.deviceId == 6 }) { "Rotary position cannot be verified after power loss" }
+        check(head.deviceId == checkpoint.headId && metadata.declaredToolheadId == head.deviceId && head.deviceId != 2) { "Recovery toolhead changed" }
+        val inventory = query(FaultNotifications.inventory())
+        check(inventory.faults.isEmpty() && inventory.restrictions.isEmpty()) { "Resolve machine faults before recovery" }
+    }
     val rotary = modules.filter { it.deviceId == 6 }
-    check(if (rotate) rotary.singleOrNull()?.status == 2 else rotary.isEmpty()) { "Rotary configuration differs from file" }
+    check((!rotate && rotary.isEmpty()) || rotary.singleOrNull()?.status == 2) { "Rotary configuration differs from file" }
+    if (!rotate && rotary.isNotEmpty()) {
+        check(metadata.xBounds != null && metadata.yBounds != null && metadata.zBounds != null) {
+            "Remove the rotary module for flat jobs without complete XYZ bounds"
+        }
+    }
     val enclosure = checkNotNull(modules.singleOrNull { it.deviceId in setOf(5, 16) }?.takeIf { it.status == 2 }) {
         "One online enclosure is required"
     }
     subscribeControllerState()
     subscribeEnclosureTelemetry()
-    if (type == WorkType.LASER) subscribeLaserSafetyTelemetry()
+    if (head.hasLaserSafetySensor) subscribeLaserSafetyTelemetry()
     val door = enclosureReports.value
     val laser = laserSafetyReports.value
     check(withTimeoutOrNull(4000) {
         nextControllerState()
         enclosureReports.first { it != null && it !== door }
-        if (type == WorkType.LASER) laserSafetyReports.first { it != null && it !== laser }
+        if (head.hasLaserSafetySensor) laserSafetyReports.first { it != null && it !== laser }
         true
     } == true) { "Machine safety reports did not arrive" }
 
     val observed = System.nanoTime()
     val coordinates = query(ReadOnlyCommands.coordinates())
-    check(coordinates.homed && coordinates.coordinateSystem == CoordinateSystem.WORK.wireValue &&
+    check((if (coordinates.homed) coordinates.coordinateSystem == CoordinateSystem.WORK.wireValue else checkpoint != null) &&
         listOf(coordinates.coordinates, coordinates.originOffsets).all { axes -> axes.map { it.axis }.sorted() == (0..4).toList() }) {
-        "Home all axes and set the work origin in Control first"
+        "Home all axes and select work coordinates in Control first"
     }
     val dimensions = query(ReadOnlyCommands.machineDimensions())
     listOf(metadata.xBounds, metadata.yBounds, metadata.zBounds).forEachIndexed { axis, bounds ->
-        if (bounds != null) {
-            val shift = coordinates.originOffsets.single { it.axis == axis }.value
+        if (checkBounds && bounds != null) {
+            val shift = checkpoint?.origin?.get(axis) ?: coordinates.originOffsets.single { it.axis == axis }.value
             val travel = dimensions.lengths.single { it.axis == axis }.value
             check(bounds.start - shift >= 0 && bounds.endInclusive - shift <= travel) { "Declared job bounds exceed machine travel" }
         }
     }
-    val review = MachiningReview(identity, metadata, phase, head, enclosure, rotary.singleOrNull(), coordinates, observed)
+    var laserStatus: LaserStatus? = null
     if (type == WorkType.CNC) {
         val spindle = query(ReadOnlyCommands.cncStatus(head.key))
-        check(spindle.status == 2 && spindle.runState == 0 && spindle.currentRpm == 0L && spindle.currentPower == 0) {
+        check(spindle.key == head.key && spindle.status == 2 && spindle.runState == 0 && spindle.currentRpm == 0L && spindle.currentPower == 0) {
             "Spindle must be stopped"
         }
     } else {
+        if (head.deviceId == 2) {
+            val inventory = query(FaultNotifications.inventory())
+            check(inventory.faults.isEmpty() && inventory.restrictions.isEmpty()) { "Resolve machine faults before continuing" }
+        }
         val output = query(MachineInformationCommands.laserStatus(head.key))
-        check(output.status == 2 && output.currentPower == 0.0) { "Laser output must be off" }
+        laserStatus = output
+        check(output.key == head.key && output.status == 2 && output.currentPower == 0.0 &&
+            ((head.deviceId != 2 && checkpoint == null) || output.targetPower == 0.0)) { "Laser output must be off" }
         check(!query(ReadOnlyCommands.laserSafetyLock(head.key)).enabled) { "Laser is locked" }
     }
+    val review = MachiningReview(identity, metadata, phase, head, enclosure, rotary.singleOrNull(), coordinates, observed,
+        checkpoint = checkpoint, laserStatus = laserStatus)
     review.requireClosed(query(ReadOnlyCommands.enclosureStatus(enclosure.key)))
     review.guard(this)
     return review
