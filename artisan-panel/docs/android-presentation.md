@@ -60,3 +60,24 @@ rune android build --release --abi armeabi-v7a --strip symbols --compile-sdk 36 
 ```
 
 Cargo reads the parent project's Cortex-A53 flags. Install this APK only on the idle Artisan. Reinstall the regular APK to return to the synchronous implementation.
+
+## Slow-frame and idle tests
+
+These 15-second on-screen runs used the standard RGBA worker and 12-tile threshold above as the control. The test builds recorded update, paint, snapshot copy, worker wait and previous post durations in memory. They emitted traces after measurement. Android discarded parts of some logs, so the table uses the dashboard's complete run summaries. P99 measures Rune frame-start intervals.
+
+| Change from control | FPS | Mean UI update | P99 | Estimated misses |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 58.9 | 5.22 ms | 32.99 ms | 17 |
+| Three painter threads | 56.3 | 5.36 ms | 33.68 ms | 55 |
+| ARMv7 NEON pixel conversion | 58.3 | 5.24 ms | 33.37 ms | 26 |
+| Fixed-width countdown and no progress spring | 58.9 | 5.18 ms | 33.38 ms | 17 |
+| Above plus live charts, temperatures, scan line and test bar | 58.7 | 3.07 ms | 33.25 ms | 20 |
+| All live, including countdown and job labels and progress | 59.4 | 2.97 ms | 17.48 ms | 8 |
+| All live, repeat | 59.4 | 2.98 ms | 17.30 ms | 8 |
+| All live plus NEON pixel conversion | 59.4 | 3.00 ms | 18.12 ms | 9 |
+
+The control's mean worker time was 7.13 ms. Explicit NEON channel conversion reduced it to 4.32 ms. No wait exceeded 1 ms in either trace. In the control, only one of 11 intervals over 25 ms followed a frame whose paint began while the previous post was still running. Reducing the painter pool to three threads also slowed a second trial to 56.4 FPS. The thread limit does not pin CPU affinity.
+
+Moving only the fast animations to live bindings left a cluster of slow frames roughly one second apart. The best variant also updated the clocks, percentage, layer and progress directly with Rune live bindings, avoiding regular dashboard rebuilds. Separate screenshots confirmed movement and label changes. Both all-live runs had 125 single-refresh intervals out of 125 in their short SurfaceFlinger samples, about 59.85 Hz. The app estimates misses against 60 Hz across 15 seconds. Neither observation establishes zero drops for a sustained session. These tests did not change the default build.
+
+With the previously installed RGBA worker prototype, the running simulation submitted ten new frames in ten seconds. After pausing and allowing animations to settle, the SurfaceView presentation history and process CPU tick counters were unchanged over 12 seconds. This is on-demand rendering on a fixed-refresh display.
