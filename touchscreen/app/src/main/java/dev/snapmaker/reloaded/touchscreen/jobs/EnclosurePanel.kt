@@ -26,7 +26,7 @@ import dev.snapmaker.reloaded.touchscreen.StockFullscreenDialog
 import dev.snapmaker.reloaded.touchscreen.StockPageHeader
 import dev.snapmaker.reloaded.touchscreen.settings.StockSettingsSwitch
 
-/** Stock enclosure controls; opening either view only observes current status. */
+/** Restore the mandatory laser setting once when opening settings on an older controller. */
 @Composable
 fun EnclosurePanel(owner: AccessoryControls, enclosure: EnclosureStatus?, idle: Boolean, error: String?) {
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -47,6 +47,14 @@ fun EnclosurePanel(owner: AccessoryControls, enclosure: EnclosureStatus?, idle: 
             Modifier.align(Alignment.BottomCenter).padding(bottom = 75.dp), fanLabelAlignment = Alignment.Start)
     }
     if (settings) StockFullscreenDialog({ settings = false }) {
+        var requested by remember(enclosure?.key) { mutableStateOf(false) }
+        val laserCheck = enclosure?.doorChecks?.singleOrNull { it.workType == AccessoryWorkType.LASER.wireValue }
+        LaunchedEffect(available, laserCheck, enclosure?.key) {
+            if (available && laserCheck?.enabled == false && !requested) {
+                requested = true
+                owner.setEnclosureDoorDetection(AccessoryWorkType.LASER, true)
+            }
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column {
                 StockPageHeader(stringResource(R.string.stock_enclosure_settings), { settings = false })
@@ -65,7 +73,7 @@ fun EnclosurePanel(owner: AccessoryControls, enclosure: EnclosureStatus?, idle: 
                                 val detection = enclosure?.doorChecks?.singleOrNull { it.workType == type.wireValue }?.enabled
                                 if (detection == null) Text("—")
                                 else StockSettingsSwitch(if (type == AccessoryWorkType.FDM) stringResource(R.string.maintenance_accessories_door_detection) else stringResource(title),
-                                    detection, available) { owner.setEnclosureDoorDetection(type, it) }
+                                    detection, available && type != AccessoryWorkType.LASER) { owner.setEnclosureDoorDetection(type, it) }
                             }
                         }
                     }

@@ -186,7 +186,7 @@ fun SharedPrintWorkspace(state: JobLibraryState, consumePrintRequest: () -> Unit
             StockPrintScreen(job, selectedFile, tuning, missingTelemetry, model.observedSeconds,
                 { model.displayProgress(job) }, busy, canStop,
                 home,
-                pause, resume, stop, { model.reviewStart() },
+                pause, resume, stop, if (recoveryMode) null else ({ model.reviewStart() }),
                 settings = { adjustmentTab = 0; adjustmentsOpen = true; model.refreshTuning() },
                 temperature = { temperatureInput = it }, again = model::printAgain, next = model::close, complete = { model.close(); home() },
                 nozzleSlots = model.nozzleSlots.collectAsStateWithLifecycle().value,
@@ -194,7 +194,7 @@ fun SharedPrintWorkspace(state: JobLibraryState, consumePrintRequest: () -> Unit
                     JobIssueNotice(job, tuning, !busy && !adjustmentsOpen && startReview == null, {
                         adjustmentTab = 8
                         adjustmentsOpen = true
-                        if (!job.startRunout) model.refreshTuning()
+                        if (!job.idleRunout) model.refreshTuning()
                     }, stop = stop.takeIf { canStop })
                     if (missingTelemetry.isNotEmpty()) Text(stringResource(R.string.live_telemetry_unavailable))
                     if (job.phase in setOf(JobPhase.UNKNOWN, JobPhase.FAILED) && error == null && job.error == null)
@@ -205,7 +205,9 @@ fun SharedPrintWorkspace(state: JobLibraryState, consumePrintRequest: () -> Unit
                             Text(stringResource(R.string.check_controller_recovery))
                         }
                     }
-                    if (recoveryAvailable) Button(model::recover, enabled = !busy && job.connected) { Text(stringResource(R.string.recover_print)) }
+                    if (recoveryAvailable) Button(model::recover, enabled = !busy && job.connected && !job.emergencyStopReported) {
+                        Text(stringResource(if (job.recoveryRefused) R.string.retry_recovery else R.string.recover_print))
+                    }
                     if (!job.connected || job.phase == JobPhase.READY || job.emergencyStopReported) OutlinedButton(model::close,
                         enabled = !(busy && recoveryMode)) {
                         Text(stringResource(if (LocalManagedConnection.current) R.string.maintenance_back else R.string.close_print_connection))
@@ -284,18 +286,24 @@ private fun PrintAdjustments(values: PrintTuningState?, busy: Boolean, allowed: 
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (busy) Text(stringResource(R.string.adjustments_pending))
         if (unavailableTelemetry.isNotEmpty()) Text(stringResource(R.string.live_telemetry_unavailable))
-        if (!allowed && !job.startRunout) Text(stringResource(R.string.adjustments_unavailable))
+        if (!allowed && !job.idleRunout) Text(stringResource(R.string.adjustments_unavailable))
         if (selectedTab == 8) {
-            val enabled = !busy && job.canRefill && (job.startRunout || values != null && PrintTelemetry.NOZZLES !in unavailableTelemetry)
+            val enabled = !busy && job.canRefill && (job.idleRunout || values != null && PrintTelemetry.NOZZLES !in unavailableTelemetry)
             val active = values?.fdm?.extruders?.singleOrNull { it.activeStatus == 1 }
-            if (!job.startRunout && active == null && !busy) Text(stringResource(R.string.filament_load_no_active_nozzle))
+            if (!job.idleRunout && active == null && !busy) Text(stringResource(R.string.filament_load_no_active_nozzle))
             FilamentRefillControls(filamentRefill, enabled, job.canRefill, model::prepareFilamentRefill, model::loadFilament, refillFixtures)
             if (filamentRefill?.step == dev.snapmaker.reloaded.job.FilamentRefillStep.COMPLETE) {
                 Text(stringResource(R.string.print_refill_check))
                 StockPrimaryButton({
                     close()
-                    if (job.startRunout) model.reviewStart() else model.resume()
-                }, enabled = enabled && filamentRefill?.canLoad == true) { Text(stringResource(R.string.print_continue)) }
+                    when {
+                        job.recoveryRefused -> model.recover()
+                        job.startRunout -> model.reviewStart()
+                        else -> model.resume()
+                    }
+                }, enabled = enabled && filamentRefill?.canLoad == true) {
+                    Text(stringResource(if (job.recoveryRefused) R.string.retry_recovery else R.string.print_continue))
+                }
             }
         } else if (values == null) {
             if (!busy && allowed) Text(stringResource(R.string.adjustments_not_read))
@@ -338,7 +346,7 @@ private fun PrintAdjustments(values: PrintTuningState?, busy: Boolean, allowed: 
             HorizontalDivider(color = Color(0xFF161616))
             Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 24.dp)) {
                 ADJUSTMENT_TABS.forEachIndexed { index, label ->
-                    if (job.startRunout && index != 8 || index == 7 && accessory.enclosure == null && accessory.error == null ||
+                    if (job.idleRunout && index != 8 || index == 7 && accessory.enclosure == null && accessory.error == null ||
                         index == 9 && accessory.purifier == null || index in DUAL_ONLY_TABS && values?.extruders == 1) return@forEachIndexed
                     Surface(onClick = stockClick({ selectTab(index) }), color = if (selectedTab == index) Color(0xFF081321) else Color.Black,
                         border = if (selectedTab == index) BorderStroke(4.dp, Color(0xFF1A41F5)) else null,

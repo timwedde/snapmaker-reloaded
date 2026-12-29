@@ -306,13 +306,9 @@ class MachinePrintWorkflowTest {
         assertPrintAvailable(true)
         compose.stockControl()
         compose.waitUntil(10000) { compose.pumpUi(); owner.state.value.connected && !owner.state.value.busy }
-        // The transport may retain a target from its default fixture. Turn it off first.
-        if (owner.state.value.fdm!!.extruders.single { it.activeStatus == 1 }.targetTemperature > 0) {
-            compose.clickStock("Stop Heating")
-            compose.waitUntil(10000) {
-                compose.pumpUi()
-                !owner.state.value.busy && owner.state.value.fdm!!.extruders.single { it.activeStatus == 1 }.targetTemperature == 0.0
-            }
+        compose.runOnIdle {
+            assertTrue(owner.state.value.fdm!!.extruders.all { it.targetTemperature == 0.0 })
+            assertTrue(owner.state.value.bed!!.zones.all { it.targetTemperature == 0 })
         }
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
             .performSemanticsAction(SemanticsActions.SetProgress) { it(215f) }

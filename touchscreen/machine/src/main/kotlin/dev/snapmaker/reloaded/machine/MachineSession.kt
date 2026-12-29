@@ -159,6 +159,16 @@ class MachineSession(
             val faultReceiver = FaultReceiver()
             var emergencyRevision = 0L
             var emergencySeen = false
+            fun publishFaults(observation: FaultObservation) = synchronized(stateLock) {
+                if (acceptingUpdates) {
+                    if (observation.emergency !== mutableState.value.faults?.emergency) observation.emergency?.let {
+                        emergencyRevision++
+                        emergencySeen = true
+                        scope.coroutineContext[EmergencyObserver]?.onEmergency?.invoke(it)
+                    }
+                    mutableState.value = mutableState.value.copy(faults = observation)
+                }
+            }
             link.run(onFrame = { frame ->
                 if (frame.attribute == 0 || isSubscriptionReport(frame)) {
                     faultReceiver.observeSequence(frame.sequence)
@@ -182,18 +192,7 @@ class MachineSession(
                     }
                 }
                 if (FaultNotifications.matches(frame)) {
-                    val previous = faultReceiver.observation
-                    val observation = faultReceiver.receive(frame, link::send)
-                    synchronized(stateLock) {
-                        if (acceptingUpdates) {
-                            if (observation?.emergency !== previous?.emergency) observation?.emergency?.let {
-                                emergencyRevision++
-                                emergencySeen = true
-                                scope.coroutineContext[EmergencyObserver]?.onEmergency?.invoke(it)
-                            }
-                            mutableState.value = mutableState.value.copy(faults = observation)
-                        }
-                    }
+                    faultReceiver.receive(frame, link::send)?.let(::publishFaults)
                 }
             }) {
                 var diagnostics = SessionDiagnostics()
@@ -208,6 +207,7 @@ class MachineSession(
                 }
                 var refreshStartedAt = System.nanoTime()
                 val product = request(ReadOnlyCommands.productInfo())
+                if (product.model == 3) faultReceiver.queryInventory(link, ::publishFaults)
                 while (currentCoroutineContext().isActive) {
                     synchronized(stateLock) {
                         // A manual tap racing the periodic wakeup belongs to this refresh.

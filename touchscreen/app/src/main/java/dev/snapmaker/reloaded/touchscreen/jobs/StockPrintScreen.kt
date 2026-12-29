@@ -50,7 +50,7 @@ private val CARD_SHAPE = RoundedCornerShape(12.dp)
 @Composable
 internal fun StockPrintScreen(job: JobState, file: StoredJob?, tuning: PrintTuningState?, missing: Set<PrintTelemetry>,
     elapsed: StateFlow<Long?>, progress: @Composable () -> DisplayProgress, busy: Boolean, canStop: Boolean, home: (() -> Unit)?,
-    pause: () -> Unit, resume: () -> Unit, stop: () -> Unit, review: () -> Unit,
+    pause: () -> Unit, resume: () -> Unit, stop: () -> Unit, review: (() -> Unit)?,
     settings: () -> Unit, temperature: (Int) -> Unit, again: () -> Unit, next: () -> Unit, complete: () -> Unit,
     notices: @Composable () -> Unit, fixtures: @Composable () -> Unit,
     machiningPanel: (@Composable () -> Unit)? = null, adjustmentsAllowed: Boolean = true,
@@ -133,7 +133,7 @@ internal fun StockPrintScreen(job: JobState, file: StoredJob?, tuning: PrintTuni
                 RoundPrintButton(R.drawable.stock_print_icon_setting_68x68, stringResource(if (machining) R.string.mj_settings else R.string.stock_printing_settings), 96.dp,
                     adjustmentsAllowed && !busy && job.connected && !job.emergencyStopReported && job.phase in ACTIVE_PHASES, settings, StockSound.SWITCH)
                 when (job.phase) {
-                    JobPhase.READY -> StockPrimaryButton(review, Modifier.size(136.dp), enabled = !busy && job.connected) { Text(stringResource(R.string.stock_print)) }
+                    JobPhase.READY -> if (review != null) StockPrimaryButton(review, Modifier.size(136.dp), enabled = !busy && job.connected) { Text(stringResource(R.string.stock_print)) }
                     JobPhase.PAUSED -> RoundPrintButton(R.drawable.stock_print_icon_a400_resume, stringResource(R.string.stock_resume), 136.dp,
                         matchingMode && !busy && job.connected && !job.emergencyStopReported, resume)
                     else -> RoundPrintButton(R.drawable.stock_print_icon_a400_pause, stringResource(R.string.stock_pause), 136.dp,

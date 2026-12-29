@@ -331,8 +331,13 @@ class ControllerSessionSimulationTest {
                 override fun write(bytes: ByteArray) {
                     val frames = SacpStreamDecoder().feed(bytes)
                     writes.addAll(frames)
-                    frames.filter { it.attribute == 0 && it.commandSet == 1 && it.commandId == 7 }.forEach {
-                        incoming.offer(SacpCodec.encode(it.copy(receiverId = 2, senderId = 1, attribute = 1, payload = byteArrayOf(0))))
+                    frames.filter { it.attribute == 0 }.forEach {
+                        val response = when (it.commandSet to it.commandId) {
+                            1 to 7 -> byteArrayOf(0)
+                            4 to 2 -> byteArrayOf(0, 0xf1.toByte(), 0, 0)
+                            else -> error("Unexpected startup request")
+                        }
+                        incoming.offer(SacpCodec.encode(it.copy(receiverId = 2, senderId = 1, attribute = 1, payload = response)))
                     }
                     if (frames.any { it.attribute == 1 && it.commandSet == 0x10 && it.commandId == 0x0c && it.sequence == 1 })
                         localEnd.complete(Unit)

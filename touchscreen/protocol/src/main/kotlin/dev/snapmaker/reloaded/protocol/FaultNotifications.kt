@@ -1,6 +1,7 @@
 package dev.snapmaker.reloaded.protocol
 
 data class MachineFault(val level: Int, val owner: Int, val code: Int)
+data class FaultInventory(val faults: List<MachineFault>, val restrictions: List<Int>)
 sealed interface FaultNotification {
     val restrictions: List<Int>
     data class Raised(val fault: MachineFault, override val restrictions: List<Int>) : FaultNotification
@@ -9,6 +10,19 @@ sealed interface FaultNotification {
 
 /** SystemService set04 request bodies. Receipt acknowledgement never clears a controller fault. */
 object FaultNotifications {
+    // Stock ignores the selector and cannot echo it (at most 128 faults).
+    const val INVENTORY_VERSION = 0xf1
+    fun inventory() = ReadOnlyRequest(4, 2, byteArrayOf(INVENTORY_VERSION.toByte())) { reader ->
+        if (reader.u8() != INVENTORY_VERSION) throw ProtocolException("Unversioned fault inventory")
+        val faults = reader.array { MachineFault(reader.u8(), reader.u16(), reader.u8()) }
+        val restrictions = reader.array { reader.u8() }
+        if (faults.size > 128 || faults.any { it.owner == 0xffff || it.level > 1 } ||
+            faults.distinctBy { it.owner to it.code }.size != faults.size ||
+            restrictions.any { it >= 32 } || restrictions.zipWithNext().any { (a, b) -> a >= b })
+            throw ProtocolException("Invalid fault inventory")
+        FaultInventory(faults, restrictions)
+    }
+
     fun matches(frame: SacpFrame): Boolean = frame.receiverId == 2 && frame.senderId == 1 &&
         frame.attribute == 0 && frame.commandSet == 4 && frame.commandId in 0..1
 

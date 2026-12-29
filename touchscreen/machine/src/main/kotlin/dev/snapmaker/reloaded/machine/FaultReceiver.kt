@@ -5,7 +5,7 @@ import dev.snapmaker.reloaded.protocol.*
 /** Presence records an emergency episode; null pressed means its input position is unknown. */
 data class EmergencyObservation(val pressed: Boolean? = null)
 
-/** Received events, never a complete initial fault inventory. Emergency history survives clear. */
+/** Startup snapshot and received events. Emergency history survives clear. */
 data class FaultObservation(val faults: List<MachineFault>, val restrictions: List<Int>,
     val emergency: EmergencyObservation? = null)
 
@@ -22,6 +22,35 @@ class FaultReceiver {
     private var controllerPosition = 0L
     private var eventPosition: Long? = null
     private var latestEvent: SacpFrame? = null
+
+    private var touched: MutableSet<Pair<Int, Int>>? = mutableSetOf()
+
+    suspend fun queryInventory(link: SacpConnection, publish: (FaultObservation) -> Unit) {
+        val query = FaultNotifications.inventory()
+        link.request(query.commandSet, query.commandId, query.payload, onReply = { payload ->
+            val previous = observation
+            mergeInventory(payload)
+            if (observation !== previous) publish(checkNotNull(observation))
+        })
+    }
+
+    /** Reader only. Live events win for each changed fault and carry a complete ban list. */
+    internal fun mergeInventory(payload: ByteArray) {
+        val changed = checkNotNull(touched)
+        touched = null
+        val inventory = try {
+            FaultNotifications.inventory().decodeResponse(payload)
+        } catch (_: ProtocolException) {
+            // Stock can return a plausible but corrupt list, even for an idle machine.
+            return
+        }
+        val current = observation
+        val additions = inventory.faults.filterNot { (it.owner to it.code) in changed }
+        val restrictions = if (changed.isEmpty()) inventory.restrictions else current?.restrictions.orEmpty()
+        if (additions.isEmpty() && restrictions == current?.restrictions.orEmpty()) return
+        val emergency = current?.emergency ?: if (additions.any { it.owner == 517 }) EmergencyObservation() else null
+        observation = FaultObservation(current?.faults.orEmpty() + additions, restrictions, emergency)
+    }
 
     /** Mode11 proves an emergency episode, not the physical button's current position. */
     fun observeEmergencyStop(): FaultObservation {
@@ -57,6 +86,12 @@ class FaultReceiver {
         acknowledge(SacpCodec.encode(FaultNotifications.acknowledge(frame)))
         // Exactly half the uint16 range has no serial ordering in either direction.
         if (distanceBack != 0x8000 && (eventPosition == null || position > checkNotNull(eventPosition))) {
+            touched?.let { keys ->
+                when (event) {
+                    is FaultNotification.Raised -> keys.add(event.fault.owner to event.fault.code)
+                    is FaultNotification.Cleared -> event.faults.forEach { keys.add(it.owner to it.code) }
+                }
+            }
             val emergency = when (event) {
                 is FaultNotification.Raised -> if (event.fault.owner == 517) EmergencyObservation(true) else observation?.emergency
                 is FaultNotification.Cleared -> if (event.faults.any { it.owner == 517 }) EmergencyObservation(false) else observation?.emergency

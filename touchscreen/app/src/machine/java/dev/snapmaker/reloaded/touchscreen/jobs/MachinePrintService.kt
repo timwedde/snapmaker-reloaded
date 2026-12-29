@@ -7,6 +7,10 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.PowerManager
 import dev.snapmaker.reloaded.control.*
+import dev.snapmaker.reloaded.controller.SystemCommands
+import dev.snapmaker.reloaded.machine.FaultObservation
+import dev.snapmaker.reloaded.touchscreen.FlameRestart
+import dev.snapmaker.reloaded.touchscreen.isFlame
 import dev.snapmaker.reloaded.job.FdmSetupStage
 import dev.snapmaker.reloaded.job.JobPhase
 import dev.snapmaker.reloaded.job.JobWire
@@ -14,6 +18,7 @@ import dev.snapmaker.reloaded.job.XyCalibrationPhase
 import dev.snapmaker.reloaded.jobs.WorkType
 import dev.snapmaker.reloaded.machine.ByteTransport
 import dev.snapmaker.reloaded.protocol.ControllerMode
+import dev.snapmaker.reloaded.protocol.FaultNotifications
 import dev.snapmaker.reloaded.protocol.ProductInfo
 import dev.snapmaker.reloaded.touchscreen.updates.*
 import dev.snapmaker.reloaded.touchscreen.ArtisanApplication
@@ -141,6 +146,79 @@ open class MachinePrintService : BasePrintService() {
         else -> false
     }
 
+    private val mutableFlameRestart = MutableStateFlow(FlameRestart.READY)
+    internal val flameRestart = mutableFlameRestart.asStateFlow()
+
+    internal fun dismissFlameResult() {
+        if (flameRestart.value != FlameRestart.RUNNING) mutableFlameRestart.value = FlameRestart.READY
+    }
+
+    /** Reject busy admission immediately. Never queue a restart behind another workflow. */
+    internal fun restartAfterFlame(observed: FaultObservation) {
+        if (!mutableFlameRestart.compareAndSet(FlameRestart.READY, FlameRestart.RUNNING)) return
+        scope.launch {
+            if (!routing.tryLock()) {
+                mutableFlameRestart.value = FlameRestart.BLOCKED
+                return@launch
+            }
+            var dispatched = false
+            var stoppedServer = false
+            fun unclaimed() = !destroying && lease == null && recoveryProbe?.isActive != true &&
+                !updating && !updates.blocksConnection && updateUnclaimed()
+            try {
+                check(unclaimed())
+                val flame = observed.faults.single()
+                check(flame.isFlame() && observed.emergency == null)
+                val product = checkNotNull(connection.state.value.snapshot).product
+                val wire = connection.borrow().controller
+                check(wire.faults.value === observed)
+                luban.server.stop()
+                stoppedServer = true
+                val restart = SystemCommands.restart()
+                wire.registerCompletion(checkNotNull(restart.completion))
+                withTimeout(10_000) {
+                    wire.requireIdleHardware(product, flame.owner)
+                    val reply = wire.completedCommand(restart, guard = {
+                        check(unclaimed() && connection.borrow().controller === wire && wire.faults.value === observed)
+                        val report = checkNotNull(wire.controllerReports.value).records.single()
+                        check(report.mode == ControllerMode.IDLE && !report.motionQueued)
+                    }, beforeSend = { dispatched = true })
+                    check(reply.result == 0)
+                }
+                // 01:04 announces reset. Drop the old UART before checking a fresh inventory.
+                wire.abort()
+                connection.disconnectAndAwait()
+                check(connection.state.value.error == null && unclaimed())
+                // Allow the controller to leave its reset handler before opening the new link.
+                withContext(Dispatchers.Default) { delay(2_000) }
+                withTimeout(15_000) {
+                    check(unclaimed())
+                    connection.connectAndAwait()
+                    val fresh = connection.borrow().controller
+                    check(fresh !== wire)
+                    fresh.requireIdleHardware(product, flame.owner)
+                    // An empty startup observation can also mean the inventory was unreadable.
+                    val inventory = fresh.query(FaultNotifications.inventory())
+                    check(inventory.faults.isEmpty() && inventory.restrictions.isEmpty())
+                    fresh.faults.value?.let {
+                        check(it.emergency == null && it.faults.isEmpty() && it.restrictions.isEmpty())
+                    }
+                    val report = checkNotNull(fresh.controllerReports.value).records.single()
+                    check(report.mode == ControllerMode.IDLE && !report.motionQueued)
+                    check(unclaimed() && connection.borrow().controller === fresh)
+                }
+                mutableFlameRestart.value = FlameRestart.VERIFIED
+            } catch (failure: Exception) {
+                currentCoroutineContext().ensureActive()
+                mutableFlameRestart.value = if (dispatched) FlameRestart.UNVERIFIED else FlameRestart.BLOCKED
+            } finally {
+                routing.unlock()
+                if (stoppedServer && !destroying && connection.connected) luban.start()
+                if (stoppedServer && !destroying && !connection.connected) connectionForeground(false)
+            }
+        }
+    }
+
     internal suspend fun factoryReset(expected: ControllerSession): Int =
         withContext(Dispatchers.Main.immediate) {
             routing.withLock {
@@ -241,7 +319,7 @@ open class MachinePrintService : BasePrintService() {
     }
 
     fun connectMachine() = scope.launch {
-        if (updating || updates.blocksConnection || connection.connected) return@launch
+        if (updating || flameRestart.value == FlameRestart.RUNNING || updates.blocksConnection || connection.connected) return@launch
         mutableRouteError.value = null
         try { stopStockApplication() }
         catch (failure: Exception) {
@@ -306,7 +384,7 @@ open class MachinePrintService : BasePrintService() {
     }
 
     fun disconnectMachine() {
-        if (updating) return
+        if (updating || flameRestart.value == FlameRestart.RUNNING) return
         if (!canDisconnect) {
             mutableRouteError.value = "Finish or cancel the active workflow before disconnecting"
             return
@@ -345,6 +423,7 @@ open class MachinePrintService : BasePrintService() {
             if (!destroying && !connection.connected) connectionForeground(false)
             return
         }
+        check(flameRestart.value != FlameRestart.RUNNING) { "Controller restart in progress" }
         check(!destroying && connection.connected) { "Connect the machine first" }
         check(lease == null || lease == kind) { "Finish or cancel the current workflow first" }
         lease = kind
@@ -353,7 +432,7 @@ open class MachinePrintService : BasePrintService() {
     @SuppressLint("WakelockTimeout") // Explicit Disconnect or joined teardown releases the connection lock.
     private fun connectionForeground(active: Boolean) {
         if (!active) {
-            if (updating && !destroying) return
+            if ((updating || flameRestart.value == FlameRestart.RUNNING) && !destroying) return
             if (!destroying && lease in setOf(Lease.EMERGENCY_STOP, Lease.HOTEND_REPLACEMENT, Lease.MODULE_REPLACEMENT)) return
             if (!destroying) releaseConnectionOwnership()
             stopForeground(STOP_FOREGROUND_REMOVE)

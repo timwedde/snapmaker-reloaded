@@ -309,7 +309,17 @@ class PrintOwner(
 
     fun recover() = action {
         check(mutableRecoveryAvailable.value && state.value.connected)
-        requireNotNull(session).recover()
+        val job = requireNotNull(session)
+        job.recover()
+        if (job.state.value.recoveryRefused) {
+            // The request was refused before acceptance. Keep the checkpoint and journal.
+            withContext(NonCancellable + Dispatchers.IO) { recoveryIntent.clear() }
+            val current = job.state.value
+            if (current.connected && current.phase == JobPhase.READY && !current.emergencyStopReported) {
+                mutableRecoveryAvailable.value = true
+                mutableDeclineRecoveryAvailable.value = true
+            }
+        }
     }
 
     /** Dismiss on the retained connection, independent of local artifact availability. */
@@ -694,8 +704,8 @@ class PrintOwner(
         check(job.state.value.canRefill)
         mutableFilamentRefill.value = null
         val values = tuning.value
-        val key = if (job.state.value.startRunout) {
-            check(!recoveryMode.value)
+        val key = if (job.state.value.idleRunout) {
+            check(!recoveryMode.value || job.state.value.recoveryRefused && recoveryAvailable.value)
             val head = job.query(ReadOnlyCommands.modules()).single { it.status == 2 && it.deviceId in FDM_HEAD_IDS }
             job.controllerSession.subscribeFdmTelemetry()
             withTimeout(4000) { job.fdmReports.first { packet -> packet?.records?.any { it.key == head.key } == true } }
@@ -718,7 +728,7 @@ class PrintOwner(
     private fun loadFilament(automatic: Boolean) = action(ActionPolicy.SETTINGS) {
         if (automatic && filamentRefill.value?.let { it.step == FilamentRefillStep.READY && it.canLoad } != true) return@action
         val job = requireNotNull(session)
-        check(job.state.value.canRefill) { "Filament loading requires a paused print or rejected Start" }
+        check(job.state.value.canRefill) { "Filament loading requires a paused print or runout refusal" }
         val guide = checkNotNull(filamentRefill.value) { "Prepare refill before loading filament" }
         check(guide.canLoad) { "Wait for heating and the reported removal/insertion sequence before loading" }
         try {

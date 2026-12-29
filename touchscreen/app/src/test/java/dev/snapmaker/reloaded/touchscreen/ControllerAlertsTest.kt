@@ -41,6 +41,25 @@ class ControllerAlertsTest {
         compose.onNodeWithText("13-1", substring = true).assertIsDisplayed()
     }
 
+    @Test fun flameNeedsExplicitConfirmationAndCannotBeAcknowledgedAway() {
+        val active = mutableStateOf(FaultObservation(listOf(MachineFault(1, 23, 6)), listOf(12)))
+        val requests = mutableListOf<FaultObservation>()
+        compose.setContent {
+            ArtisanTheme { ControllerAlerts(active.value, FlameRecovery(FlameRestart.READY, { requests.add(it) }, {})) }
+        }
+        compose.onNodeWithText("Confirm").assertDoesNotExist()
+        compose.clickStock("Restart controller")
+        compose.clickStock("Cancel")
+        compose.clickStock("Restart controller")
+        compose.runOnIdle { active.value = FaultObservation(listOf(MachineFault(1, 19, 6)), listOf(12)) }
+        compose.onNodeWithText("Area safe — restart").assertDoesNotExist()
+        compose.clickStock("Restart controller")
+        compose.runOnIdle { assertEquals(0, requests.size) }
+        compose.clickStock("Area safe — restart")
+        compose.runOnIdle { assertEquals(listOf(active.value), requests) }
+        compose.onNodeWithText("19-6", substring = true).assertIsDisplayed()
+    }
+
     @Test fun activeGuideTracksRestrictionsAndClosesWhenFaultClears() {
         val fault = MachineFault(1, 20, 3)
         val active = mutableStateOf(FaultObservation(listOf(fault), listOf(12)))

@@ -33,6 +33,11 @@ private val STOP_RETRYABLE_PHASES = setOf(JobPhase.WORKING, JobPhase.PAUSED, Job
 private val REMOTE_FORWARD_ACTIONS = setOf(JobAction.PAUSE, JobAction.RESUME, JobAction.STOP)
 private val REFILL_RESTRICTIONS = setOf(0, 1, 2, 8, 10)
 
+// emergency_handler.cpp calls can_start_work before heat or motion. A later
+// 0x18 failure may already have moved the machine, even with the same code.
+internal fun retryableRecoveryAck(action: JobAction, result: Int, completion: Int?, stopObserved: Boolean) =
+    action == JobAction.RECOVER && completion == null && !stopObserved && (result == 222 || result == 227)
+
 internal data class ActionCompletionOutcome(val phase: JobPhase, val clearPauseIssue: Boolean, val startRunout: Boolean, val error: String?)
 
 internal fun classifyActionCompletion(
@@ -80,10 +85,12 @@ data class JobState(
     val error: String? = null,
     val emergencyStopReported: Boolean = false,
     val emergencyStopObservation: EmergencyObservation? = null,
-    // Only the native Start completion, never an immediate ACK, establishes refill eligibility.
+    // Start reports runout in its completion. Recovery can refuse before accepting the request.
     val startRunout: Boolean = false,
+    val recoveryRefused: Boolean = false,
 ) {
-    val canRefill get() = identity?.workType == WorkType.FDM && connected && !emergencyStopReported && (phase == JobPhase.PAUSED || phase == JobPhase.READY && startRunout)
+    val idleRunout get() = startRunout || recoveryRefused && resultCode == 222
+    val canRefill get() = identity?.workType == WorkType.FDM && connected && !emergencyStopReported && (phase == JobPhase.PAUSED || phase == JobPhase.READY && idleRunout)
 }
 
 /** One peer0 action admission; duplicate requests must replay only their cached native ACK. */
@@ -303,13 +310,19 @@ class JobSession internal constructor(
         check(product.model == 3) { "Recovery requires the Artisan controller" }
         val modules = query(ReadOnlyCommands.modules())
         check(modules.onlyHead().deviceId in setOf(0, 13)) { "Recovery requires one online FDM toolhead" }
-        val saved = recoveryInfo()
-        check(saved.result == 0) { "Controller recovery record unavailable (${saved.result})" }
-        check(saved.md5 == selected.identity.originalMd5 && saved.fileName == selected.identity.fileName) { "Recovery artifact identity does not match the controller" }
+        if (state.value.recoveryRefused) requireIdleController()
+        requireMatchingRecovery(selected.identity)
         // Firmware08 additionally validates the saved device ID and machine permission.
         // Keep those rejections and separate18 completion authoritative.
         return act(JobAction.RECOVER, setOf(JobPhase.READY))
     }
+
+    private suspend fun requireMatchingRecovery(identity: JobIdentity) {
+        val saved = recoveryInfo()
+        check(saved.result == 0) { "Controller recovery record unavailable (${saved.result})" }
+        check(saved.md5 == identity.originalMd5 && saved.fileName == identity.fileName) { "Recovery artifact identity does not match the controller" }
+    }
+
     /** Retry lookup also remains available while a terminal record is being settled. */
     fun replayRemoteForward(frame: SacpFrame): RemoteJobForward? = synchronized(lock) {
         if (frame.receiverId != 1 || frame.senderId != 0 || frame.attribute != 0 || frame.commandSet != 0xac) return@synchronized null
@@ -361,7 +374,7 @@ class JobSession internal constructor(
                     interruptOperation("Superseded by remote ${selectedAction.name}")
                     operation = it
                     remoteRequests[frame.commandId to frame.sequence] = RemoteOperation(frame.copy(payload = frame.payload.copyOf()), it)
-                    mutableState.value = state.value.copy(phase = pendingPhase(selectedAction), error = null, resultCode = null, startRunout = false)
+                    mutableState.value = state.value.copy(phase = pendingPhase(selectedAction), error = null, resultCode = null, startRunout = false, recoveryRefused = false)
                 }
             }
             return RemoteJobForward(false, null, pending.receipt, {
@@ -556,7 +569,7 @@ class JobSession internal constructor(
                 }
                 val observed = query(ReadOnlyCommands.fdmStatus(moduleKey))
                 validate(observed)
-                if (state.value.startRunout) check(observed.extruders.all(IdleFilamentControls::recognized)) {
+                if (state.value.idleRunout) check(observed.extruders.all(IdleFilamentControls::recognized)) {
                     "A recognized nozzle is required before heating"
                 }
                 // These are current reported targets, not retained pre-pause temperatures.
@@ -591,7 +604,7 @@ class JobSession internal constructor(
                 check(status.key == moduleKey && status.status == 2) { "FDM toolhead unavailable" }
                 val active = status.extruders.filter { it.activeStatus == 1 }.singleOrNull()
                 check(active != null && active.index == extruder.wireValue) { "Requested nozzle is not the sole active nozzle" }
-                if (state.value.startRunout) check(IdleFilamentControls.recognized(active)) { "Nozzle unavailable" }
+                if (state.value.idleRunout) check(IdleFilamentControls.recognized(active)) { "Nozzle unavailable" }
                 check(active.filamentStatus == 0) { "Active nozzle has no filament detected" }
                 check(active.targetTemperature > 0 && active.currentTemperature >= maxOf(170.0, active.targetTemperature - 5)) {
                     "Active nozzle is not ready for filament loading"
@@ -601,16 +614,18 @@ class JobSession internal constructor(
     }
 
     private suspend fun <T> refill(block: suspend () -> T): T {
-        if (state.value.startRunout) {
+        if (state.value.idleRunout) {
             requireIdleController()
-            check(recoveryInfo().result == 208) { "Resolve recovery before loading filament" }
+            val current = state.value
+            if (current.recoveryRefused) requireMatchingRecovery(checkNotNull(current.identity))
+            else check(recoveryInfo().result == 208) { "Resolve recovery before loading filament" }
         }
         return adjustment(::requireRefillable, block)
     }
 
     private fun requireRefillable() = synchronized(lock) {
-        check(!closed && state.value.canRefill) { "Refill requires a paused print or a runout-rejected Start" }
-        if (state.value.startRunout) {
+        check(!closed && state.value.canRefill) { "Refill requires a paused print or a runout refusal" }
+        if (state.value.idleRunout) {
             val report = controller.controllerReports.value?.records?.singleOrNull()
             check(report?.mode == ControllerMode.IDLE && !report.motionQueued) { "Controller must remain idle for refill" }
             // Union of the idle nozzle heating and extrusion restrictions, including unknown bans.
@@ -697,7 +712,7 @@ class JobSession internal constructor(
                 Operation(action, state.value.phase).also {
                     interruptOperation("Superseded by ${action.name}")
                     operation = it
-                    mutableState.value = state.value.copy(phase = pendingPhase, error = null, resultCode = null, startRunout = false)
+                    mutableState.value = state.value.copy(phase = pendingPhase, error = null, resultCode = null, startRunout = false, recoveryRefused = false)
                 }
             }
             val command = when (action) {
@@ -736,7 +751,8 @@ class JobSession internal constructor(
                                 pending.stopObserved -> JobPhase.STOPPING
                                 pending.action == JobAction.STOP && pending.previous in setOf(JobPhase.STARTING, JobPhase.RECOVERING, JobPhase.PAUSING, JobPhase.RESUMING) -> JobPhase.UNKNOWN
                                 else -> pending.previous
-                            }, resultCode = result, error = "Controller rejected ${action.name} ($result)")
+                            }, resultCode = result, error = "Controller rejected ${action.name} ($result)",
+                                recoveryRefused = retryableRecoveryAck(action, result, pending.completion, pending.stopObserved))
                             pending.receipt.confirm(result)
                         } else {
                             pending.accepted = true
@@ -766,7 +782,7 @@ class JobSession internal constructor(
 
     private fun requireAction(action: JobAction, phases: Set<JobPhase>) {
         check(!closed && state.value.connected && state.value.phase in phases)
-        check(action != JobAction.RESUME || !controller.hasPendingCompletion(filament)) { "A filament operation is still pending" }
+        check(action != JobAction.RESUME && action != JobAction.RECOVER || !controller.hasPendingCompletion(filament)) { "A filament operation is still pending" }
         // STOP_EMERGENCY exits before standby. This session cannot reset that emergency.
         observeEmergency(controller.faults.value?.emergency)
         check(!state.value.emergencyStopReported) { "Emergency stop requires machine recovery" }

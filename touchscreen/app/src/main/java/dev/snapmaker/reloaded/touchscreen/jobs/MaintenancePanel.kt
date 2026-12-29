@@ -6,6 +6,8 @@ import dev.snapmaker.reloaded.touchscreen.StockCoordinateChooser
 import dev.snapmaker.reloaded.touchscreen.StockJogPad
 import dev.snapmaker.reloaded.touchscreen.stockClick
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.isActive
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.input.pointer.pointerInput
@@ -76,6 +78,9 @@ fun MaintenancePanel(owner: MaintenanceOwner, connect: (action: () -> Unit) -> U
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
     var jogStep by rememberSaveable { mutableIntStateOf(1000) }
     val managed = LocalManagedConnection.current
+    val panel = rememberCoroutineScope()
+    fun exit(destination: () -> Unit) = owner.exitControl { if (panel.isActive) destination() }
+    BackHandler { exit(back) }
     val online = state.modules.filter { it.status == 2 }
     val sections = ControlSection.entries.filter { section ->
         when (section) {
@@ -125,15 +130,15 @@ fun MaintenancePanel(owner: MaintenanceOwner, connect: (action: () -> Unit) -> U
                 Text(stringResource(R.string.maintenance_connect))
             }
             else if (hasSession) {
-                if (!LocalManagedConnection.current) StockSecondaryButton(owner::close) { Text(stringResource(R.string.maintenance_close)) }
+                if (!LocalManagedConnection.current) StockSecondaryButton({ exit {} }) { Text(stringResource(R.string.maintenance_close)) }
             }
         }
         if (state.busy && !managed) LinearProgressIndicator(Modifier.fillMaxWidth())
         ControllerFaults(state.faults)
         StockSectionLayout(sections.map { stringResource(it.title) }, sections.indexOf(current), { index ->
             val next = sections[index]
-            if (next == ControlSection.DRYER) openDryer?.invoke() else selectedTab = next.tab
-        }, title = stringResource(R.string.stock_home_control), back = back,
+            if (next == ControlSection.DRYER) openDryer?.let { exit(it) } else selectedTab = next.tab
+        }, title = stringResource(R.string.stock_home_control), back = { exit(back) },
             icons = sections.map { it.icon }, contentPadding = PaddingValues(0.dp)) {
         Box(if (managed) Modifier.fillMaxSize() else Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Box(if (managed) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(800.dp)) {

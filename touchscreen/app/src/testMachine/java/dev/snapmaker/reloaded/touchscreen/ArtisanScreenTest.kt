@@ -126,7 +126,12 @@ class ArtisanScreenTest {
             }
             capture("head-$head-home")
             compose.stockControl(filament = false)
-            if (head != 13) {
+            if (head == 13) {
+                compose.waitUntil(10000) {
+                    compose.pumpUi()
+                    machine.maintenance.state.value.run { connected && !busy }
+                }
+            } else {
                 compose.waitUntil(10000) { compose.pumpUi(); machine.machining.value?.idle == true }
                 capture("head-$head-move")
                 click(if (head == 15) R.string.cnc_status else R.string.machining_laser)
@@ -137,7 +142,6 @@ class ArtisanScreenTest {
             capture("head-$head-control")
             compose.stockHome()
             click(if (head == 15) R.string.stock_home_tool else R.string.stock_home_calibration)
-            // Leaving the FDM controls releases the controller lease asynchronously.
             if (head == 13) compose.waitUntil(10000) {
                 val start = hasText(text(R.string.stock_start)) and hasClickAction() and isEnabled()
                 compose.onAllNodes(start).fetchSemanticsNodes().isNotEmpty()

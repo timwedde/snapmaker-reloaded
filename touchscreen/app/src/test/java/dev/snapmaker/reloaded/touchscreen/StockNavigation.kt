@@ -16,8 +16,16 @@ internal fun ComposeContentTestRule.clickStock(text: String) {
 }
 
 internal fun ComposeContentTestRule.stockHome() {
+    val control = hasText("Control")
+    val homeTile = control and hasClickAction()
     repeat(4) {
-        if (onAllNodes(hasText("Control") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()) return
+        if (onAllNodes(homeTile).fetchSemanticsNodes().isNotEmpty()) return
+        // Control releases its lease after heater readback. Send Back only once.
+        if (onAllNodes(control and !hasClickAction()).fetchSemanticsNodes().isNotEmpty()) {
+            onNodeWithContentDescription("Back").performClick()
+            waitUntil(10000) { onAllNodes(homeTile).fetchSemanticsNodes().isNotEmpty() }
+            return
+        }
         val home = (hasContentDescription("Home Screen") or hasText("Home Screen")) and hasClickAction()
         if (onAllNodes(home).fetchSemanticsNodes().isNotEmpty()) onNode(home).performClick()
         else onNodeWithContentDescription("Back").performClick()

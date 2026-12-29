@@ -49,6 +49,13 @@ class MaintenanceOwner(
         },
     )
 
+    fun exitControl(onClosed: () -> Unit) = runAction {
+        if (state.value.connected) core().coolIdleHeaters()
+        withContext(NonCancellable) { cleanup(cancelPending = false) }
+        currentCoroutineContext().ensureActive()
+        onClosed()
+    }
+
     fun pollControl(accessoryId: Int?) {
         if (closing || action != null || poll?.isActive == true || !state.value.connected) return
         poll = scope.launch {

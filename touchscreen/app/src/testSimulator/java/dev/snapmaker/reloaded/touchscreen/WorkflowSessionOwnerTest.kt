@@ -108,7 +108,14 @@ class WorkflowSessionOwnerTest {
             assertTrue(IdleFilamentControls.canExtrude(current.state.value.fdm!!, Extruder.RIGHT))
             withContext(dispatcher) { current.load(Extruder.RIGHT) }; settled()
             assertNull(current.state.value.error)
-            withContext(dispatcher) { current.close() }; settled()
+            val exits = mutableListOf<Boolean>()
+            withContext(dispatcher) {
+                current.exitControl { exits += current.hasSession.value }
+                current.exitControl { exits += current.hasSession.value }
+                current.setTemperature(Extruder.LEFT, 220)
+            }
+            settled()
+            withContext(dispatcher) { assertEquals(listOf(false), exits) }
             assertFalse(current.hasSession.value)
             assertFalse(current.state.value.connected)
             assertEquals(1, closes)

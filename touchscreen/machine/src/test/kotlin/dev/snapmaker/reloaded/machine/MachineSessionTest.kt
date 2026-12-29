@@ -48,7 +48,7 @@ class MachineSessionTest {
                     withTimeout(4000) { session.state.first { !it.refreshing && it.diagnostics.completedQueries > queries } }
                     if (initiallyPressed) assertEquals(EmergencyObservation(false), events.last()) else assertTrue(events.isEmpty())
                 }
-                assertTrue(stream.writes.filter { it.attribute == 0 }.all { it.commandSet == 1 && it.commandId in setOf(0x20, 0x21, 0x30, 0x3b) })
+                assertTrue(stream.writes.filter { it.attribute == 0 }.all { (it.commandSet == 1 && it.commandId in setOf(0x20, 0x21, 0x30, 0x3b)) || (it.commandSet == 4 && it.commandId == 2) })
             } finally { session.close(); owner.cancel() }
         }
     }
@@ -498,6 +498,7 @@ class MachineSessionTest {
             byteArrayOf(0, status.toByte()) + u32(123) + byteArrayOf(1) + string("2.8")
         private fun response(request: SacpFrame): SacpFrame {
             val payload = when (request.commandSet to request.commandId) {
+                4 to 2 -> byteArrayOf(0, 0, 0)
                 1 to 0x21 -> byteArrayOf(0, 4, 1) + u32(123) + string("2.8") + string("A400")
                 1 to 0x20 -> byteArrayOf(0, 3) + module(7, 13) + module(8, 515) + module(9, 13, 5)
                 1 to 0x30 -> byteArrayOf(0, 0, 0, 1, 1, 0) + u32(42500) + byteArrayOf(0)

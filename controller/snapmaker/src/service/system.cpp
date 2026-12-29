@@ -135,7 +135,8 @@ err_code_t SystemService::raise_exception(uint16_t owner, uint8_t state, uint32_
   }
 
   if (dynamic_nodes) {
-    if (dynamic_nodes[i].owner == owner && dynamic_nodes[i].state == state) {
+    for (i = 0; i < EXCEPTION_STATIC_SIZE; ++i) {
+      if (dynamic_nodes[i].owner != owner || dynamic_nodes[i].state != state) continue;
       LOG_I("owner[%u], state[%u] same exception has raised!\n", owner, state);
       if ((dynamic_nodes[i].ban | ban) != dynamic_nodes[i].ban) {
         lock_nodes();
@@ -178,11 +179,15 @@ err_code_t SystemService::raise_exception(uint16_t owner, uint8_t state, uint32_
   if (i >= EXCEPTION_STATIC_SIZE) {
     LOG_I("no free static nodes\n");
     if (!dynamic_nodes) {
-      dynamic_nodes = (ExceptionNode *)pvPortMalloc(sizeof(ExceptionNode) * EXCEPTION_STATIC_SIZE);
-      if (!dynamic_nodes) {
+      ExceptionNode *storage = (ExceptionNode *)pvPortMalloc(sizeof(ExceptionNode) * EXCEPTION_STATIC_SIZE);
+      if (!storage) {
         LOG_E("failed to apply memory for dynamic_nodes");
         goto ack_hmi;
       }
+      for (j = 0; j < EXCEPTION_STATIC_SIZE; ++j) storage[j].owner = EXCEPTION_OWNER_INVALID;
+      lock_nodes();
+      dynamic_nodes = storage;
+      unlock_nodes();
     }
     for (j = 0; j < EXCEPTION_STATIC_SIZE; j++) {
       if (dynamic_nodes[j].owner == EXCEPTION_OWNER_INVALID) {
@@ -196,7 +201,7 @@ err_code_t SystemService::raise_exception(uint16_t owner, uint8_t state, uint32_
 
       if ((dynamic_nodes[j].owner ==  owner) && (dynamic_nodes[j].state == state)) {
         lock_nodes();
-        dynamic_nodes[i].ban = ban;
+        dynamic_nodes[j].ban = ban;
         unlock_nodes();
         LOG_I("exception, owner[%u], state[%u] has raised previously\n", owner, state);
         break;
@@ -550,56 +555,35 @@ void SystemService::clear_exception_async(uint16_t owner, uint8_t state) {
 
 
 err_code_t SystemService::hmi_cb_get_exceptions(void *obj, sacp_hmi_message_t *msg) {
-  SystemService &svc  = *(SystemService *)obj;
-  ExceptionInfo *node = (ExceptionInfo *)(msg->data + 2);
-  uint32_t i   = 0;
-  uint32_t len = 0;
+  SystemService &svc = *(SystemService *)obj;
+  // Empty requests use the standard layout. 0xF1 exceeds any possible stock
+  // fault count, so its echo unambiguously identifies the corrected format.
+  const bool versioned = msg->length == 1 && msg->data[0] == 0xF1;
+  uint8_t *out = msg->data;
+  *out++ = E_SUCCESS;
+  if (versioned) *out++ = 0xF1;
+  uint8_t *count = out++;
+  *count = 0;
+  static_assert(4 + 2 * EXCEPTION_STATIC_SIZE * sizeof(ExceptionInfo) + EXCEPTION_BAN_SIZE
+                <= SACP_PDU_MAX_SIZE - 20, "Exception inventory exceeds SACP payload");
 
-  LOG_I("hmi_cb_get_exceptions\n");
-
-  msg->data[0] = E_SUCCESS;
-
-  for (i = 0; i < EXCEPTION_STATIC_SIZE; i++) {
-    if (svc.nodes[i].owner != EXCEPTION_OWNER_INVALID) {
-      node->owner = svc.nodes[i].owner;
-      node->state = svc.nodes[i].state;
-      node->level = svc.get_level(svc.nodes[i].ban);
-      LOG_I("static excep:[l:%u, o:%u, s:%u, b:%x]\n", node->level, node->owner, node->state, svc.nodes[i].ban);
-      node++;
-      len++;
-    }
-    else
-      break;
-  }
-
-  if (svc.dynamic_nodes) {
-    for (i = 0; i < EXCEPTION_STATIC_SIZE; i++) {
-      if (svc.dynamic_nodes[i].owner != EXCEPTION_OWNER_INVALID) {
-        node->owner = svc.dynamic_nodes[i].owner;
-        node->state = svc.dynamic_nodes[i].state;
-        node->level = svc.get_level(svc.dynamic_nodes[i].ban);
-        LOG_I("dynamitc excep:[l:%u, o:%u, s:%u, b:%x]\n", node->level, node->owner, node->state, svc.dynamic_nodes[i].ban);
-        node++;
-        len++;
-      }
+  svc.lock_nodes();
+  for (int bank = 0; bank < 2; ++bank) {
+    const ExceptionNode *nodes = bank ? svc.dynamic_nodes : svc.nodes;
+    if (!nodes) continue;
+    for (int i = 0; i < EXCEPTION_STATIC_SIZE; ++i) {
+      if (nodes[i].owner == EXCEPTION_OWNER_INVALID) continue;
+      ExceptionInfo *info = (ExceptionInfo *)out;
+      info->owner = nodes[i].owner;
+      info->state = nodes[i].state;
+      info->level = svc.get_level(nodes[i].ban);
+      out += sizeof(ExceptionInfo);
+      ++*count;
     }
   }
-
-  msg->data[1] = len;
-  LOG_I("total %d exceptions\n", len);
-
-  if (svc.bans) {
-    i = svc.get_bans(&msg->data[4 * (len) + 2], SACP_PDU_MAX_SIZE - 20 - 4 * (len));
-    LOG_I("total %d bans\n", i);
-  }
-
-  // length bans
-  msg->data[4 * (len) + 2] = i;
-
-  msg->length = 4 * (len) + 3 + i;
-
-  LOG_I("total [%u] bytes\n", msg->length);
-
+  *out = svc.get_bans(out + 1, EXCEPTION_BAN_SIZE);
+  svc.unlock_nodes();
+  msg->length = (out - msg->data) + 1 + *out;
   return host_hmi.send_ack(msg);
 }
 

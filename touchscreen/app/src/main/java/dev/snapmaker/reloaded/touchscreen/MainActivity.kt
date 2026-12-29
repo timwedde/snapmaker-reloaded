@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
                         (application as? ArtisanApplication)?.sounds
                     }
                 }
-                MachineStartup()
+                val flameRecovery = machineStartup()
                 val settingsOwner = remember { AndroidSettingsOwner(this@MainActivity) }
                 val luban = rememberLuban()
                 var page by rememberSaveable { mutableStateOf(AppPage.HOME) }
@@ -142,7 +142,7 @@ class MainActivity : ComponentActivity() {
                     EmergencyNoticeDialog(emergency.observation?.pressed, emergencyPresentation::requestRecovery)
                 } else if (emergency.observation == null) {
                     if (importing) ImportPicker(files, back = { importing = false; page = AppPage.HOME }) { importing = false }
-                    ControllerAlertsObserver(model)
+                    ControllerAlertsObserver(model, flameRecovery)
                 }
             } }
         }
@@ -187,7 +187,7 @@ private fun DiagnosticsPage(model: DashboardViewModel, back: () -> Unit) {
 }
 
 @Composable
-private fun ControllerAlertsObserver(model: DashboardViewModel) {
+private fun ControllerAlertsObserver(model: DashboardViewModel, recovery: FlameRecovery?) {
     val faults by model.state.collectProjectedWithLifecycle { it.faults }
-    ControllerAlerts(faults)
+    ControllerAlerts(faults, recovery)
 }

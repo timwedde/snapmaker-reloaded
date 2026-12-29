@@ -5,11 +5,13 @@
 - **Wire format (`service/system.cpp:14–18`, `sacp.h:132–137`):** Each packed fault is `[level:u8, owner:u16 LE, code:u8]`; `get_bans()` emits **bit indices** (`u8`), not bitmasks.
   - `04:00` (Controller → App): 1 fault + counted `bans: array<u8>`.
   - `04:01` (Controller → App): counted `faults` + counted `bans: array<u8>`.
+  - `04:02` (App → Controller) runs once per A400 connection. Stock `ErrorController.queryException()` sends an empty request for a result byte, counted faults and counted bans. Reloaded sends `F1` and expects `00 F1` followed by those same two arrays. The corrected handler scans both banks including holes and reserves the ban count byte. Empty requests still receive the standard layout.
+  - Stock ignores the selector and can return at most 128 faults, so its count cannot be mistaken for `F1`. Unmarked, rejected or malformed replies leave live observations intact. The reader merges untouched (owner, code) pairs before processing later frames. Live raises and clears take precedence over the snapshot and supply the latest ban list. An inventory fault for owner 517 records an emergency without inferring the GPIO position.
   - `FaultReceiver` ACKs with `[0]` (preserving incoming sequence) **before** publishing state; ACK never clears a fault or resets bans. No set-04 fault-reset command exists (`01:03` restart and `01:13` factory reset are separate).
 - **Native source defects:**
   1. **`clear_exception_by_owner` truncation (`system.cpp:478–482`):** passes `4 * count + 1 + banCount` instead of `4 * count + 2 + banCount`, producing a 1-byte truncated packet (single-fault clear at `:396–405` uses `6 + banCount`). Strict decoder rejects truncated payloads rather than guessing.
   2. **Silent merging & suppression (`system.cpp:125–156, 295–297`):** new bans can merge into an existing `(owner, code)` fault without emitting `04:00`, and fault raises are suppressed during replacement/emergency states. A null/empty observation never proves a fault-free machine.
-  3. **Broken `04:02` get-all handler (`hmi_cb_get_exceptions`, `system.cpp:552–603`):** **binary-confirmed in shipped 2.8.0 controller firmware** — not queried or trusted as an initial inventory:
+  3. **Broken `04:02` get-all handler (`hmi_cb_get_exceptions`, `system.cpp:552–603`):** **binary-confirmed in shipped 2.8.0 controller firmware** — its unmarked reply is never trusted as an initial inventory:
      - **Reference files (not distributed):** `Artisan_V2.8.0_20260210.bin` (`144,855,144` B, SHA-256 `1d7125cbae1392dcfc0787a06f3365c6ad2aaa6e91922aea03124c46dfefcdcb`); `Artisan_V2.8.0_20260210_controller_raw.bin` (`401,204` B, offset `0x15c8a`, load addr `0x08010000`, SHA-256 `1465e7774550da4239e4646017f72569cd0d868ed837645bab7b13302fd378d7`).
      - **Defect (`0x08035fd4` `get_bans`, `0x08036000` `hmi_cb_get_exceptions`):**
        ```text
@@ -43,7 +45,7 @@
 - **Leveling (`A0:*`):** entry, start, and save check `{0, 1, 2, 5, 8}` (`bed_level.cpp:66,169,312`); individual points don't recheck.
 - **Work admission (`AC:03`):** checks `{0..5, 8, 9}` (and `{10, 11}` for FDM), system state, toolhead `prepare_start()`, and enclosure. `BLOCKED_WITH_MOTION (17)` rejects an occupied callback worker (`sacp_hmi.cpp:951–971`).
 - **Extrusion (`10:09`):** **NO callback-level ban, temperature, homing, or job-state guard** (`toolhead_fdm.cpp:859–913`); always emits `10:0C` success `0`, while Marlin's 170°C cold-extrusion check (`Marlin/Configuration.h:724–725`, `planner.cpp:2110–2117`) can silently discard E steps while advancing logical E.
-- **Separate namespaces:** Job issue codes (`client_node.h`, e.g. `16` = door open) are distinct from action error codes (`common/error.h`, e.g. `16` = unhomed). Laser faults: `3` = tilt, `10` = board temp, `2/20/40 W` flame triggers looping alarm audio until acknowledged/cleared.
+- **Separate namespaces:** Job issue codes (`client_node.h`, e.g. `16` = door open) are distinct from action error codes (`common/error.h`, e.g. `16` = unhomed). Laser faults: `3` = tilt, `10` = board temp, `2/20/40 W` flame keeps the alarm active while minimized. The operator must confirm the hazard is resolved before an idle, unclaimed machine can restart. A fresh connection must confirm the same product, safe output and an empty verified inventory. Stock replies cannot verify recovery.
 
 ## Emergency Stop Recovery (`517`, `01:3B`, `01:03`/`01:04`)
 

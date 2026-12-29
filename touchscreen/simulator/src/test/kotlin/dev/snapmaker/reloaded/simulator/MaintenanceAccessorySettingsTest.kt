@@ -126,8 +126,11 @@ class MaintenanceAccessorySettingsTest {
                 f.session.refreshAccessorySettings()
                 assertNull(f.session.state.value.accessories!!.purifier)
                 f.session.setEnclosureDoorDetection(AccessoryWorkType.CNC, true)
-                f.session.setEnclosureDoorDetection(AccessoryWorkType.LASER, false)
-                assertEquals(listOf(false, false, true), f.session.state.value.accessories!!.enclosure!!.doorChecks.map { it.enabled })
+                val before = f.writes().size
+                rejects { f.session.setEnclosureDoorDetection(AccessoryWorkType.LASER, false) }
+                assertEquals(before, f.writes().size)
+                f.session.refreshAccessorySettings()
+                assertEquals(listOf(false, true, true), f.session.state.value.accessories!!.enclosure!!.doorChecks.map { it.enabled })
                 f.changeInventory = null
                 f.session.pollControl(null)
                 assertNotNull(f.session.state.value.accessories!!.purifier)

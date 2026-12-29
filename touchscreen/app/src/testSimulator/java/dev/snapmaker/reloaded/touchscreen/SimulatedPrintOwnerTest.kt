@@ -524,6 +524,34 @@ class SimulatedPrintOwnerTest {
         assertNotNull(intent.read())
     }
 
+    @Test fun refusedRecoveryRetainsTheCheckpointThroughRefillUntilExplicitRetry() = withOwnerFixture("artisan-refill-recovery") {
+        val artifact = import()
+        val owner = owner()
+        settled(owner)
+        fixtures.getValue(owner).scenario(owner, dev.snapmaker.reloaded.simulator.JobScenario.START_RUNOUT)
+        val saved = recovery.save(SimulatedRecoveryRecord(StartJob(artifact.identity.originalMd5, artifact.identity.fileName, 0), 0))
+        journal.write(JobRunRecord("artifact", artifact.identity, JobPhase.WORKING, null))
+        owner.inspectRecovery(); settled(owner)
+        owner.recover(); settled(owner)
+        withTimeout(4000) { owner.state.first { it.recoveryRefused && it.canRefill } }
+        assertTrue(owner.recoveryAvailable.value)
+        assertTrue(owner.declineAvailable.value)
+        assertNull(intent.read())
+        owner.prepareFilamentRefill(); settled(owner)
+        owner.simulateActiveNozzleAtTarget(); settled(owner)
+        withTimeout(4000) { owner.filamentRefill.first { it?.step == FilamentRefillStep.INSERT } }
+        owner.simulateFilamentPresence(true); settled(owner)
+        withTimeout(4000) { owner.filamentRefill.first { it?.step == FilamentRefillStep.COMPLETE } }
+        settled(owner)
+        assertEquals(saved, recovery.read())
+        assertEquals(JobPhase.READY, owner.state.value.phase)
+        owner.recover(); settled(owner)
+        withTimeout(4000) { owner.state.first { it.phase == JobPhase.WORKING } }
+        assertFalse(owner.recoveryAvailable.value)
+        assertEquals(RecoveryAction.RECOVER, intent.read()?.action)
+        assertNull(recovery.read())
+    }
+
     @Test fun completedRecoveryCanRepeatOnlyAfterTheTerminalJournalSettles() = withOwnerFixture("artisan-repeat-recovered") {
         val artifact = import()
         recovery.save(SimulatedRecoveryRecord(StartJob(artifact.identity.originalMd5, artifact.identity.fileName, 0), 1))

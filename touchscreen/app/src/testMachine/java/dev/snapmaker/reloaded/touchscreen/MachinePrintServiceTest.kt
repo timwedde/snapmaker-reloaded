@@ -14,6 +14,8 @@ import dev.snapmaker.reloaded.machine.ByteTransport
 import dev.snapmaker.reloaded.simulator.SimulatedJobController
 import dev.snapmaker.reloaded.simulator.SimulatedDryerState
 import dev.snapmaker.reloaded.protocol.DryerReadings
+import dev.snapmaker.reloaded.protocol.FaultNotification
+import dev.snapmaker.reloaded.protocol.MachineFault
 import dev.snapmaker.reloaded.touchscreen.jobs.MachinePrintService
 import dev.snapmaker.reloaded.touchscreen.jobs.MachinePrintViewModel
 import java.nio.file.Files
@@ -57,6 +59,42 @@ class MachinePrintServiceTest {
         destroy()
         service.lifetime.awaitTeardown()
         assertTrue(application.controllerAccess.available.value)
+    }
+
+    @Test fun flameRestartRejectsQueuedMotionThenVerifiesFreshIdleConnectionOnce() {
+        service.headId = 20
+        service.emergencyButtonPressed = false
+        connect()
+        val peer = checkNotNull(service.latestPeer)
+        val flame = MachineFault(1, 20, 6)
+        peer.reportFault(FaultNotification.Raised(flame, listOf(12)))
+        peer.simulateControllerState(0, motionQueued = true)
+        await { service.connection.state.value.controllerState?.motionQueued == true &&
+            service.connection.state.value.faults?.faults == listOf(flame) && !service.luban.busy.value }
+        val observed = checkNotNull(service.connection.state.value.faults)
+        service.restartAfterFlame(observed)
+        await { service.flameRestart.value == FlameRestart.BLOCKED }
+        assertFalse(peer.replacementState().restartRequested)
+        service.dismissFlameResult()
+        peer.simulateControllerState(0)
+        await { service.connection.state.value.controllerState?.motionQueued == false && !service.luban.busy.value }
+        activate("machining")
+        service.restartAfterFlame(observed)
+        await { service.flameRestart.value == FlameRestart.BLOCKED }
+        assertFalse(peer.replacementState().restartRequested)
+        service.dismissFlameResult()
+        activate("files")
+        service.restartAfterFlame(observed)
+        service.restartAfterFlame(observed)
+        await { service.flameRestart.value != FlameRestart.RUNNING }
+        assertEquals(FlameRestart.VERIFIED, service.flameRestart.value)
+        assertTrue(peer.replacementState().restartReceiptSeen)
+        assertEquals(2, service.opens.get())
+        assertFalse(checkNotNull(service.latestPeer).replacementState().restartRequested)
+        service.dismissFlameResult()
+        service.restartAfterFlame(observed)
+        await { service.flameRestart.value == FlameRestart.BLOCKED }
+        assertFalse(checkNotNull(service.latestPeer).replacementState().restartRequested)
     }
 
     @Test fun updaterRequiresIdleHardwareAndKeepsTheDashboardOffTheBootloaderPort() {

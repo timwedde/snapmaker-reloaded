@@ -17,3 +17,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 - Preserve the status byte in controller responses about the current G-code file.
 - Match CAN replies by module, bus and command so simultaneous responses stay separate.
+- Keep laser door detection enabled and offer a checked controller restart after a flame alarm.
+- Check for existing faults on connection to a Reloaded controller. Older controllers still report new faults as they occur.
+- Turn off nozzle and bed heating when leaving idle 3D printing controls.
+- Allow a manual recovery retry after the controller refuses to start because of filament runout or an open door.

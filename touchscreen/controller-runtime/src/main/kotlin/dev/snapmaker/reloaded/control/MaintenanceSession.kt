@@ -483,6 +483,35 @@ class MaintenanceSession(
         check(IdleFilamentControls.recognized(nozzle)) { "Nozzle missing or unrecognized" }
     }
 
+    /** Explicit Control exit only. Emergency teardown and calibration settings must never issue heater writes. */
+    suspend fun coolIdleHeaters() = action {
+        val report = withTimeoutOrNull(2500) { session.nextControllerState() }
+            ?: error("No fresh controller state to confirm idle cooldown")
+        if (report.mode != ControllerMode.IDLE || report.motionQueued) return@action
+        val (head, bed) = requireModel3FdmHardware(session)
+        check(head == state.value.head && bed == bedModule) { "Heater modules changed, refresh Control" }
+        session.requireNoRecovery()
+
+        // A rejected nozzle command must not prevent cooling the other heaters.
+        var failure: Exception? = null
+        suspend fun stop(command: ControllerCommand<Unit>) {
+            check(withTimeoutOrNull(2500) { freshIdle() } != null) { "Lost idle confirmation during cooldown" }
+            try { immediate(command, emptySet()) }
+            catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                guardIdle()
+                if (failure == null) failure = error
+            }
+        }
+        stop(FdmCommands.temperature(head.key, Extruder.LEFT, 0))
+        if (head.deviceId == 13) stop(FdmCommands.temperature(head.key, Extruder.RIGHT, 0))
+        if (bed != null) stop(BedCommands.temperatureWithMode(bed.key, 0, null))
+        val nozzlesOff = readFdm(head).extruders.all { it.targetTemperature == 0.0 }
+        val bedOff = bed == null || readBed(bed).zones.all { it.targetTemperature == 0 }
+        check(nozzlesOff && bedOff) { "Heater shutdown was not confirmed" }
+        failure?.let { throw it }
+    }
+
     suspend fun setTemperature(extruder: Extruder, celsius: Int) = action {
         val head = observe()
         require(extruder == Extruder.LEFT || head.deviceId == 13) { "No right nozzle on this toolhead" }

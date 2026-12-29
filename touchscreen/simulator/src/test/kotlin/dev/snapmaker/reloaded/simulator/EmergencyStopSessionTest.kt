@@ -274,7 +274,7 @@ class EmergencyStopSessionTest {
             f.session.reconnectAndVerify()
             f.session.close()
             assertEquals(f.saved, f.persisted)
-            val allowed = setOf(1 to 0, 1 to 1, 1 to 3, 1 to 7, 1 to 0x20, 1 to 0x21, 1 to 0x3b)
+            val allowed = setOf(1 to 0, 1 to 1, 1 to 3, 1 to 7, 4 to 2, 1 to 0x20, 1 to 0x21, 1 to 0x3b)
             assertTrue((f.requests + f.freshRequests).filter { it.attribute == 0 }.all { (it.commandSet to it.commandId) in allowed })
             assertEquals(1, f.restartRequests())
         } } finally { f.close() }

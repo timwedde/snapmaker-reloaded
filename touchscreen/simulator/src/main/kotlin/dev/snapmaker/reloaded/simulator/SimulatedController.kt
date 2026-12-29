@@ -1,6 +1,7 @@
 package dev.snapmaker.reloaded.simulator
 
 import dev.snapmaker.reloaded.machine.ByteTransport
+import dev.snapmaker.reloaded.protocol.FaultNotifications
 import dev.snapmaker.reloaded.protocol.SacpCodec
 import dev.snapmaker.reloaded.protocol.SacpFrame
 import dev.snapmaker.reloaded.protocol.SacpStreamDecoder
@@ -362,6 +363,11 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
     }
 
     private fun response(request: SacpFrame): ByteArray {
+        if (request.commandSet == 4 && request.commandId == 2) {
+            val version = FaultNotifications.INVENTORY_VERSION.toByte()
+            require(request.payload.contentEquals(byteArrayOf(version)))
+            return byteArrayOf(0, version, 0, 0)
+        }
         // This query-only peer has no timers; native peer-wide removal also succeeds when empty.
         if (request.commandSet == 1 && request.commandId == 7)
             return byteArrayOf(if (request.payload.isEmpty()) 6 else 0)
@@ -469,7 +475,7 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
             return byteArrayOf(0) // Settings readback only; lifecycle automation and M500 execution are not modeled.
         }
         if (enclosure && request.commandId == 3) {
-            if (value !in 0..2) return byteArrayOf(6)
+            if (value !in 0..2 || (value == 1 && request.payload[2].toInt() == 0)) return byteArrayOf(6)
             val bit = 1 shl value
             enclosureChecks = if (request.payload[2].toInt() != 0) enclosureChecks or bit else enclosureChecks and bit.inv()
             // RAM readback only. Native save_settings dispatches M500 without waiting for flash completion.

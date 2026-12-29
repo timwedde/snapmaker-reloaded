@@ -234,6 +234,12 @@ class JobSessionTest {
             assertEquals(JobPhase.FAILED, classifyActionCompletion(JobAction.STOP, JobPhase.WORKING, WorkType.FDM, failCode, false).phase)
         }
         assertEquals(JobPhase.STOPPED, classifyActionCompletion(JobAction.STOP, JobPhase.WORKING, WorkType.FDM, 0, false).phase)
+        for (code in listOf(222, 227)) {
+            assertTrue(retryableRecoveryAck(JobAction.RECOVER, code, null, false))
+            assertFalse(retryableRecoveryAck(JobAction.RECOVER, code, 0, false))
+            assertFalse(retryableRecoveryAck(JobAction.RECOVER, code, null, true))
+            assertEquals(JobPhase.FAILED, classifyActionCompletion(JobAction.RECOVER, JobPhase.READY, WorkType.FDM, code, false).phase)
+        }
         assertEquals(JobPhase.WORKING, classifyActionCompletion(JobAction.RECOVER, JobPhase.READY, WorkType.FDM, 0, false).phase)
     }
 
@@ -1450,6 +1456,10 @@ class JobSessionTest {
                 blockedReply.complete(Unit)
                 check(releaseWrite.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "Abort did not release the writer" }
                 check(!closed.get())
+            }
+            if (frame.attribute == 0 && frame.commandSet == 4 && frame.commandId == 2) {
+                respond(frame, byteArrayOf(0, 0, 0))
+                return
             }
             writes += frame
             if (frame.attribute == 0 && frame.commandSet == 1 && frame.commandId == 7) {

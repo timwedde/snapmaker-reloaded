@@ -19,10 +19,16 @@ private fun ControllerStateReport?.idle() = this?.mode == ControllerMode.IDLE &&
 
 /** Check live hardware after the download, while new workflow admission is locked. */
 internal suspend fun ControllerSession.updatePreflight(expected: ProductInfo) {
+    requireIdleHardware(expected)
+    faults.value?.let { check(it.emergency == null && it.faults.isEmpty() && it.restrictions.isEmpty()) }
+}
+
+internal suspend fun ControllerSession.requireIdleHardware(expected: ProductInfo, laserOwner: Int? = null) {
     check(expected.model == 3 && expected.hardwareVersion != 255)
     check(query(ReadOnlyCommands.productInfo()) == expected)
     check(withTimeoutOrNull(2500) { nextControllerState() }.idle())
     val modules = query(ReadOnlyCommands.modules())
+    if (laserOwner != null) check(modules.count { it.deviceId == laserOwner } == 1)
     for (module in modules) {
         check(module.status == 2)
         when (module.deviceId) {
@@ -35,5 +41,4 @@ internal suspend fun ControllerSession.updatePreflight(expected: ProductInfo) {
         }
     }
     check(withTimeoutOrNull(2500) { nextControllerState() }.idle())
-    faults.value?.let { check(it.emergency == null && it.faults.isEmpty() && it.restrictions.isEmpty()) }
 }

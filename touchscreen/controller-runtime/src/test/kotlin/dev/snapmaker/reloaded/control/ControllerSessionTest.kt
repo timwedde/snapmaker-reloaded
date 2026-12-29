@@ -13,12 +13,27 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 class ControllerSessionTest {
+    @Test fun startupInventoryPublishesFaultsAndRestrictionsBeforeConnectReturns() = runBlocking {
+        val stream = FakeTransport().apply {
+            inventory = byteArrayOf(0, 0xf1.toByte(), 1, 1, 5, 2, 1, 2, 0, 8)
+        }
+        val session = ControllerSession(this, { stream })
+        try {
+            session.connect()
+            val observation = checkNotNull(session.faults.value)
+            assertEquals(listOf(MachineFault(1, 517, 1)), observation.faults)
+            assertEquals(listOf(0, 8), observation.restrictions)
+            assertNull(checkNotNull(observation.emergency).pressed)
+        } finally { session.close() }
+    }
+
     private class FakeTransport : ByteTransport {
         private val incoming = LinkedBlockingQueue<ByteArray>()
         private val closed = AtomicBoolean()
         private val writeCount = MutableStateFlow(0)
         val writes = CopyOnWriteArrayList<SacpFrame>()
         @Volatile var onWrite: (SacpFrame) -> Unit = { if (it.attribute == 0) respond(it, byteArrayOf(0)) }
+        var inventory = byteArrayOf(0, 0, 0)
         @Volatile var onCleanup: (SacpFrame) -> Unit = { respond(it, byteArrayOf(0)) }
 
         override fun read(buffer: ByteArray): Int {
@@ -31,6 +46,10 @@ class ControllerSessionTest {
         override fun write(bytes: ByteArray) {
             check(!closed.get())
             val frame = SacpStreamDecoder().feed(bytes).single()
+            if (frame.attribute == 0 && frame.commandSet == 4 && frame.commandId == 2) {
+                respond(frame, inventory)
+                return
+            }
             writes += frame
             if (frame.attribute == 0 && frame.commandSet == 1 && frame.commandId == 7) {
                 assertArrayEquals(byteArrayOf(2), frame.payload)

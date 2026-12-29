@@ -19,6 +19,7 @@ class SacpConnection(
     private val requestTimeoutMs: Long = REQUEST_TIMEOUT_MS,
 ) {
     private data class PendingReply(val sequence: Int, val set: Int, val id: Int, val timing: RequestTiming?,
+        val onReply: ((ByteArray) -> Unit)?,
         val response: CompletableDeferred<ByteArray> = CompletableDeferred(), val dispatched: AtomicBoolean = AtomicBoolean())
     private val pending = AtomicReference<PendingReply?>(null)
     private val requests = Mutex()
@@ -58,6 +59,8 @@ class SacpConnection(
                                 it.responseBytes = frame.payload.size + 15
                                 it.matched = System.nanoTime()
                             }
+                            // Apply ordered snapshots before processing subsequent notifications.
+                            if (!reply.response.isCompleted) reply.onReply?.invoke(frame.payload)
                             reply.response.complete(frame.payload)
                         } else onFrame(frame)
                     }
@@ -83,12 +86,13 @@ class SacpConnection(
         }
     }
 
-    suspend fun request(set: Int, id: Int, payload: ByteArray, beforeSend: (Int) -> Unit = {}): ByteArray {
+    suspend fun request(set: Int, id: Int, payload: ByteArray, onReply: ((ByteArray) -> Unit)? = null,
+        beforeSend: (Int) -> Unit = {}): ByteArray {
         val timing = onRequestTiming?.let { RequestTiming(set, id) }
         try { return requests.withLock {
         timing?.locked = System.nanoTime()
         coroutineScope {
-            val reply = PendingReply(sequence, set, id, timing)
+            val reply = PendingReply(sequence, set, id, timing, onReply)
             sequence = (sequence + 1) and 0xffff
             pending.set(reply)
             requestExpired = false

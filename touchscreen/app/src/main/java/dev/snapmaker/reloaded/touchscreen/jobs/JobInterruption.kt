@@ -78,6 +78,7 @@ internal fun JobState.interruption(): JobInterruption? {
         phase == JobPhase.STOPPED -> R.string.issue_stopped_detail
         !connected -> R.string.issue_disconnected_detail
         phase == JobPhase.STOPPING -> R.string.issue_stopping_detail
+        recoveryRefused -> if (refill) R.string.recovery_refill else R.string.recovery_refused
         refill && startRunout -> R.string.print_start_refill
         refill && result == 222 -> R.string.issue_filament_resume_rejected
         phase == JobPhase.READY -> if (fdm) R.string.print_start_failed else R.string.fr_not_started

@@ -635,6 +635,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
                 // mismatched exact MD5/name6. These are distinct native rejections.
                 val rejection = when {
                     saved == null -> 207
+                    !telemetry.isFilamentPresent(telemetry.activeNozzle()) -> 222
                     saved.identity.workType != 0 || saved.toolheadId != toolheadId -> 13
                     saved.identity.md5 != requested.md5 || saved.identity.fileName != requested.fileName -> 6
                     else -> 0

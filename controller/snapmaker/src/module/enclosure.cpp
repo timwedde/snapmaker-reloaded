@@ -206,7 +206,8 @@ uint32_t Enclosure::get_enclosure_check_mask(void) {
   sm_settings = smprinter.get_settings();
   if (sm_settings)
     mask = sm_settings->enclosure_settings.enclosure_check_enable_mask;
-  return mask;
+  // Reloaded: enforce the laser interlock even with a legacy disabled setting.
+  return mask | (1U << ENCLOSURE_WORK_TYPE_LASER);
 }
 
 bool Enclosure::get_enclosure_check_switch_sta(void) {
@@ -549,7 +550,8 @@ err_code_t hmi_set_enclosure_check(void *obj, sacp_hmi_message_t *msg) {
 
   LOG_I("[%s] work type:%d enable: %d\n", __FUNCTION__, msg->data[1], msg->data[2]);
 
-  if (msg->data[1] >= ENCLOSURE_WORK_TYPE_LIMIT) {
+  if (msg->data[1] >= ENCLOSURE_WORK_TYPE_LIMIT ||
+      (msg->data[1] == ENCLOSURE_WORK_TYPE_LASER && !msg->data[2])) {
     LOG_E("[%s] error work type: %d\n",__FUNCTION__, msg->data[1]);
     return host_hmi.send_ack(msg, E_PARAM);
   }

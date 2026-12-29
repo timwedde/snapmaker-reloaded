@@ -10,8 +10,10 @@ object EnclosureCommands {
     fun light(moduleKey: Int, percent: Int): ControllerCommand<Unit> = level(2, moduleKey, percent)
     fun fan(moduleKey: Int, percent: Int): ControllerCommand<Unit> = level(4, moduleKey, percent)
     /** Setter updates the RAM mask and dispatches M500; ACK is not EEPROM completion proof. */
-    fun doorDetection(moduleKey: Int, workType: AccessoryWorkType, enabled: Boolean): ControllerCommand<Unit> =
-        command(0x15, 3, payload { u8(moduleKey); u8(workType.wireValue); u8(if (enabled) 1 else 0) })
+    fun doorDetection(moduleKey: Int, workType: AccessoryWorkType, enabled: Boolean): ControllerCommand<Unit> {
+        require(enabled || workType != AccessoryWorkType.LASER) { "Laser door detection must stay enabled" }
+        return command(0x15, 3, payload { u8(moduleKey); u8(workType.wireValue); u8(if (enabled) 1 else 0) })
+    }
     private fun level(id: Int, key: Int, percent: Int): ControllerCommand<Unit> {
         require(percent in 0..100)
         return command(0x15, id, payload { u8(key); u8(percent) })

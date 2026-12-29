@@ -73,6 +73,11 @@ class ControllerSession(
 
         /** Admission and the owner's authorization are rechecked at the shared UART writer. */
         suspend fun forward(frame: SacpFrame, beforeSend: () -> Unit) = forwards.withLock {
+            // The raw Luban route also reaches older controllers that allow disabling laser protection.
+            if (frame.attribute == 0 && frame.commandSet == 0x15 && frame.commandId == 3) {
+                require(frame.payload.size == 3 && (frame.payload[1].toInt() != AccessoryWorkType.LASER.wireValue ||
+                    frame.payload[2].toInt() == 1)) { "Invalid enclosure door detection request" }
+            }
             synchronized(lock) { requireActive() }
             channel.forwardRemote(frame) {
                 synchronized(lock) {
@@ -305,6 +310,7 @@ class ControllerSession(
         check(decodeResult(channel.request(reset.commandSet, reset.commandId, reset.payload)) == 0) {
             "Controller rejected screen subscription cleanup"
         }
+        faultReceiver.queryInventory(channel, ::publishFaults)
     }
 
     suspend fun <T> completedCommand(command: ControllerCommand<T>,
@@ -511,7 +517,7 @@ class ControllerSession(
         val channel = synchronized(lock) { check(connected && !closed); checkNotNull(link) }
         // Connection failure is observed by its owner; cancelling a queued query
         // has not touched the stream and must not invalidate an active job.
-        return channel.request(set, id, payload, beforeSend)
+        return channel.request(set, id, payload, beforeSend = beforeSend)
     }
 
     suspend fun send(bytes: ByteArray) = checkNotNull(link).send(bytes)
@@ -554,6 +560,18 @@ class ControllerSession(
                 e.filamentDetectionStatus in 0..1 && e.filamentDetectionStatus == detection
         }
         return if (ok) detection else -1
+    }
+
+    private fun publishFaults(observation: FaultObservation) = synchronized(lock) {
+        val previous = mutableFaults.value
+        if (connected && observation !== previous) {
+            mutableFaults.value = observation
+            // Owners can latch restrictions before the reader accepts a rapid clear.
+            if (observation.emergency !== previous?.emergency)
+                observation.emergency?.let { scope.coroutineContext[EmergencyObserver]?.onEmergency?.invoke(it) }
+            onFaults(observation)
+            stage?.onFaults?.invoke(observation)
+        }
     }
 
     private suspend fun dispatch(frame: SacpFrame) {
@@ -638,18 +656,7 @@ class ControllerSession(
         if (FaultNotifications.matches(frame)) {
             val previous = faultReceiver.observation
             val observation = faultReceiver.receive(frame) { checkNotNull(link).send(it) }
-            synchronized(lock) {
-                if (connected) {
-                    mutableFaults.value = observation
-                    // Owners can latch restrictions before the reader accepts a rapid clear.
-                    if (observation != null && observation !== previous) {
-                        if (observation.emergency !== previous?.emergency)
-                            observation.emergency?.let { scope.coroutineContext[EmergencyObserver]?.onEmergency?.invoke(it) }
-                        onFaults(observation)
-                        stage?.onFaults?.invoke(observation)
-                    }
-                }
-            }
+            if (observation != null && observation !== previous) publishFaults(observation)
             return
         }
         val slot = completionSlots[frameKey(frame.commandSet, frame.commandId)]

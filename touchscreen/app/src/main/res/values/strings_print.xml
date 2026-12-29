@@ -88,7 +88,7 @@
     <string name="maintenance_stop_heating">Stop Heating</string>
     <string name="maintenance_unload">Unload</string>
     <string name="maintenance_close">Close maintenance</string>
-    <string name="maintenance_close_help">Closing releases this session. It does not stop motion or cool heaters.</string>
+    <string name="maintenance_close_help">Leaving Control turns off nozzle and bed heating when idle. It does not stop motion.</string>
     <string name="maintenance_bed_tab">Heated Bed</string>
     <string name="maintenance_bed_inner_readout">Inner: %1$s°C · Target: %2$d°C</string>
     <string name="maintenance_bed_outer_readout">Outer: %1$s°C · Target: %2$d°C</string>
@@ -122,6 +122,9 @@
     <string name="print_continue">Continue Printing</string>
     <string name="print_action_failed">Print action failed</string>
     <string name="print_door">Close the enclosure door before starting or resuming the print.</string>
+    <string name="retry_recovery">Retry recovery</string>
+    <string name="recovery_refill">Load filament, remove any excess, then retry recovery. The saved print is still available.</string>
+    <string name="recovery_refused">The saved print is still available. Retry recovery when ready.</string>
     <string name="print_start_refill">The controller detected filament runout before starting. Load filament, then review the print again.</string>
     <string name="print_start_failed">The print did not start. Check the reported error before retrying.</string>
     <string name="print_z_up">Up</string>

@@ -395,13 +395,31 @@ class MaintenanceSessionTest {
         }
     }
 
+    @Test fun controlExitClearsAllInstalledHeatersAndPreservesBedMode() = runBlocking {
+        for (head in listOf(0, 13)) {
+            val f = Fixture(toolheadId = head)
+            try {
+                f.session.connect()
+                if (head == 13) f.session.setTemperature(Extruder.RIGHT, 210)
+                f.session.setBedMode(BedHeatMode.GLOBAL)
+                f.session.setBedTemperature(60)
+                val before = f.effects
+                f.session.coolIdleHeaters()
+                assertEquals(before + (if (head == 13) 3 else 2), f.effects)
+                assertTrue(f.session.state.value.fdm!!.extruders.all { it.targetTemperature == 0.0 })
+                assertBed(f, BedHeatMode.GLOBAL.wireValue, 0, 0)
+            } finally { f.close() }
+        }
+    }
+
     @Test fun pausedUnknownAndQueuedIdleReportsRejectEffects() = runBlocking {
         withTimeout(8000) {
             for ((mode, queued) in listOf(4 to false, 255 to false, 0 to true)) {
                 val fixture = Fixture()
                 try {
-                    fixture.peer.simulateControllerState(mode, queued)
                     fixture.session.connect()
+                    fixture.peer.simulateControllerState(mode, queued)
+                    fixture.session.coolIdleHeaters()
                     rejects { fixture.session.setTemperature(Extruder.LEFT, 200) }
                     rejects { fixture.session.setBedTemperature(60) }
                     rejects { fixture.session.jog(MotionAxis.X, FixedPoint(1000)) }

@@ -204,7 +204,7 @@ class FdmSetupSessionTest {
 
     @Test fun restoredMilestonesAttachGuideWithoutReplayingProcedureCommands() = runBlocking {
         // Recovery eligibility is part of Z admission; AC07 is not flash-erasure proof.
-        val admission = setOf(1 to 0, 1 to 7, 1 to 0x20, 1 to 0x21, 1 to 0x30, 0x10 to 1, 0x10 to 8, 0x14 to 1, 0xac to 7)
+        val admission = setOf(1 to 0, 1 to 7, 4 to 2, 1 to 0x20, 1 to 0x21, 1 to 0x30, 0x10 to 1, 0x10 to 8, 0x14 to 1, 0xac to 7)
         listOf(FdmSetupMilestone.LOADED to FdmSetupStage.Z,
             FdmSetupMilestone.Z_AND_BED to FdmSetupStage.XY,
             FdmSetupMilestone.COMPLETE to FdmSetupStage.COMPLETE).forEach { (milestone, stage) ->

@@ -59,5 +59,6 @@ All integers little-endian; `MD5` is the **32-char hex string**, filename ≤ **
 ## Power-Loss Recovery & `AC:09` Decline (`RECOVERY_DECLINE`)
 
 - `AC:07` omits work type; `AC:08` verifies toolhead, MD5, filename, and permissions before resuming via `AC:18`. (Stock `HomePrintIdleModuleFragment` echoes controller MD5 without re-hashing; our `PrintOwner` validates the full local `JobArtifact`.)
+- An immediate `AC:08` refusal for filament runout (222) or an open door (227) preserves the checkpoint and allows an explicit retry. Refill and retry both require fresh idle state and a matching controller record. Once the controller accepts the request, it can heat and home before `AC:18`. A later failure or lost reply keeps the replay guard in place.
 - `AC:09` (`emergency_handler.cpp:644`, `prepare_flash(true)` at `:222`) has **no `AC:18` completion**, runs up to 10 × 500 ms sector erases with interrupts disabled (can exceed the 2000 ms SACP timeout!), and returns ACK `0` even if erase fails.
 - **`JobRunJournal` + `RecoveryIntentStore`:** synced temp-file + atomic rename records action intents before UART writes and terminal outcomes after confirmation. Process restart restores `UNKNOWN` without replaying commands or `AC:08/09`; **Close** never sends `AC:09` or deletes protected recovery files.

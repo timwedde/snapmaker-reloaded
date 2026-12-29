@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="flame_controls">Return to controls · keep alarm on</string>
+    <string name="flame_restart">Restart controller</string>
+    <string name="flame_check">Only restart after the flames are out, the cause has been resolved and the work area is safe. Stop the job and exit active workflows first. No job will resume automatically.</string>
+    <string name="flame_confirm">Area safe — restart</string>
+    <string name="flame_running">Checking the machine, restarting and verifying the connection…</string>
+    <string name="flame_blocked">Restart blocked. Stop the job, exit workflows and disconnect remote clients. Check that the machine is idle, laser output is off and no other faults are active.</string>
+    <string name="flame_unverified">Could not verify the controller restart. Keep the laser off. Inspect the machine and reconnect manually. No restart will be retried.</string>
+    <string name="flame_verified">Controller reconnected. The machine is idle and no faults are reported.</string>
     <string name="a400_dialog_error_code_desc">Error code:\t</string>
     <string name="a400_dialog_general_error_warning_title">Something went wrong.</string>
     <string name="a400_error_add_on_air_purifier_disconnect_content">Power off the machine, reconnect the Air Purifier, and restart.\nIf the problem persists, contact support.</string>

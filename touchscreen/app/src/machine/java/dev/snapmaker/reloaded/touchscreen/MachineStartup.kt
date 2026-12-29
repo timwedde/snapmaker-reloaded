@@ -18,12 +18,12 @@ import kotlinx.coroutines.flow.first
 
 /** Connect once after our window is foreground; screen changes keep the service-owned session. */
 @Composable
-fun MachineStartup() {
+internal fun machineStartup(): FlameRecovery? {
     val app = LocalContext.current.applicationContext as Application
     val factory = remember(app) { ViewModelProvider.AndroidViewModelFactory(app) }
     val model: MachinePrintViewModel = viewModel(factory = factory)
     val bound by model.service.collectAsStateWithLifecycle()
-    val service = bound ?: return
+    val service = bound ?: return null
     LifecycleResumeEffect(service) {
         service.startMachine()
         onPauseOrDispose { }
@@ -44,11 +44,13 @@ fun MachineStartup() {
         if (emergency.phase == EmergencyStopPhase.RECONNECT_REQUIRED ||
             replacement.phase == HotendReplacementPhase.RECONNECT_REQUIRED) service.connectMachine()
     }
-    val error = routeError ?: state.error
+    val flame by service.flameRestart.collectAsStateWithLifecycle()
+    val error = if (flame == FlameRestart.READY) routeError ?: state.error else null
     var dismissed by remember { mutableStateOf<String?>(null) }
     if (error == null) dismissed = null
     if (error != null && dismissed != error) StockAlertDialog(onDismissRequest = { dismissed = error },
         title = { Text(stringResource(R.string.connection_error)) }, text = { Text(error) },
         confirmButton = { TextButton({ service.connectMachine() }) { Text(stringResource(R.string.connection_retry)) } },
         dismissButton = { TextButton({ dismissed = error }) { Text(stringResource(R.string.settings_dismiss)) } })
+    return remember(service, flame) { FlameRecovery(flame, service::restartAfterFlame, service::dismissFlameResult) }
 }

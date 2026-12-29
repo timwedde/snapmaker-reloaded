@@ -11,6 +11,25 @@ class FaultReceiverTest {
     private fun cleared(sequence: Int) =
         SacpFrame(2, 1, 0, sequence, 4, 1, byteArrayOf(1, 0, 5, 2, 1, 0))
 
+    @Test fun startupInventoryPreservesNewerEventsAndRejectsBrokenStockBanLists() = runBlocking {
+        val receiver = FaultReceiver()
+        receiver.receive(raised(1)) {}
+        receiver.receive(cleared(2)) {}
+        receiver.receive(raised(3).copy(payload = byteArrayOf(1, 13, 0, 7, 1, 8))) {}
+        receiver.mergeInventory(byteArrayOf(0, 0xf1.toByte(), 2, 0, 5, 2, 1, 1, 3, 2, 5, 1, 3))
+        assertEquals(FaultObservation(listOf(MachineFault(1, 13, 7), MachineFault(1, 515, 5)),
+            listOf(8), EmergencyObservation(false)), receiver.observation)
+
+        for (invalid in listOf(byteArrayOf(0, 1, 0, 5, 2, 1, 1, 3),
+            byteArrayOf(0, 0xf1.toByte(), 1, 0, 5, 2, 1, 2, 8))) {
+            val other = FaultReceiver()
+            other.receive(raised(1)) {}
+            val previous = other.observation
+            other.mergeInventory(invalid)
+            assertSame(previous, other.observation)
+        }
+    }
+
     @Test fun emergencyEpisodeSurvivesReleaseAndStalePressWithoutInventingCurrentInput() = runBlocking {
         val receiver = FaultReceiver()
         assertNull(receiver.observeEmergencyStop().emergency!!.pressed)
