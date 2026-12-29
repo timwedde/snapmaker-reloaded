@@ -1,6 +1,8 @@
 use crate::{
+    dashboard::{self, Dashboard, Scan},
     metrics::{Report, Samples},
     offscreen::Worker,
+    view,
 };
 use rune::{App, AppSpec, FrameGate, Pixels, Tx};
 use std::cell::RefCell;
@@ -10,8 +12,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
-
-use crate::view;
 
 pub const LAYERS: u32 = 600;
 pub const SECONDS_PER_LAYER: u32 = 12;
@@ -33,7 +33,8 @@ pub struct State {
     pub elapsed: u32,
     pub speed: u32,
     pub test: Option<Instant>,
-    pub scan: Option<f32>,
+    pub scan: Option<Scan>,
+    pub dashboard: Dashboard,
     pub screen: Option<Report>,
     pub offscreen: Option<Report>,
     pub worker: Option<Worker>,
@@ -54,13 +55,16 @@ impl State {
         .unwrap();
         let preview = Pixels::new();
         preview.set(image.info.width, image.info.height, image.pixels);
+        let elapsed = TOTAL * 62 / 100;
+        let speed = 100;
         Self {
             preview,
             page: Page::Print,
             light: true,
             paused: false,
-            elapsed: TOTAL * 62 / 100,
-            speed: 100,
+            elapsed,
+            speed,
+            dashboard: Dashboard::new(elapsed, speed),
             test: None,
             scan: None,
             screen: None,
@@ -76,16 +80,33 @@ impl State {
     }
 
     pub fn layer(&self) -> u32 {
-        (self.elapsed / SECONDS_PER_LAYER + 1).min(LAYERS)
+        dashboard::layer(self.elapsed)
     }
 
     pub fn toggle(&mut self) {
         if self.elapsed == TOTAL {
             self.elapsed = 0;
             self.fraction = 0.;
+            self.dashboard.update_job(self.elapsed, self.speed);
+            self.dashboard.update_temperatures(self.elapsed, 0.);
         }
         self.paused = !self.paused;
         self.last_tick = Instant::now();
+    }
+
+    pub fn cycle_speed(&mut self) {
+        self.speed = match self.speed {
+            100 => 150,
+            150 => 200,
+            200 => 50,
+            _ => 100,
+        };
+        self.dashboard.update_job(self.elapsed, self.speed);
+    }
+
+    pub fn advance_scan(&mut self, time: f32) {
+        self.scan.get_or_insert_with(Scan::new).advance(time);
+        self.dashboard.update_temperatures(self.elapsed, time);
     }
 
     pub fn run_test(&mut self) {
@@ -94,7 +115,7 @@ impl State {
         self.cancel.store(false, Ordering::Relaxed);
         *self.samples.borrow_mut() = Samples::default();
         self.gate.set_enabled(true);
-        self.scan = Some(0.);
+        self.advance_scan(0.);
         self.test = Some(Instant::now());
     }
 
@@ -112,6 +133,7 @@ impl State {
         self.gate.set_enabled(false);
         self.test = None;
         self.scan = None;
+        self.dashboard.update_temperatures(self.elapsed, 0.);
         self.page = Page::Bench;
     }
 
@@ -121,12 +143,17 @@ impl State {
         if !self.paused {
             let dt = now.duration_since(self.last_tick);
             if dt >= Duration::from_secs(1) {
+                let old_layer = self.layer();
                 self.fraction += dt.as_secs_f64() * self.speed as f64 / 100.;
                 self.elapsed = self.elapsed.saturating_add(self.fraction as u32).min(TOTAL);
                 self.fraction = self.fraction.fract();
                 self.last_tick = now;
                 self.paused = self.elapsed == TOTAL;
-                redraw = true;
+                self.dashboard.update_job(self.elapsed, self.speed);
+                if self.test.is_none() {
+                    self.dashboard.update_temperatures(self.elapsed, 0.);
+                }
+                redraw = self.paused || (self.page == Page::Activity && old_layer != self.layer());
             }
             if !self.paused {
                 tx.wake_after(Duration::from_secs(1) - now.duration_since(self.last_tick));
@@ -140,8 +167,12 @@ impl State {
                 self.screen = Some(self.samples.take().finish(elapsed));
                 self.stop();
             } else {
-                self.scan = Some(elapsed.as_secs_f32());
+                self.advance_scan(elapsed.as_secs_f32());
                 tx.wake_after(Duration::ZERO);
+                if !redraw {
+                    tx.live_only();
+                    return false;
+                }
             }
             redraw = true;
         }
@@ -219,6 +250,31 @@ fn panel() -> App<State> {
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
+
+    #[test]
+    fn a_clock_tick_updates_the_dashboard_without_rebuilding_it() {
+        use std::sync::atomic::AtomicUsize;
+        static BUILDS: AtomicUsize = AtomicUsize::new(0);
+        let mut rt = Runtime::new(
+            State::new(),
+            |s, cx| {
+                BUILDS.fetch_add(1, Ordering::Relaxed);
+                view::view(s, cx)
+            },
+            (1280., 800.),
+            Env::new(true, 1.),
+        );
+        rt.poll = Some(State::poll);
+        rt.frame(0.);
+        let before = BUILDS.load(Ordering::Relaxed);
+        let elapsed = rt.state.dashboard.elapsed.get();
+        let rev = rt.state.dashboard.charts.get();
+        rt.state.last_tick -= Duration::from_secs(2);
+        rt.frame(1.);
+        assert_ne!(rt.state.dashboard.elapsed.get(), elapsed);
+        assert!(rt.state.dashboard.charts.get() > rev);
+        assert_eq!(BUILDS.load(Ordering::Relaxed), before);
+    }
 
     #[test]
     fn benchmark_and_navigation_preserve_a_paused_job() {

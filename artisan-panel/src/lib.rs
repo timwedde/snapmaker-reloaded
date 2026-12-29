@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod dashboard;
 mod metrics;
 mod offscreen;
 mod view;

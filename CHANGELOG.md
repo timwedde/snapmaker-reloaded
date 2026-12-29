@@ -28,7 +28,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
-- Speed up Artisan Panel on the printer, switch pages instantly and show where on-screen frame time goes in the CPU benchmark.
+- Make Artisan Panel smoother with live dashboard updates, instant page changes and asynchronous Android rendering.
 - Open Home on first boot. Set the machine name and Wi-Fi network in Settings.
 - Removed the FDM first-use guide. Filament loading and calibration remain available separately.
 - Leave FDM Control immediately while the nozzles and bed turn off in the background.

@@ -1,6 +1,10 @@
-use crate::app::{LAYERS, Page, SECONDS_PER_LAYER, State, TEST_SECONDS, TOTAL};
+use crate::app::{Page, SECONDS_PER_LAYER, State, TOTAL};
+use crate::dashboard::{TARGETS, duration, wave};
 use rune::tok::{TextStyle, motion};
-use rune::{Color, Cx, El, LineCap, ScrollSpec, Shape, Tx, canvas, col, el, row, spacer, text};
+use rune::{
+    Color, Cx, El, LineCap, ScrollSpec, Shape, Tx, canvas, canvas_with_live, col, el, row, spacer,
+    text,
+};
 
 const WHITE: u32 = 0xf2f6f7;
 const MUTED: u32 = 0x9daeb6;
@@ -45,15 +49,6 @@ fn button(key: &'static str) -> El {
         .press(c(WHITE).alpha(0.13))
         .press_scale(0.97)
 }
-fn duration(seconds: u32) -> String {
-    format!(
-        "{}:{:02}:{:02}",
-        seconds / 3600,
-        seconds / 60 % 60,
-        seconds % 60
-    )
-}
-
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let [t, r, b, l] = cx.safe_area();
     let (width, height) = cx.window_size();
@@ -90,12 +85,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(label(name, 22., 650., if active { WHITE } else { MUTED })),
         );
     }
-    let test = if let Some(t) = s.scan {
-        format!("Stop  ·  {:.0}s", (TEST_SECONDS - t).ceil())
-    } else if running {
-        "Stop test".into()
+    let test = if let Some(scan) = &s.scan {
+        label("Stop  ·  00s", 20., 650., MINT).live_text(&scan.countdown)
     } else {
-        "Benchmarks".into()
+        label(
+            if running { "Stop test" } else { "Benchmarks" },
+            20.,
+            650.,
+            MINT,
+        )
     };
     header = header.child(spacer()).child(
         button("benchmark")
@@ -110,7 +108,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .size(244., 60.)
             .fill(c(0x153730))
             .child(icon(PULSE, 26., MINT))
-            .child(label(test, 20., 650., MINT)),
+            .child(test),
     );
     let body = if s.page == Page::Bench {
         benchmarks(s, w, h, cx.renderer_kind())
@@ -138,10 +136,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(20.)
         .child(header)
         .child(body);
-    if let Some(time) = s.scan {
+    if let Some(scan) = &s.scan {
         root = root.child(
             el().absolute(l + 32., t + 99.)
-                .size(w * time / TEST_SECONDS, 3.)
+                .size(w, 3.)
+                .origin(0., 0.5)
+                .live_w_frac(&scan.progress)
                 .fill(c(MINT)),
         );
     }
@@ -158,28 +158,23 @@ fn job(s: &State, w: f32, h: f32) -> El {
         ("Printing", MINT)
     };
     let bar = w - 72.;
-    let pct = s.elapsed as f32 / TOTAL as f32;
+    let data = &s.dashboard;
     let preview = (h - 282.).min(w * 0.48);
     let mut model = el().size(preview, preview * 0.85).pixels(&s.preview);
-    if let Some(time) = s.scan {
-        let y = preview * (0.39 + 0.31 * (time * 3.0).sin());
-        model = model.child(el().absolute(0., y).size(preview, 3.).fill(c(WHITE)));
+    if let Some(scan) = &s.scan {
+        scan.preview_width.set(preview);
+        model = model.child(
+            el().absolute(0., preview * 0.39)
+                .live_offset(&scan.offset)
+                .size(preview, 3.)
+                .fill(c(WHITE)),
+        );
     }
     let details = col()
         .gap(9.)
-        .child(label(
-            format!("{:.0}%", (pct * 100.).floor()),
-            88.,
-            700.,
-            WHITE,
-        ))
+        .child(label("100%", 88., 700., WHITE).live_text(&data.percent))
         .child(label("Time remaining", 20., 500., MUTED))
-        .child(label(
-            duration(((TOTAL - s.elapsed) * 100).div_ceil(s.speed)),
-            38.,
-            600.,
-            WHITE,
-        ));
+        .child(label("0:00:00", 38., 600., WHITE).live_text(&data.remaining));
     let pause = if done {
         "Print again"
     } else if s.paused {
@@ -224,28 +219,19 @@ fn job(s: &State, w: f32, h: f32) -> El {
             row()
                 .center_y()
                 .w_full()
-                .child(label(
-                    format!("Layer {} / {LAYERS}", s.layer()),
-                    21.,
-                    600.,
-                    WHITE,
-                ))
+                .child(label("Layer 000 / 600", 21., 600., WHITE).live_text(&data.layer))
                 .child(spacer())
-                .child(label(
-                    format!("{} elapsed", duration(s.elapsed)),
-                    20.,
-                    500.,
-                    MUTED,
-                )),
+                .child(label("0:00:00 elapsed", 20., 500., MUTED).live_text(&data.elapsed)),
         )
         .child(el().h(16.))
         .child(
             el().size(bar, 12.).radius(6.).fill(c(RAISED)).child(
                 el().key("progress")
-                    .size(bar * pct, 12.)
+                    .size(bar, 12.)
+                    .origin(0., 0.5)
+                    .live_w_frac(&data.progress)
                     .radius(6.)
-                    .fill(c(accent))
-                    .motion(motion::SNAPPY),
+                    .fill(c(accent)),
             ),
         )
         .child(el().h(32.))
@@ -272,14 +258,7 @@ fn job(s: &State, w: f32, h: f32) -> El {
                 )
                 .child(
                     button("speed")
-                        .on_press(|s: &mut State| {
-                            s.speed = match s.speed {
-                                100 => 150,
-                                150 => 200,
-                                200 => 50,
-                                _ => 100,
-                            }
-                        })
+                        .on_press(State::cycle_speed)
                         .h(82.)
                         .grow(1.)
                         .child(label(format!("Speed  {}%", s.speed), 23., 650., WHITE)),
@@ -294,24 +273,27 @@ fn controls(s: &State, w: f32, h: f32) -> El {
         .padding(28.)
         .gap(12.)
         .child(label("Temperatures", 26., 650., WHITE));
-    for (i, (name, path, target, ink)) in [
-        ("Left nozzle", NOZZLE, 210, GOLD),
-        ("Right nozzle", NOZZLE, 150, 0xbaacff),
-        ("Heated bed", BED, 60, 0x83c8ff),
+    for (i, (name, path, ink)) in [
+        ("Left nozzle", NOZZLE, GOLD),
+        ("Right nozzle", NOZZLE, 0xbaacff),
+        ("Heated bed", BED, 0x83c8ff),
     ]
     .into_iter()
     .enumerate()
     {
-        let phase = s.elapsed as f32 * 0.14 + i as f32 * 2. + s.scan.unwrap_or_default() * 4.;
-        let temp = target as f32 + wave(phase);
-        let line: Vec<_> = (0..=72)
-            .map(|x| {
-                let y = 17. - wave(phase + (x as f32 - 72.) * 0.27) * 10.;
-                [x as f32 * 5., y]
-            })
-            .collect();
-        let chart =
-            canvas(Shape::new().view_box(360., 34.).stroke(line, 2.4, c(ink))).size(w - 56., 34.);
+        let target = TARGETS[i];
+        let phase = s.dashboard.phase.clone();
+        let chart = canvas_with_live(&s.dashboard.charts, move |_, _, shape| {
+            let t = phase.get() + i as f32 * 2.;
+            let line = (0..=72)
+                .map(|x| {
+                    let y = 17. - wave(t + (x as f32 - 72.) * 0.27) * 10.;
+                    [x as f32 * 5., y]
+                })
+                .collect::<Vec<_>>();
+            shape.view_box(360., 34.).stroke(line, 2.4, c(ink))
+        })
+        .size(w - 56., 34.);
         temps = temps.child(el().w_full().h(1.).fill(c(RAISED))).child(
             col()
                 .grow(1.)
@@ -326,7 +308,15 @@ fn controls(s: &State, w: f32, h: f32) -> El {
                         .child(icon(path, 27., ink))
                         .child(label(name, 20., 550., WHITE))
                         .child(spacer())
-                        .child(label(format!("{temp:.1}°"), 26., 650., WHITE))
+                        .child(
+                            label(
+                                if target < 100 { "00.0°" } else { "000.0°" },
+                                26.,
+                                650.,
+                                WHITE,
+                            )
+                            .live_text(&s.dashboard.temperatures[i]),
+                        )
                         .child(label(format!("/ {target}°"), 18., 500., MUTED)),
                 )
                 .child(chart),
@@ -357,9 +347,6 @@ fn controls(s: &State, w: f32, h: f32) -> El {
             .child(spacer())
             .child(toggle),
     )
-}
-fn wave(t: f32) -> f32 {
-    t.sin() * 0.7 + (t * 2.7).cos() * 0.25 + (t * 5.7).sin() * 0.13
 }
 
 fn history(s: &State, w: f32, h: f32) -> El {
@@ -522,10 +509,9 @@ fn benchmarks(s: &State, w: f32, h: f32, renderer: rune::RendererKind) -> El {
     let stages = s.screen.as_ref().and_then(|r| {
         let update = r.update?;
         let encode = r.cpu? - update;
-        let present = r.present?;
-        let gap = r.gap?;
+        let rest = r.after_paint?;
         Some(format!(
-            "CPU rendering  ·  On-screen means     Update {update:.2} ms     Paint {encode:.2} ms     Present {present:.2} ms     Between frames {gap:.2} ms"
+            "CPU rendering  ·  On-screen means     Update {update:.2} ms     Paint {encode:.2} ms     After paint {rest:.2} ms"
         ))
     });
     let message = s.error.as_deref().unwrap_or(match renderer {

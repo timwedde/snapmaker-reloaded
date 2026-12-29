@@ -1,33 +1,34 @@
 # Artisan Panel
 
-A standalone [Rune](https://github.com/anomalyco/rune) touchscreen prototype for the 1280 × 800 Snapmaker Artisan. All activity is simulated. It has no controller connection, network client, background service or Android Home role. Its package `dev.snapmaker.artisanpanel` can coexist with Reloaded.
+A standalone, simulated [Rune](https://github.com/timwedde/rune/tree/artisan-panel) dashboard for the Snapmaker Artisan’s 1280 × 800 touchscreen. It runs alongside Reloaded and never connects to the controller.
+
+**Print** simulates a two-hour job with live temperatures, progress, speed, pause and enclosure controls. **Activity** shows the last 40 layers. The simulation updates once per second and stops requesting frames when paused and settled.
 
 ## Desktop
 
-From this directory, run `cargo run --locked` on macOS. Use `cargo test --locked` for the touch workflow or `cargo run --locked -- --scale 1 --snap target/print.png` for a headless snapshot. Add `--scene activity`, `--scene bench` or `--scene paused` to preview another state.
+From this directory on macOS, use `cargo run --locked` or `cargo test --locked`. Use `cargo run --release --locked -- --offscreen` for the uncapped benchmark.
 
-## Android
+## Artisan touchscreen
 
-Build from this directory so Cargo applies the Artisan Cortex-A53 CPU settings, including NEON. The APK targets this processor and is unsuitable for older ARMv7 chips. Use Rust with the ARMv7 Android target, a JDK, the Android SDK with platform 36, Build Tools and NDK, and `kotlinc` on PATH. Set `ANDROID_HOME` to the SDK. Build with the matching Rune CLI.
+Run these commands from this directory so Cargo applies the Cortex-A53 settings. Install a JDK, Android SDK platform 36, Build Tools and NDK. Set `ANDROID_HOME` and put `kotlinc` on PATH.
 
 ```sh
 rustup target add armv7-linux-androideabi
-cargo install --locked --git https://github.com/anomalyco/rune --rev 518873b6755564c9703e87b35865b14931af9c82 rune-cli
+cargo install --locked --git https://github.com/timwedde/rune --rev 8cf0c743a3d8735c640de51976be060cdd4b516d rune-cli
 rune android build --release --abi armeabi-v7a --strip symbols --compile-sdk 36 --res res
 ```
 
-This builds an optimized APK with a local debug signature under `target/android/artisan-panel/`. Install and launch only on an idle printer. Leave Reloaded installed and keep the current Home app.
+Install only on an idle Artisan. With the printer selected in ADB, run
 
-## Trying the panel
+```sh
+adb install -r target/android/artisan-panel/artisan-panel-armeabi-v7a.apk
+adb shell am start -n dev.snapmaker.artisanpanel/dev.rune.RuneActivity
+```
 
-- **Print** shows a simulated two-hour job already in progress. Pause for an idle baseline, resume, cycle the speed, or toggle the simulated enclosure light.
-- **Activity** scrolls through the last 40 layers. The timestamps use print time at 100% speed.
-- **Benchmarks** keeps the latest results for each mode side by side. Keep the app in the foreground. Stop test or loss of window focus cancels the run and preserves previous results.
+The optimized APK uses a local debug key. Preserve `target/android/debug.keystore` for in-place updates. Leave Reloaded and the Home app installed.
 
-## Measuring performance
+## Benchmarks
 
-Use an optimized build (`cargo run --release --locked` on macOS). Both tests animate the scan line and temperature graphs for 15 seconds. Leave the controls alone during measurement. The benchmark screen identifies the renderer. On the Artisan tested here, Vulkan initialization fails, so Rune uses its CPU painter for both tests. Offscreen CPU rendering writes to a reusable pixel buffer without presenting it to Android.
+Keep the panel in the foreground for each 15-second test. **On screen** counts drawn frames at display pacing. **Offscreen** renders at 1280 × 800 without a display limit after eight warm-up frames. GPU timings require hardware timestamps and are unavailable on the Artisan’s CPU renderer.
 
-- **On screen** counts Rune's drawn frames at the current window size and display pacing. Missed refreshes estimate the shortfall between the reported target Hz × elapsed time and drawn frames. They are unavailable without a refresh target. For CPU rendering, the footer splits mean frame time into Rune’s UI update, paint, Android surface presentation (including pixel conversion), and the gap until the next drawn frame starts. This does not measure physical scanout, compositor drops or touch latency.
-- **Offscreen** renders the dashboard at 1280 × 800 on a worker without a display surface or frame limiter. Eight warm-up frames are excluded. On GPU runs, the queue drains every eight frames and at the end, with waits included in FPS. GPU timestamps are collected separately over 30 more frames after two warm-ups because Rune waits for query readback. The run can take longer than 15 seconds. To run just this test from a desktop terminal use `cargo run --release --locked -- --offscreen`.
-- **CPU mean** is update and encode wall time per frame, including software rasterization on CPU runs. **GPU mean** uses hardware timestamps when available. The two can overlap. **P95/P99** are nearest-rank percentiles of consecutive frame start intervals, including stalls between frames. Offscreen intervals include the periodic queue drains. Missing samples appear as unavailable.
+The pinned Rune fork presents CPU frames asynchronously after the first frame. **After paint** measures time from encoding to the next frame start, including scheduling. Presentation can overlap the next frame. P95 and P99 describe frame-start intervals. Missed refreshes are estimates, not measured display drops.
