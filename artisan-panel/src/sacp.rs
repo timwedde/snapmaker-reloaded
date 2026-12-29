@@ -32,11 +32,6 @@ impl Link {
         })
     }
 
-    /// Calling this closure interrupts pending I/O and permanently cancels the link.
-    pub fn cancellation(&self) -> impl Fn() + Send + Sync + 'static {
-        self.port.cancellation()
-    }
-
     pub fn send(&mut self, set: u8, id: u8, data: &[u8]) -> Result<u16, String> {
         let seq = self.sequence;
         self.port.write(&encode(set, id, seq, false, data)?)?;

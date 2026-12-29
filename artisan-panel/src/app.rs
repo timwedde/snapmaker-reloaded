@@ -1,320 +1,416 @@
 use crate::{
-    dashboard::{self, Dashboard, Scan},
-    metrics::{Report, Samples},
-    offscreen::Worker,
+    gcode::{self, Entry, Info},
+    machine::{Command, Phase, Status},
     view,
 };
-use rune::{App, AppSpec, FrameGate, Pixels, Tx};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use rune::{App, AppSpec, Pixels, Tx};
+#[cfg(feature = "machine")]
+use std::sync::{Arc, Mutex};
+use std::{
+    path::PathBuf,
+    sync::mpsc::{self, Receiver},
+    time::Duration,
 };
-use std::time::{Duration, Instant};
-
-pub const LAYERS: u32 = 600;
-pub const SECONDS_PER_LAYER: u32 = 12;
-pub const TOTAL: u32 = LAYERS * SECONDS_PER_LAYER;
-pub const TEST_SECONDS: f32 = 15.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Page {
-    Print,
-    Activity,
-    Bench,
+pub enum Modal {
+    Zone,
+    Stop,
+    Temperature(usize),
+    Offset(usize),
 }
 
 pub struct State {
+    pub status: Status,
+    pub page: usize,
+    pub tool: usize,
+    pub step: usize,
+    pub z_step: usize,
+    pub setup: bool,
+    pub grid: usize,
+    pub bed_temp: u16,
+    pub surface: bool,
+    pub modal: Option<Modal>,
+    pub draft: u16,
+    pub fresh: bool,
+    pub usb: bool,
+    pub dir: PathBuf,
+    pub files: Vec<Entry>,
+    pub selected: Option<usize>,
+    pub info: Option<Info>,
     pub preview: Pixels,
-    pub page: Page,
-    pub light: bool,
-    pub paused: bool,
-    pub elapsed: u32,
-    pub speed: u32,
-    pub test: Option<Instant>,
-    pub scan: Option<Scan>,
-    pub dashboard: Dashboard,
-    pub screen: Option<Report>,
-    pub offscreen: Option<Report>,
-    pub worker: Option<Worker>,
+    pub ratio: Option<f32>,
     pub error: Option<String>,
-    pub(crate) samples: Rc<RefCell<Samples>>,
-    gate: FrameGate,
-    cancel: Arc<AtomicBool>,
-    last_tick: Instant,
-    fraction: f64,
+    loading: Option<Receiver<Result<Info, String>>>,
+    #[cfg(feature = "machine")]
+    commands: mpsc::Sender<Command>,
+    #[cfg(feature = "machine")]
+    updates: Arc<Mutex<Status>>,
+    #[cfg(not(feature = "machine"))]
+    sim: crate::simulator::Simulation,
 }
 
+fn library(usb: bool) -> PathBuf {
+    if cfg!(target_os = "android") {
+        return PathBuf::from(if usb {
+            "/mnt/media_rw"
+        } else {
+            "/sdcard/Android/data/dev.snapmaker.artisanpanel/files/Gcode"
+        });
+    }
+    std::env::var_os(if usb { "ARTISAN_USB" } else { "ARTISAN_FILES" })
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(if usb { "USB" } else { "Gcode" }))
+}
 impl State {
     pub fn new() -> Self {
-        let image = rune_codecs::png::decode_rgba8(
-            include_bytes!("../assets/helix.png"),
-            Default::default(),
-        )
-        .unwrap();
-        let preview = Pixels::new();
-        preview.set(image.info.width, image.info.height, image.pixels);
-        let elapsed = TOTAL * 62 / 100;
-        let speed = 100;
-        Self {
-            preview,
-            page: Page::Print,
-            light: true,
-            paused: false,
-            elapsed,
-            speed,
-            dashboard: Dashboard::new(elapsed, speed),
-            test: None,
-            scan: None,
-            screen: None,
-            offscreen: None,
-            worker: None,
-            error: None,
-            samples: Default::default(),
-            gate: FrameGate::new(false),
-            cancel: Default::default(),
-            last_tick: Instant::now(),
-            fraction: 0.,
-        }
+        Self::with_wake(|| {})
     }
-
-    pub fn layer(&self) -> u32 {
-        dashboard::layer(self.elapsed)
-    }
-
-    pub fn toggle(&mut self) {
-        if self.elapsed == TOTAL {
-            self.elapsed = 0;
-            self.fraction = 0.;
-            self.dashboard.update_job(self.elapsed, self.speed);
-            self.dashboard.update_temperatures(self.elapsed, 0.);
-        }
-        self.paused = !self.paused;
-        self.last_tick = Instant::now();
-    }
-
-    pub fn cycle_speed(&mut self) {
-        self.speed = match self.speed {
-            100 => 150,
-            150 => 200,
-            200 => 50,
-            _ => 100,
+    pub fn with_wake(_wake: impl Fn() + Send + 'static) -> Self {
+        #[cfg(feature = "machine")]
+        let (commands, updates) = {
+            let (commands, rx) = mpsc::channel();
+            // Keep only the latest state while the Android surface is suspended.
+            let updates = Arc::new(Mutex::new(Status::default()));
+            let shared = updates.clone();
+            std::thread::spawn(move || {
+                let path = std::env::var_os("ARTISAN_UART")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| "/dev/ttyMSM2".into());
+                let publish = |next: &Status| {
+                    let mut current = shared.lock().unwrap();
+                    if *current != *next {
+                        current.clone_from(next);
+                        drop(current);
+                        _wake();
+                    }
+                };
+                if let Err(e) = crate::controller::run(path, rx, &publish) {
+                    let mut state = shared.lock().unwrap();
+                    state.connected = false;
+                    state.busy = false;
+                    state.error = Some(e);
+                    drop(state);
+                    _wake();
+                }
+            });
+            (commands, updates)
         };
-        self.dashboard.update_job(self.elapsed, self.speed);
+        let mut s = Self {
+            status: Status::default(),
+            page: 0,
+            tool: 0,
+            step: 1,
+            z_step: 0,
+            setup: false,
+            grid: 5,
+            bed_temp: 70,
+            surface: false,
+            modal: None,
+            draft: 0,
+            fresh: true,
+            usb: false,
+            dir: Default::default(),
+            files: vec![],
+            selected: None,
+            info: None,
+            preview: Pixels::new(),
+            ratio: None,
+            error: None,
+            loading: None,
+            #[cfg(feature = "machine")]
+            commands,
+            #[cfg(feature = "machine")]
+            updates,
+            #[cfg(not(feature = "machine"))]
+            sim: Default::default(),
+        };
+        #[cfg(not(feature = "machine"))]
+        {
+            s.status.connected = true;
+            s.status.actual = [24., 24., 23.];
+        }
+        s.browse(false, PathBuf::new());
+        s
     }
-
-    pub fn advance_scan(&mut self, time: f32) {
-        self.scan.get_or_insert_with(Scan::new).advance(time);
-        self.dashboard.update_temperatures(self.elapsed, time);
-    }
-
-    pub fn run_test(&mut self) {
-        self.page = Page::Print;
+    pub fn browse(&mut self, usb: bool, dir: PathBuf) {
+        if self.status.busy {
+            return;
+        }
+        self.usb = usb;
+        self.dir = dir;
+        self.loading = None;
+        self.selected = None;
+        self.info = None;
         self.error = None;
-        self.cancel.store(false, Ordering::Relaxed);
-        *self.samples.borrow_mut() = Samples::default();
-        self.gate.set_enabled(true);
-        self.advance_scan(0.);
-        self.test = Some(Instant::now());
+        self.ratio = None;
+        let root = library(usb);
+        #[cfg(not(feature = "machine"))]
+        if !usb && !root.exists() {
+            self.files = crate::simulator::examples();
+            self.select(0);
+            return;
+        }
+        if !usb && let Err(e) = std::fs::create_dir_all(&root) {
+            self.files.clear();
+            self.error = Some(e.to_string());
+            return;
+        }
+        self.files = gcode::entries(&root, &self.dir).unwrap_or_else(|e| {
+            self.error = Some(format!(
+                "{} storage unavailable. {e}",
+                if usb { "USB" } else { "Local" }
+            ));
+            vec![]
+        });
     }
-
-    pub fn run_offscreen(&mut self, renderer: rune::RendererKind) {
-        self.error = None;
-        self.cancel.store(false, Ordering::Relaxed);
-        match Worker::start(self.cancel.clone(), renderer) {
-            Ok(worker) => self.worker = Some(worker),
-            Err(e) => self.error = Some(e),
+    pub fn select(&mut self, i: usize) {
+        if self.status.busy || self.loading.is_some() {
+            return;
+        }
+        let Some(file) = self.files.get(i) else {
+            return;
+        };
+        if file.folder {
+            self.browse(self.usb, self.dir.join(&file.name));
+            return;
+        }
+        self.selected = Some(i);
+        self.info = None;
+        self.ratio = None;
+        #[cfg(not(feature = "machine"))]
+        if file.path.is_relative() {
+            self.set_info(crate::simulator::example(i));
+            return;
+        }
+        let path = file.path.clone();
+        let (tx, rx) = mpsc::channel();
+        self.loading = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(gcode::inspect(&path));
+        });
+    }
+    fn set_info(&mut self, mut info: Info) {
+        if let Some(png) = info.thumbnail.take()
+            && let Ok(img) = rune_codecs::png::decode_rgba8(
+                &png,
+                rune_codecs::DecodeLimits {
+                    max_width: 2048,
+                    max_height: 2048,
+                    ..Default::default()
+                },
+            )
+        {
+            self.ratio = Some(img.info.width as f32 / img.info.height as f32);
+            self.preview
+                .set(img.info.width, img.info.height, img.pixels);
+        }
+        self.info = Some(info);
+    }
+    pub fn edit_target(&mut self, i: usize) {
+        self.draft = self.status.targets[i];
+        self.fresh = true;
+        self.modal = Some(Modal::Temperature(i));
+    }
+    pub fn start_job(&mut self, whole: bool) {
+        if let Some(i) = self.selected
+            && let Some(info) = &self.info
+        {
+            self.modal = None;
+            self.send(Command::Start {
+                path: self.files[i].path.clone(),
+                whole,
+                revision: info.revision,
+            });
         }
     }
-
-    pub(crate) fn join_worker(&mut self) {
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.handle.join();
+    pub fn dismiss(&mut self) {
+        if self.modal == Some(Modal::Stop) {
+            self.modal = None;
+            return;
         }
-    }
-
-    pub fn stop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-        self.gate.set_enabled(false);
-        self.test = None;
-        self.scan = None;
-        self.dashboard.update_temperatures(self.elapsed, 0.);
-        self.page = Page::Bench;
-    }
-
-    pub(crate) fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
-        let now = Instant::now();
-        let mut redraw = false;
-        if !self.paused {
-            let dt = now.duration_since(self.last_tick);
-            if dt >= Duration::from_secs(1) {
-                let old_layer = self.layer();
-                self.fraction += dt.as_secs_f64() * self.speed as f64 / 100.;
-                self.elapsed = self.elapsed.saturating_add(self.fraction as u32).min(TOTAL);
-                self.fraction = self.fraction.fract();
-                self.last_tick = now;
-                self.paused = self.elapsed == TOTAL;
-                self.dashboard.update_job(self.elapsed, self.speed);
-                if self.test.is_none() {
-                    self.dashboard.update_temperatures(self.elapsed, 0.);
-                }
-                redraw = self.paused || (self.page == Page::Activity && old_layer != self.layer());
+        if self.error.take().is_some() {
+            return;
+        }
+        if self.status.error.is_some() {
+            self.status.error = None;
+            #[cfg(feature = "machine")]
+            {
+                self.updates.lock().unwrap().error = None;
             }
-            if !self.paused {
-                tx.wake_after(Duration::from_secs(1) - now.duration_since(self.last_tick));
+            if self.status.connected && !self.status.busy {
+                self.send(Command::ClearError)
             }
+        } else {
+            self.modal = None
         }
-        if let Some(start) = self.test {
-            let elapsed = now.duration_since(start);
-            if self.cancel.load(Ordering::Relaxed) {
-                tx.instant();
-                self.stop();
-            } else if elapsed.as_secs_f32() >= TEST_SECONDS {
-                tx.instant();
-                self.screen = Some(self.samples.take().finish(elapsed));
-                self.stop();
+    }
+    pub fn send(&mut self, cmd: Command) {
+        if self.status.busy && !matches!(cmd, Command::Cancel | Command::Stop | Command::ClearError)
+        {
+            return;
+        }
+        #[cfg(feature = "machine")]
+        {
+            let mut shared = self.updates.lock().unwrap();
+            if !shared.connected || (shared.busy && !matches!(cmd, Command::Stop | Command::Cancel))
+            {
+                return;
+            }
+            if self.commands.send(cmd).is_err() {
+                self.error = Some("Connection closed. Restart the panel to reconnect.".into())
             } else {
-                self.advance_scan(elapsed.as_secs_f32());
-                tx.wake_after(Duration::ZERO);
-                if !redraw {
-                    tx.live_only();
-                    return false;
-                }
+                self.status.busy = true;
+                shared.busy = true;
             }
-            redraw = true;
         }
-        if let Some(worker) = &self.worker {
-            tx.instant();
-            if worker.handle.is_finished() {
-                let result = self
-                    .worker
-                    .take()
-                    .unwrap()
-                    .handle
-                    .join()
-                    .unwrap_or_else(|_| Err("Renderer stopped".into()));
-                if !self.cancel.load(Ordering::Relaxed) {
+        #[cfg(not(feature = "machine"))]
+        self.sim.execute(&mut self.status, cmd, self.info.as_ref());
+    }
+    pub(crate) fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
+        let mut dirty = false;
+        if let Some(rx) = &self.loading {
+            match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => tx.wake_after(Duration::from_millis(40)),
+                result => {
+                    self.loading = None;
+                    dirty = true;
                     match result {
-                        Ok(report) => self.offscreen = Some(report),
-                        Err(e) => self.error = Some(e),
+                        Ok(Ok(info)) => self.set_info(info),
+                        Ok(Err(e)) => {
+                            self.selected = None;
+                            self.error = Some(e)
+                        }
+                        Err(_) => self.error = Some("File reader stopped".into()),
                     }
                 }
-            } else {
-                tx.wake_after(Duration::from_millis(250));
             }
-            redraw = true;
         }
-        redraw
+        let previous = self.status.phase;
+        #[cfg(feature = "machine")]
+        {
+            let next = self.updates.lock().unwrap();
+            if self.status != *next {
+                self.status.clone_from(&*next);
+                dirty = true
+            }
+            #[cfg(not(target_os = "android"))]
+            tx.wake_after(Duration::from_millis(if self.status.busy {
+                45
+            } else {
+                200
+            }));
+        }
+        #[cfg(not(feature = "machine"))]
+        {
+            dirty |= self.sim.tick(&mut self.status, tx);
+        }
+        if previous != self.status.phase
+            && matches!(
+                self.status.phase,
+                Phase::Complete | Phase::Stopped | Phase::Failed
+            )
+        {
+            self.modal = None;
+        }
+        if dirty {
+            tx.instant();
+        }
+        dirty
     }
 }
-
-impl Drop for State {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-        self.join_worker();
-    }
-}
-
 pub fn start() {
-    #[cfg(not(target_os = "android"))]
-    if std::env::args().nth(1).as_deref() == Some("--offscreen") {
-        let report = Worker::start(Default::default(), rune::RendererKind::Gpu)
-            .unwrap()
-            .handle
-            .join()
-            .unwrap()
-            .expect("offscreen benchmark");
-        println!("{report:#?}");
-        return;
-    }
-    panel().run();
-}
-
-fn panel() -> App<State> {
-    let state = State::new();
-    let samples = state.samples.clone();
-    let gate = state.gate.clone();
-    let cancel = state.cancel.clone();
     App::new(AppSpec {
         poll: Some(State::poll),
-        min_size: Some((1120., 680.)),
-        scenes: &[
-            ("activity", |s| s.page = Page::Activity),
-            ("paused", State::toggle),
-            ("test", State::run_test),
-            ("bench", |s| s.page = Page::Bench),
-        ],
+        min_size: Some((1280., 800.)),
         ..AppSpec::new("Artisan Panel", (1280., 800.), State::new, view::view)
     })
-    .with_state(state)
-    .on_window_focus(move |event| {
-        if !event.focused() {
-            cancel.store(true, Ordering::Relaxed);
-        }
-    })
-    .on_frame_observation_when(gate, move |event| samples.borrow_mut().observe(event))
+    .run();
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "machine")))]
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
-
-    #[test]
-    fn a_clock_tick_updates_the_dashboard_without_rebuilding_it() {
-        use std::sync::atomic::AtomicUsize;
-        static BUILDS: AtomicUsize = AtomicUsize::new(0);
-        let mut rt = Runtime::new(
-            State::new(),
-            |s, cx| {
-                BUILDS.fetch_add(1, Ordering::Relaxed);
-                view::view(s, cx)
-            },
-            (1280., 800.),
-            Env::new(true, 1.),
-        );
-        rt.poll = Some(State::poll);
-        rt.frame(0.);
-        let before = BUILDS.load(Ordering::Relaxed);
-        let elapsed = rt.state.dashboard.elapsed.get();
-        let rev = rt.state.dashboard.charts.get();
-        rt.state.last_tick -= Duration::from_secs(2);
-        rt.frame(1.);
-        assert_ne!(rt.state.dashboard.elapsed.get(), elapsed);
-        assert!(rt.state.dashboard.charts.get() > rev);
-        assert_eq!(BUILDS.load(Ordering::Relaxed), before);
-    }
-
-    #[test]
-    fn benchmark_and_navigation_preserve_a_paused_job() {
+    fn runtime() -> Runtime<State> {
         let mut rt = Runtime::new(State::new(), view::view, (1280., 800.), Env::new(true, 1.));
         rt.poll = Some(State::poll);
         rt.frame(0.);
-        fn tap(rt: &mut Runtime<State>, key: &str) {
-            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.frame(1. / 60.);
+        rt
+    }
+    fn tap(rt: &mut Runtime<State>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+    }
+    #[test]
+    fn print_adjustments_are_immediate_and_modal_dismissal_does_not_stop_a_job() {
+        let mut rt = runtime();
+        rt.update(|s, t| {
+            s.files = crate::simulator::examples();
+            s.select(0);
+            t.instant()
+        });
+        rt.frame(0.);
+        tap(&mut rt, "start");
+        tap(&mut rt, "inner");
+        assert_eq!(rt.state.status.phase, Phase::Heating);
+        rt.update(|s, t| {
+            s.status.phase = Phase::Printing;
+            t.instant()
+        });
+        rt.frame(0.);
+        for k in ["pause", "offset", "zstep-1", "minus"] {
+            tap(&mut rt, k)
         }
-        tap(&mut rt, "pause");
-        let at = rt.state.elapsed;
-        tap(&mut rt, "Activity");
-        assert!(rt.find("layers").is_some());
-        tap(&mut rt, "light");
-        tap(&mut rt, "benchmark");
-        tap(&mut rt, "screen");
-        assert!(rt.find("progress").is_some());
-        rt.state.test = Some(rt.state.test.unwrap() - Duration::from_secs(16));
-        rt.frame(1. / 60.);
-        assert!(rt.state.test.is_none() && rt.state.screen.is_some());
-        assert!(rt.state.paused && !rt.state.light);
-        assert_eq!(rt.state.elapsed, at);
-        tap(&mut rt, "Print");
-        tap(&mut rt, "speed");
-        tap(&mut rt, "pause");
-        rt.state.last_tick -= Duration::from_secs(2);
-        rt.frame(1. / 60.);
-        assert!(rt.state.elapsed >= at + 3);
+        assert_eq!(rt.state.status.offsets[0], -0.1);
+        let dismiss = |rt: &mut Runtime<State>| {
+            rt.pointer_down(60., 60.);
+            rt.pointer_up(60., 60.);
+            rt.frame(0.016);
+        };
+        dismiss(&mut rt);
+        tap(&mut rt, "stop");
+        dismiss(&mut rt);
+        assert!(rt.state.modal.is_none());
+        assert_eq!(rt.state.status.phase, Phase::Paused);
+        for k in [
+            "pause",
+            "stop",
+            "confirm-stop",
+            "files",
+            "Move",
+            "home",
+            "jog-X+",
+        ] {
+            tap(&mut rt, k)
+        }
+        assert_eq!(rt.state.status.xyz.unwrap()[0], 1.);
+    }
+    #[test]
+    fn filament_actions_follow_the_selected_nozzle_and_measured_temperature() {
+        let mut rt = runtime();
+        for key in [
+            "Move",
+            "home",
+            "Filament",
+            "nozzle-1",
+            "switch",
+            "nozzle-heat",
+            "1",
+            "8",
+            "0",
+            "apply",
+        ] {
+            tap(&mut rt, key);
+        }
+        assert_eq!(rt.state.status.tool, 1);
+        assert!(rt.find("Load").is_none());
+        for key in ["nozzle-heat", "1", "8", "1", "apply", "Load"] {
+            tap(&mut rt, key);
+        }
+        assert!(rt.state.status.busy);
+        assert!(rt.find("Unload").is_none());
     }
 }

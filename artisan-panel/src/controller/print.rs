@@ -23,7 +23,7 @@ fn issue(phase: Phase, code: u8) -> Phase {
     }
 }
 
-impl Session {
+impl Session<'_> {
     pub(super) fn transition(&mut self, phase: Phase) {
         if let Some(start) = self.running.take() {
             self.elapsed += start.elapsed();
@@ -154,7 +154,12 @@ impl Session {
         Ok(())
     }
 
-    pub(super) fn start(&mut self, path: &Path, whole: bool) -> Result<(), String> {
+    pub(super) fn start(
+        &mut self,
+        path: &Path,
+        whole: bool,
+        revision: (u64, Option<std::time::SystemTime>),
+    ) -> Result<(), String> {
         if self.job.is_some() {
             return Err("Print already active".into());
         }
@@ -167,6 +172,9 @@ impl Session {
         #[cfg(not(target_os = "android"))]
         let job = Job::open(path)?;
         let info = job.info();
+        if info.revision != revision {
+            return Err("File changed. Select it again before printing.".into());
+        }
         if info.tool.is_some_and(|t| t != 13)
             || info.bed.is_some_and(|t| t > if whole { 80 } else { 110 })
             || info.nozzle.is_some_and(|t| t > 300)

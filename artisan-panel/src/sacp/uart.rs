@@ -3,20 +3,13 @@
 use std::{
     fs::{File, OpenOptions},
     io::{self, Read, Write},
-    net::Shutdown,
-    os::{
-        fd::AsRawFd,
-        unix::{fs::OpenOptionsExt, net::UnixStream},
-    },
+    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
     path::Path,
-    sync::Arc,
     time::{Duration, Instant},
 };
 
 pub(super) struct Port {
     file: File,
-    wake: UnixStream,
-    cancel: Arc<UnixStream>,
 }
 
 impl Drop for Port {
@@ -51,16 +44,11 @@ impl Port {
             .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
             .open(path)?;
         let fd = file.as_raw_fd();
-        let (wake, cancel) = UnixStream::pair()?;
         // SAFETY: file owns fd throughout. tcgetattr initializes settings before use.
         unsafe {
             check(libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB))?;
             check(libc::ioctl(fd, libc::TIOCEXCL as _))?;
-            let port = Self {
-                file,
-                wake,
-                cancel: Arc::new(cancel),
-            };
+            let port = Self { file };
             let mut settings: libc::termios = std::mem::zeroed();
             check(libc::tcgetattr(fd, &mut settings))?;
             libc::cfmakeraw(&mut settings);
@@ -76,31 +64,17 @@ impl Port {
         }
     }
 
-    pub fn cancellation(&self) -> impl Fn() + Send + Sync + 'static {
-        let cancel = self.cancel.clone();
-        move || {
-            let _ = cancel.shutdown(Shutdown::Write);
-        }
-    }
-
     fn wait(&self, events: i16, start: Instant, timeout: Duration) -> Result<bool, String> {
-        let mut fds = [
-            libc::pollfd {
-                fd: self.file.as_raw_fd(),
-                events,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: self.wake.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-        ];
+        let mut fd = libc::pollfd {
+            fd: self.file.as_raw_fd(),
+            events,
+            revents: 0,
+        };
         loop {
             let left = timeout.saturating_sub(start.elapsed());
             let ms = left.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
-            // SAFETY: fds contains two live descriptors and is writable for poll.
-            let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, ms) };
+            // SAFETY: The file stays open and poll can update this descriptor.
+            let n = unsafe { libc::poll(&mut fd, 1, ms) };
             if n < 0 {
                 let err = io::Error::last_os_error();
                 if err.kind() == io::ErrorKind::Interrupted && start.elapsed() < timeout {
@@ -108,10 +82,7 @@ impl Port {
                 }
                 return Err(err.to_string());
             }
-            if fds[1].revents != 0 {
-                return Err("UART cancelled".into());
-            }
-            if fds[0].revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+            if fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
                 return Err("UART disconnected".into());
             }
             return Ok(n > 0);

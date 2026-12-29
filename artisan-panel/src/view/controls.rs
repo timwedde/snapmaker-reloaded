@@ -238,7 +238,7 @@ pub(super) fn filament(s: &State, w: f32, h: f32) -> El {
             76.,
             SELECTED,
             can_feed,
-            move |s| s.send(Command::Feed { unload }),
+            move |s| s.send(Command::Feed { tool, unload }),
         ));
     }
     let reading = if st.connected {

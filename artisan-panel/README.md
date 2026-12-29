@@ -1,36 +1,42 @@
 # Artisan Panel
 
-A standalone, simulated [Rune](https://github.com/timwedde/rune/tree/artisan-panel) dashboard for the Snapmaker Artisan’s 1280 × 800 touchscreen. It runs alongside Reloaded and never connects to the controller.
+A 1280 × 800 FDM touchscreen prototype for the Snapmaker Artisan A400, built with Rust, [Rune](https://github.com/timwedde/rune/tree/artisan-panel) and GLES 3 on Android. Start in Files, inspect a G-code thumbnail, choose an inner or whole bed and manage the print. Move, Filament and Calibrate provide step jogging, nozzle controls, heated leveling, mesh inspection and automatic per-nozzle Z calibration.
 
-**Print** simulates a two-hour job with live temperatures, progress, speed, pause and enclosure controls. **Activity** shows the last 40 layers. The simulation updates once per second and stops requesting frames when paused and settled.
+## Desktop simulator
 
-## Desktop
+Run `cargo run --locked` from this directory. The simulator uses sample jobs when no local Gcode directory exists. Point it at real files with `ARTISAN_FILES=/path/to/files ARTISAN_USB=/path/to/usb cargo run --locked`. The simulator never sends commands to hardware.
 
-From this directory on macOS, use `cargo run --locked` or `cargo test --locked`. Use `cargo run --release --locked -- --offscreen` for the uncapped benchmark.
+Run `cargo test --locked` for the UI and parser, and `cargo test --locked --features machine` for the controller and protocol. Benchmark preview parsing, PNG decoding, full job preparation and in-memory batch delivery from the local snapshot with
 
-## Artisan touchscreen
+```sh
+ARTISAN_GCODE=/path/to/file.gcode cargo test --release --locked --lib benchmark_file -- --ignored --nocapture
+```
 
-This build uses Android NativeActivity and the panel’s OpenGL ES 3.0 renderer. Rune handles layout, gestures and text shaping. GLES repaints changed regions in a persistent framebuffer, then copies the completed frame to the display.
+The separate rendering benchmark uses `cargo run --release --locked --features benchmark` or append `-- --offscreen` for uncapped rendering.
 
-Run these commands from this directory so Cargo applies the Cortex-A53 settings. Install a JDK, Android SDK platform 36, Build Tools and NDK. Set `ANDROID_HOME` and put `kotlinc` on PATH.
+## Android
+
+Install a JDK, Android SDK platform 36, Build Tools and NDK. Set ANDROID_HOME and put kotlinc on PATH or set KOTLIN_HOME. Run from this directory to apply Cortex-A53 settings.
 
 ```sh
 rustup target add armv7-linux-androideabi
 cargo install --locked --git https://github.com/timwedde/rune --rev 38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694 rune-cli
-rune android build --release --abi armeabi-v7a --strip symbols --compile-sdk 36 --res res --skip-so-check
+rune android build --release --abi armeabi-v7a --strip symbols --compile-sdk 36 --res res --skip-so-check -o target/android/simulator
 ```
 
-The build skips Rune’s JNI entry-point check because NativeActivity loads the library directly. Install only on an idle Artisan. With the printer selected in ADB, run
+NativeActivity loads the library directly. Rune signs locally with the debug key. On an idle test device, install the simulator and place G-code in its external files directory.
 
 ```sh
-adb install -r target/android/artisan-panel/artisan-panel-armeabi-v7a.apk
+adb install -r target/android/simulator/artisan-panel-armeabi-v7a.apk
 adb shell am start -n dev.snapmaker.artisanpanel/android.app.NativeActivity
+adb shell mkdir -p /sdcard/Android/data/dev.snapmaker.artisanpanel/files/Gcode
+adb push /path/to/file.gcode /sdcard/Android/data/dev.snapmaker.artisanpanel/files/Gcode/
 ```
 
-The optimized APK uses a local debug key. Preserve `target/android/debug.keystore` for in-place updates. Leave Reloaded and the Home app installed.
+Tap Local to refresh. USB reads FAT32 volumes under /mnt/media_rw and requires the appliance's privileged WRITE_MEDIA_STORAGE grant. Ordinary debug signing does not grant this access.
 
-## Benchmarks
+## Controller build
 
-Keep the panel in the foreground for each 15-second test. **On screen** runs the dashboard animation at display pacing. **Offscreen** runs it uncapped on a separate 1280 × 800 framebuffer after eight warm-up frames. Both measure incremental dashboard updates. Stop either test with the top-right button.
+For bench testing only. Replace `-o target/android/simulator` with `--features machine -o target/android/machine` in the build command. Both builds use the same package ID. Installing one replaces the other. The machine build opens /dev/ttyMSM2 directly at 115200 baud. On desktop set ARTISAN_UART to a test serial port.
 
-On Android, CPU mean covers updates and draw submission. After draw includes presentation and scheduling. GPU timestamps are unavailable. P95 and P99 describe frame-start intervals. Missed refreshes are estimates.
+Use the matching Reloaded controller firmware with the fault inventory and A0:1A mesh command, a dual FDM head and two-zone bed. Only start with the printer idle and other UART clients (including stock Home and Reloaded) stopped. The panel cannot evict an existing serial owner or resolve pending power-loss recovery. Keep the app in the foreground. A dedicated worker serves indexed G-code during rendering, but Android process death interrupts streaming. No persistent recovery or launcher handover is implemented. Verify on supervised hardware before relying on motion, temperatures or printing.

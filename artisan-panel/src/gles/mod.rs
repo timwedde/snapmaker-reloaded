@@ -2,12 +2,9 @@
 mod draw;
 mod egl;
 
-use crate::{
-    app::{State, TEST_SECONDS},
-    metrics::Samples,
-    offscreen::animate,
-    view,
-};
+use crate::{app::State, view};
+#[cfg(feature = "benchmark")]
+use crate::{app::TEST_SECONDS, metrics::Samples, offscreen::animate};
 use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent};
 use glow::HasContext;
 use rune::render::cpu_boot::{attach_text, fill_masks};
@@ -15,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use android_activity::input::{InputEvent, MotionAction};
 use rune::{Runtime, TouchPhase};
+#[cfg(feature = "benchmark")]
 use std::sync::atomic::AtomicBool;
 
 #[link(name = "log")]
@@ -39,13 +37,8 @@ fn android_main(app: AndroidApp) {
     }
 }
 
-fn runtime() -> Runtime<State> {
-    let mut rt = Runtime::new(
-        State::new(),
-        view::view,
-        (1280., 800.),
-        rune::Env::new(true, 1.),
-    );
+fn runtime(state: State) -> Runtime<State> {
+    let mut rt = Runtime::new(state, view::view, (1280., 800.), rune::Env::new(true, 1.));
     // Rune's native GPU backend owns its uploads. GLES needs the atlas bytes instead.
     let backing = rt.images.backing();
     rt.set_renderer_kind(rune::RendererKind::Gpu);
@@ -56,6 +49,30 @@ fn runtime() -> Runtime<State> {
 }
 
 fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>) -> InputStatus {
+    #[cfg(not(feature = "benchmark"))]
+    if let InputEvent::KeyEvent(key) = event
+        && key.key_code() == android_activity::input::Keycode::Back
+    {
+        if key.action() == android_activity::input::KeyAction::Up {
+            rt.update(|s, t| {
+                t.instant();
+                if s.modal.is_some() || s.status.error.is_some() || s.error.is_some() {
+                    s.dismiss()
+                } else if s.setup {
+                    s.setup = false
+                } else if s.status.phase == crate::machine::Phase::Idle && !s.status.busy {
+                    if s.page == 0 && !s.dir.as_os_str().is_empty() {
+                        let mut d = s.dir.clone();
+                        d.pop();
+                        s.browse(s.usb, d)
+                    } else {
+                        s.page = 0
+                    }
+                }
+            });
+        }
+        return InputStatus::Handled;
+    }
     let InputEvent::MotionEvent(event) = event else {
         return InputStatus::Unhandled;
     };
@@ -105,6 +122,7 @@ fn window(app: &AndroidApp) -> Result<(egl::Egl, draw::Painter), String> {
 
 fn suspend(rt: &mut Runtime<State>) {
     rt.window_focus(false);
+    #[cfg(feature = "benchmark")]
     if rt.state.test.is_some() || rt.state.worker.is_some() {
         rt.update(|s, tx| {
             tx.instant();
@@ -116,8 +134,18 @@ fn suspend(rt: &mut Runtime<State>) {
 
 fn run(app: &AndroidApp) -> Result<(), String> {
     // Runtime drops first so a cancelled worker releases EGL before the display.
+    app.set_window_flags(
+        android_activity::WindowManagerFlags::KEEP_SCREEN_ON,
+        android_activity::WindowManagerFlags::empty(),
+    );
     let mut surface = None;
-    let mut rt = runtime();
+    #[cfg(feature = "benchmark")]
+    let mut rt = runtime(State::new());
+    #[cfg(not(feature = "benchmark"))]
+    let mut rt = {
+        let waker = app.create_waker();
+        runtime(State::with_wake(move || waker.wake()))
+    };
     rt.poll = Some(State::poll);
     let mut resumed = false;
     let mut quit = false;
@@ -165,9 +193,11 @@ fn run(app: &AndroidApp) -> Result<(), String> {
         let start = Instant::now();
         let moving = rt.frame(start.duration_since(last).as_secs_f64());
         last = start;
+        #[cfg(feature = "benchmark")]
         let update = start.elapsed();
         fill_masks(&mut rt.text.atlas, 4);
         unsafe { painter.draw(&egl.gl, &mut rt)? }
+        #[cfg(feature = "benchmark")]
         if rt.state.test.is_some() {
             rt.state
                 .samples
@@ -175,7 +205,7 @@ fn run(app: &AndroidApp) -> Result<(), String> {
                 .display_frame(start, update, start.elapsed());
         }
         egl.swap()?;
-        wait = if moving || rt.state.test.is_some() {
+        wait = if moving {
             Some(Duration::ZERO)
         } else {
             rt.next_wake()
@@ -184,11 +214,12 @@ fn run(app: &AndroidApp) -> Result<(), String> {
     }
 }
 
+#[cfg(feature = "benchmark")]
 pub(crate) fn measure(cancel: &AtomicBool) -> Result<crate::metrics::Report, String> {
     let egl = unsafe { egl::Egl::new(None)? };
     let gl = &egl.gl;
     let mut painter = unsafe { draw::Painter::new(gl)? };
-    let mut rt = runtime();
+    let mut rt = runtime(State::new());
     let mut draw = |time: f32| -> Result<(), String> {
         crate::offscreen::check(cancel)?;
         rt.update(|s, tx| animate(s, tx, time));

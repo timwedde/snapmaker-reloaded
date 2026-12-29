@@ -38,8 +38,11 @@ fn parse_mesh(data: &[u8], pending: Option<usize>) -> Result<Mesh, String> {
         return Err("Unexpected mesh source, dimensions or length".into());
     }
     let mut values = data[12..]
-        .chunks_exact(4)
-        .map(|v| i32::from_le_bytes(v.try_into().unwrap()));
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(i32::from_le_bytes);
     // Skip the XY origin. Both spacing fields must be positive.
     if values.by_ref().take(2).any(|spacing| spacing <= 0) {
         return Err("Invalid mesh spacing".into());
@@ -56,7 +59,7 @@ fn mesh(s: &mut Session, pending: Option<usize>) -> Result<Mesh, String> {
     loop {
         // A busy reply is cached by sequence. Each retry needs a new request.
         let data = s.request(CAL, 0x1a, &[u8::from(pending.is_some())])?;
-        if data != [11] || start.elapsed() >= Duration::from_secs(10) {
+        if !matches!(data.as_slice(), [11 | 17]) || start.elapsed() >= Duration::from_secs(10) {
             return parse_mesh(&data, pending);
         }
         sleep(Duration::from_millis(200));
@@ -242,8 +245,9 @@ fn exit(s: &mut Session, save: bool) -> Result<(), String> {
     }
     result?;
     if save && bed {
-        read_mesh(s)?;
-        if pending != s.status.mesh {
+        let saved = mesh(s, None)?;
+
+        if pending.as_ref() != Some(&saved) {
             return Err("Saved mesh differs from the probed grid".into());
         }
     } else if save {
@@ -253,7 +257,7 @@ fn exit(s: &mut Session, save: bool) -> Result<(), String> {
             return Err("Invalid nozzle offset readback".into());
         }
         let mut axes = [false; 3];
-        for value in data[2..].chunks_exact(6) {
+        for value in data[2..].as_chunks::<6>().0 {
             let axis = usize::from(value[1]);
             if value[0] != 1 || axis >= axes.len() || axes[axis] {
                 return Err("Invalid right nozzle axes".into());
@@ -267,11 +271,11 @@ fn exit(s: &mut Session, save: bool) -> Result<(), String> {
 fn read_mesh(s: &mut Session) -> Result<(), String> {
     s.status.mesh = None;
     s.status.phase = Phase::Idle;
-    s.status.has_mesh = false;
+
     let saved = mesh(s, None)?;
     s.status.grid = saved.nx;
     s.status.mesh = Some(saved);
-    s.status.has_mesh = true;
+
     phase(s, Phase::SavedMesh);
     Ok(())
 }

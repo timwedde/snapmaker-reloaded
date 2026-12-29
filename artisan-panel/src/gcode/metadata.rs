@@ -6,7 +6,8 @@ pub(super) struct Parser {
     info: Info,
     tool_name: Option<String>,
     thumbnail: Option<String>,
-    executable: bool,
+    pub(super) executable: bool,
+    usage: Vec<f32>,
     temperatures: [Option<u16>; 2],
     filament: Option<f32>,
 }
@@ -88,7 +89,15 @@ impl Parser {
                 | "estimated printing time (normal mode)" => self.info.seconds = duration(value),
                 "layer_count" | "total layer number" => self.info.layers = value.parse().ok(),
                 "material_weight(g)" | "total filament used [g]" => self.info.grams = grams(value),
-                "filament used [g]" => self.filament = grams(value),
+                "filament used [g]" => {
+                    self.filament = grams(value);
+                    if value.len() <= 256 && self.filament.is_some() {
+                        self.usage = value
+                            .split([',', ';'])
+                            .filter_map(|s| s.trim().parse().ok())
+                            .collect();
+                    }
+                }
                 "extruder 0 material" | "filament_type" | "material"
                     if !value.is_empty() && value.len() <= 256 =>
                 {
@@ -118,8 +127,10 @@ impl Parser {
         if bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
             && bytes.len() >= 24
             && bytes[16..24]
-                .chunks_exact(4)
-                .all(|n| (1..=2048).contains(&u32::from_be_bytes(n.try_into().unwrap())))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|n| (1..=2048).contains(&u32::from_be_bytes(*n)))
             && self
                 .info
                 .thumbnail
@@ -135,18 +146,31 @@ impl Parser {
             return Err("No executable print commands".into());
         }
         self.info.name = name.to_owned();
-        self.info.nozzle = self.info.nozzle.or(self.temperatures[0]);
-        self.info.bed = self.info.bed.or(self.temperatures[1]);
+        if let Some(material) = &self.info.material {
+            let names = material.split([';', ',']).map(str::trim);
+            if names.clone().count() == self.usage.len() && self.usage.iter().any(|g| *g > 0.) {
+                self.info.material = Some(
+                    names
+                        .zip(self.usage)
+                        .filter_map(|(name, g)| (g > 0.).then_some(name))
+                        .collect::<Vec<_>>()
+                        .join(" / "),
+                );
+            }
+        }
+        self.info.nozzle = self.info.nozzle.max(self.temperatures[0]);
+        self.info.bed = self.info.bed.max(self.temperatures[1]);
         self.info.grams = self.info.grams.or(self.filament);
         Ok(self.info)
     }
 }
 
 fn peak(slot: &mut Option<u16>, value: &str) {
-    if let Ok(n) = value.parse::<f32>() {
-        if n > 0.0 && n <= u16::MAX as f32 {
-            *slot = (*slot).max(Some(n.round() as u16));
-        }
+    if let Ok(n) = value.parse::<f32>()
+        && n > 0.0
+        && n <= u16::MAX as f32
+    {
+        *slot = (*slot).max(Some(n.round() as u16));
     }
 }
 

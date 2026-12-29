@@ -51,7 +51,7 @@ fn hardware(d: &[u8]) -> Result<(u8, u8), String> {
     }
 }
 
-impl Session {
+impl Session<'_> {
     pub(super) fn inventory(&mut self) -> Result<(), String> {
         (self.head, self.bed) = hardware(&self.request(1, 0x20, &[])?)?;
         Ok(())

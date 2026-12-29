@@ -15,6 +15,7 @@ pub struct Entry {
 #[derive(Clone, Debug, Default)]
 pub struct Info {
     pub name: String,
+    pub revision: (u64, Option<std::time::SystemTime>),
     pub seconds: Option<u32>,
     pub grams: Option<f32>,
     pub layers: Option<u32>,
@@ -98,6 +99,11 @@ fn scan(path: &Path, mut snapshot: Option<&mut Snapshot>) -> Result<Info, String
     let mut metadata = metadata::Parser::default();
     let mut raw = String::new();
     let mut offset = 0u64;
+    // Orca stores thumbnails and first layer settings at the front and
+    // estimates in the footer. Only a preview may skip the middle.
+    const WINDOW: u64 = 128 * 1024;
+    let mut preview = snapshot.is_none() && before.len() > WINDOW * 2;
+    let mut read = 0u64;
     loop {
         raw.clear();
         let size = (&mut input)
@@ -120,6 +126,18 @@ fn scan(path: &Path, mut snapshot: Option<&mut Snapshot>) -> Result<Info, String
             return Err("G-code line exceeds controller capacity".into());
         }
         metadata.line(line, command.trim())?;
+        if preview {
+            read += size as u64;
+            if read >= WINDOW && metadata.executable {
+                preview = false;
+                if read < before.len() - WINDOW {
+                    input
+                        .seek(SeekFrom::Start(before.len() - WINDOW))
+                        .map_err(error)?;
+                    input.skip_until(b'\n').map_err(error)?;
+                }
+            }
+        }
         if let Some(s) = &mut snapshot {
             if s.lines.is_multiple_of(STRIDE) {
                 s.offsets.push(offset);
@@ -135,9 +153,12 @@ fn scan(path: &Path, mut snapshot: Option<&mut Snapshot>) -> Result<Info, String
     if before.len() != after.len() || before.modified().ok() != after.modified().ok() {
         return Err("G-code changed while reading".into());
     }
-    metadata.finish(name)
+    let mut info = metadata.finish(name)?;
+    info.revision = (before.len(), before.modified().ok());
+    Ok(info)
 }
 
+#[cfg(any(feature = "machine", test))]
 pub struct Job {
     info: Info,
     md5: String,
@@ -147,7 +168,9 @@ pub struct Job {
     cursor: u32,
 }
 
+#[cfg(any(feature = "machine", test))]
 impl Job {
+    #[cfg(any(test, not(target_os = "android")))]
     pub fn open(path: &Path) -> Result<Self, String> {
         Self::open_in(path, &std::env::temp_dir())
     }
@@ -174,6 +197,7 @@ impl Job {
         })
     }
 
+    #[cfg(feature = "machine")]
     pub fn info(&self) -> &Info {
         &self.info
     }
@@ -312,6 +336,18 @@ mod tests {
     }
 
     #[test]
+    fn fast_preview_does_not_replace_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.gcode");
+        let moves = "G1 X1\n".repeat(24000);
+        fs::write(&path,format!("M104 S230\n{moves}M3 S100\n{moves}; filament used [g] = 365.18, 0.00\n; filament_type = PETG;TPU\n; estimated printing time (normal mode) = 15h 5m 59s\n")).unwrap();
+        let preview = inspect(&path).unwrap();
+        assert_eq!(preview.material.as_deref(), Some("PETG"));
+        assert_eq!(preview.seconds, Some(54359));
+        assert!(Job::open(&path).is_err());
+    }
+
+    #[test]
     fn slicer_footer_and_peak_temperatures() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("print.gcode");
@@ -345,5 +381,71 @@ mod tests {
         for path in ["..", "escape", "/"] {
             assert!(entries(root, Path::new(path)).is_err());
         }
+    }
+}
+
+#[test]
+#[ignore = "set ARTISAN_GCODE to a local print file"]
+fn benchmark_file() {
+    use std::time::Instant;
+    let path = PathBuf::from(std::env::var_os("ARTISAN_GCODE").expect("ARTISAN_GCODE"));
+    let mut runs = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    for n in 0..11 {
+        let start = Instant::now();
+        let info = inspect(&path).unwrap();
+        let inspected = Instant::now();
+        let image = info
+            .thumbnail
+            .as_ref()
+            .map(|png| rune_codecs::png::decode_rgba8(png, Default::default()).unwrap());
+        let decoded = Instant::now();
+        let mut job = Job::open(&path).unwrap();
+        let indexed = Instant::now();
+        let mut next = 0u32;
+        let mut batches = 0;
+        while next < job.lines() {
+            let mut request = [0; 6];
+            request[..4].copy_from_slice(&next.to_le_bytes());
+            request[4..].copy_from_slice(&511u16.to_le_bytes());
+            let data = job.batch(&request).unwrap();
+            let end = u32::from_le_bytes(data[5..9].try_into().unwrap());
+            assert!(end >= next);
+            next = end + 1;
+            batches += 1;
+        }
+        let streamed = Instant::now();
+        assert_eq!(next, job.lines());
+        if n == 0 {
+            println!(
+                "{} bytes, {} lines, {batches} batches, PNG {:?}, {:?} s, {:?} layers, {:?} g, {:?}, {:?}/{:?} °C",
+                path.metadata().unwrap().len(),
+                job.lines(),
+                image.map(|i| (i.info.width, i.info.height)),
+                info.seconds,
+                info.layers,
+                info.grams,
+                info.material,
+                info.nozzle,
+                info.bed
+            );
+        }
+        for (r, dt) in runs.iter_mut().zip([
+            inspected - start,
+            decoded - inspected,
+            indexed - decoded,
+            streamed - indexed,
+        ]) {
+            r.push(dt.as_secs_f64() * 1000.)
+        }
+    }
+    for (name, mut v) in ["inspect", "decode", "snapshot", "batch"]
+        .into_iter()
+        .zip(runs)
+    {
+        v.sort_by(f64::total_cmp);
+        println!(
+            "{name} median {:.2} ms (range {:.2} to {:.2})",
+            v[5], v[0], v[10]
+        );
     }
 }

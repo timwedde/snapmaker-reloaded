@@ -12,15 +12,15 @@ use Phase::*;
 use std::{
     collections::VecDeque,
     path::PathBuf,
-    sync::mpsc::{Receiver, Sender, TryRecvError},
+    sync::mpsc::{Receiver, TryRecvError},
     time::{Duration, Instant},
 };
 
-pub(crate) struct Session {
+pub(crate) struct Session<'a> {
     pub(crate) status: Status,
     link: Link,
     commands: Receiver<Command>,
-    updates: Sender<Status>,
+    updates: &'a dyn Fn(&Status),
     events: VecDeque<Frame>,
     last_event: Vec<(u8, u8, u16)>,
     state: Option<(u8, bool, Instant)>,
@@ -40,7 +40,7 @@ pub(crate) struct Session {
 pub fn run(
     path: PathBuf,
     commands: Receiver<Command>,
-    updates: Sender<Status>,
+    updates: &dyn Fn(&Status),
 ) -> Result<(), String> {
     let mut s = Session {
         link: Link::open(&path)?,
@@ -89,6 +89,11 @@ pub fn run(
         s.publish();
         s.events.clear();
         if let Err(e) = s.execute(command) {
+            if matches!(s.status.phase, Saving | Cancelling) {
+                // A failed exit is not safe to repeat automatically.
+                s.uncertain = true;
+                s.status.phase = Phase::Unconfirmed;
+            }
             s.status.error = Some(e);
         }
         s.status.busy = false;
@@ -104,9 +109,9 @@ fn accepted(data: &[u8]) -> Result<(), String> {
     }
 }
 
-impl Session {
+impl Session<'_> {
     pub(crate) fn publish(&self) {
-        let _ = self.updates.send(self.status.clone());
+        (self.updates)(&self.status);
     }
     fn refresh_if_due(&mut self) {
         if Instant::now() >= self.next_poll {
@@ -322,14 +327,22 @@ impl Session {
                     return Err("Tool change unconfirmed".into());
                 }
             }
-            Feed { unload } => {
+            Feed { tool, unload } => {
                 self.adjustable()?;
                 if self.job.is_some() && self.status.phase != Paused {
                     return Err("Pause before feeding".into());
                 }
-                let temp = self.status.actual[self.status.tool];
-                if temp <= 180. || temp > 300. {
-                    return Err("Heat active nozzle above 180 °C".into());
+                if tool != self.status.tool {
+                    return Err("Active nozzle changed".into());
+                }
+                let temp = self.status.actual[tool];
+                if temp <= 180.
+                    || temp > 300.
+                    || (temp - f32::from(self.status.targets[tool])).abs() > 3.
+                {
+                    return Err(
+                        "Wait for the active nozzle to reach its target above 180 °C".into(),
+                    );
                 }
                 let mut data = vec![self.head, 0];
                 for v in if unload {
@@ -346,8 +359,8 @@ impl Session {
             }
             LiveZ { tool, mm } if tool < 2 && mm.abs() <= 0.5 => {
                 self.adjustable()?;
-                if self.job.is_none() {
-                    return Err("Live Z requires a print".into());
+                if self.job.is_none() || self.status.tool != tool {
+                    return Err("Confirm the active nozzle before adjusting live Z".into());
                 }
                 let mut data = vec![self.head, tool as u8];
                 data.extend(((mm * 1000.).round() as i32).to_le_bytes());
@@ -357,7 +370,11 @@ impl Session {
                     return Err("Live Z readback mismatch".into());
                 }
             }
-            Start { path, whole } => self.start(&path, whole)?,
+            Start {
+                path,
+                whole,
+                revision,
+            } => self.start(&path, whole, revision)?,
             Pause | Resume | Stop => self.control(command)?,
             Finish
                 if matches!(self.status.phase, Complete | Stopped | Failed | SavedMesh)

@@ -411,7 +411,7 @@ pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
             right = right.child(spacer()).child(if done {
                 save_actions(inner, "Save calibration", ready)
             } else {
-                stop("Stop calibration")
+                stop("Cancel after current measurement")
             });
         }
         Phase::MeshReady | Phase::SavedMesh => {
@@ -499,6 +499,18 @@ pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
             } else {
                 stop("Discard")
             });
+        }
+        Phase::Unconfirmed => {
+            return card(w, h)
+                .center()
+                .gap(20.)
+                .child(label("Calibration exit unconfirmed", 34., 700., WHITE))
+                .child(label(
+                    "Check the printer before restarting the panel.",
+                    23.,
+                    500.,
+                    MUTED,
+                ));
         }
         Phase::Saving | Phase::Cancelling => {
             return row().size(w, h).child(card(w, h).center().child(label(
