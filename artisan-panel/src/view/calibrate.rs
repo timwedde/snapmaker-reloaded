@@ -492,7 +492,7 @@ pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
             }
             right = right.child(spacer()).child(if saved {
                 button("mesh-back", "Back", inner, 76., RAISED, true, |s| {
-                    s.send(Command::Cancel);
+                    s.send(Command::Finish);
                 })
             } else if mesh.is_some() {
                 save_actions(inner, "Save mesh", ready)
