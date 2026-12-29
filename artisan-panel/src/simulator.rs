@@ -64,9 +64,13 @@ impl Simulation {
         }
         match cmd {
             Home => s.xyz = Some([0.; 3]),
-            Jog { axis, mm } => {
+            Jog { axis, mm, speed } => {
                 if let Some(xyz) = &mut s.xyz {
-                    xyz[axis] = (xyz[axis] + mm).clamp(0., 400.)
+                    let target = (xyz[axis] + mm).clamp(0., 400.);
+                    let seconds = (target - xyz[axis]).abs() / f32::from(speed);
+                    xyz[axis] = target;
+                    s.busy = true;
+                    self.schedule((seconds * 1000.) as u64);
                 }
             }
             Switch(i) => s.tool = i,

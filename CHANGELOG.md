@@ -32,6 +32,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Choose XY and Z jog speeds independently in Artisan Panel. The controller checks idle state at dispatch, removing the wait for the next heartbeat. Manual Z jogging can reach 80 mm/s without changing print limits.
 - Swap Artisan Panel’s Y jog buttons so up moves the bed away from you and down moves it toward you.
 - Artisan Panel automatically measures both nozzle Z offsets after saving a heated bed mesh. Standalone Z calibration remains available.
 - Extend dual-nozzle bed leveling to X3–372 and Y3–390 mm. Run leveling and save to use the wider mesh. Z calibration follows the saved grid’s center sample.

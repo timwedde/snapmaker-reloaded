@@ -375,16 +375,30 @@ impl Session<'_> {
                 self.status.error = None;
             }
             Home => self.home()?,
-            Jog { axis, mm } => {
-                if axis > 2 || !crate::machine::JOG_STEPS.contains(&mm.abs()) {
-                    return Err("Invalid jog step".into());
+            Jog { axis, mm, speed } => {
+                if axis > 2
+                    || !crate::machine::JOG_STEPS.contains(&mm.abs())
+                    || !crate::machine::JOG_SPEEDS[usize::from(axis == 2)].contains(&speed)
+                {
+                    return Err("Invalid jog step or speed".into());
                 }
-                self.idle()?;
-                let xyz = self.status.xyz.ok_or("Home before moving")?;
+                // 01:37 checks idle and the planner queue at dispatch. Never wait
+                // for a periodic heartbeat or queue a second move behind this one.
+                if self.status.phase != Idle || self.job.is_some() {
+                    return Err("Idle machine required".into());
+                }
+                self.verify_hardware()?;
+                self.check_recovery()?;
+                let xyz = self.position()?.ok_or("Home before moving")?;
+                self.safe()?;
+                if !matches!(self.state, Some((0, _, t)) if t.elapsed() < Duration::from_secs(1)) {
+                    return Err("Fresh idle state required".into());
+                }
                 let mut data = vec![1, axis as u8];
                 data.extend((((xyz[axis] + mm) * 1000.).round() as i32).to_le_bytes());
-                data.extend([8, 7, 0]); // 1800 mm/min, absolute
-                let finished = telemetry::coordinates(&self.action(1, 0x34, &data, 0x33)?)?;
+                data.extend((speed * 60).to_le_bytes());
+                data.push(0); // logical coordinates
+                let finished = telemetry::coordinates(&self.action(1, 0x37, &data, 0x33)?)?;
                 if finished.is_none() || self.position()? != finished {
                     return Err("Move readback mismatch".into());
                 }

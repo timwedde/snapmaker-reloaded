@@ -199,6 +199,21 @@ err_code_t MotionPlatformService::hmi_cb_set_origin(void *obj, sacp_hmi_message_
 err_code_t MotionPlatformService::hmi_cb_move_absoluty(void *obj, sacp_hmi_message_t *msg) {
   MotionPlatformService *motion = (MotionPlatformService *)obj;
 
+  // 01:37 uses the single-axis 01:34 payload, with an idle check at dispatch.
+  // Normal absolute moves are also used by non-idle calibration workflows.
+  const bool jog = msg->cmd_id == SACP_CMD_ID_GLOBAL_REQ_IDLE_JOG;
+  if (jog) {
+    if (msg->length != 4 + sizeof(coordinate_info_t) || msg->data[0] != 1
+        || msg->data[1] > AXIS_KEY_Z1 || msg->data[msg->length - 1] != COORDINATE_TYPE_LOGICAL)
+      return host_hmi.send_ack(msg, E_PARAM);
+    const uint16_t speed = msg->data[6] | (msg->data[7] << 8);
+    if (speed < 60 || speed > (msg->data[1] == AXIS_KEY_Z1 ? 80 : 200) * 60)
+      return host_hmi.send_ack(msg, E_PARAM);
+    if (smprinter.get_sys_status() != SYSTEM_STATUS_IDLE || motion->is_moving()
+        || !motion->is_all_axes_homed() || motion->get_active_coordinate_system() != -1)
+      return host_hmi.send_ack(msg, E_INVALID_STATE);
+  }
+
   uint8_t number = msg->data[0];
   coordinate_info_t *move_cmd = (coordinate_info_t *)(msg->data + 1);
 
@@ -288,7 +303,7 @@ err_code_t MotionPlatformService::hmi_cb_move_absoluty(void *obj, sacp_hmi_messa
 
   motion->run_gcode((char *)"G90 ");
 
-  motion->moveto(dest, (float)feedrate);
+  motion->moveto(dest, (float)feedrate, true, jog && move_cmd[0].axis == AXIS_KEY_Z1);
 
   uint8_t recv_buff[8];
   uint16_t recv_len = 8;
@@ -664,6 +679,9 @@ void MotionPlatformService::init() {
             (void *)this, hmi_cb_set_origin, SACP_CB_ATTR_BLOCKED_WITH_MOTION);
 
   host_hmi.register_callback(SACP_CMD_SET_GLOBAL_REQ, SACP_CMD_ID_GLOABL_REQ_MOVE_ABSOLUTELY,
+            (void *)this, hmi_cb_move_absoluty, SACP_CB_ATTR_BLOCKED_WITH_MOTION);
+
+  host_hmi.register_callback(SACP_CMD_SET_GLOBAL_REQ, SACP_CMD_ID_GLOBAL_REQ_IDLE_JOG,
             (void *)this, hmi_cb_move_absoluty, SACP_CB_ATTR_BLOCKED_WITH_MOTION);
 
   host_hmi.register_callback(SACP_CMD_SET_GLOBAL_REQ, SACP_CMD_ID_GLOABL_REQ_HOME,
@@ -1200,13 +1218,13 @@ bool MotionPlatformService::is_original_position_offset() {
 }
 
 
-void MotionPlatformService::moveto(const xyze_pos_t &target, float feedrate, bool blocked) {
+void MotionPlatformService::moveto(const xyze_pos_t &target, float feedrate, bool blocked, bool z_jog) {
   motion_request *mq;
 
   if (smprinter.is_in_motion_thread()) {
     current_position = target;
     apply_motion_limits(current_position);
-    line_to_current_position(feedrate);
+    planner.buffer_line(current_position, feedrate, active_extruder, 0, z_jog);
 
     if (blocked) {
       planner.synchronize();
@@ -1220,6 +1238,7 @@ void MotionPlatformService::moveto(const xyze_pos_t &target, float feedrate, boo
 
   mq->target.position = target;
   mq->target.feedrate = feedrate;
+  mq->target.z_jog = z_jog;
   mq->blocked = blocked;
 
   if (submit_motion_request(mq) != E_SUCCESS)
@@ -1669,7 +1688,7 @@ void MotionPlatformService::run_motion_request(motion_request_t *mq) {
     LOG_I("internal abs move: %.3f, %.3f, %.3f, %.3f, %.3f, %.3f\n", current_position[X_AXIS], current_position[Y_AXIS],
           current_position[Z_AXIS], current_position[A_AXIS], current_position[B_AXIS], current_position[E_AXIS]);
 
-    line_to_current_position(mq->target.feedrate);
+    planner.buffer_line(current_position, mq->target.feedrate, active_extruder, 0, mq->target.z_jog);
     if (mq->blocked) {
       planner.synchronize();
     }

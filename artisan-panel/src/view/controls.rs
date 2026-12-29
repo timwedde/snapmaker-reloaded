@@ -1,5 +1,5 @@
 use super::*;
-use crate::machine::JOG_STEPS;
+use crate::machine::{JOG_SPEEDS, JOG_STEPS};
 
 fn divider() -> El {
     el().w_full().h(1.).fill(c(RAISED))
@@ -54,6 +54,29 @@ pub(super) fn movement(s: &State, w: f32, h: f32) -> El {
             move |s| s.step = i,
         ));
     }
+    let mut speeds = col().gap(10.);
+    for (group, name) in ["XY mm/s", "Z mm/s"].into_iter().enumerate() {
+        let mut line = row()
+            .gap(8.)
+            .center_y()
+            .child(label(name, 19., 600., MUTED).w(96.));
+        for speed in JOG_SPEEDS[group] {
+            line = line.child(button(
+                format!("speed-{group}-{speed}"),
+                speed.to_string(),
+                (width - 48. - 96. - 6. * 8.) / 6.,
+                64.,
+                if s.jog_speed[group] == speed {
+                    SELECTED
+                } else {
+                    BG
+                },
+                true,
+                move |s| s.jog_speed[group] = speed,
+            ));
+        }
+        speeds = speeds.child(line);
+    }
     let step = JOG_STEPS[s.step];
     let jog = |axis, name: &str, sign: f32| {
         let size = if axis == 2 { 112. } else { 104. };
@@ -68,6 +91,7 @@ pub(super) fn movement(s: &State, w: f32, h: f32) -> El {
                 s.send(Command::Jog {
                     axis,
                     mm: sign * step,
+                    speed: s.jog_speed[usize::from(axis == 2)],
                 })
             },
         )
@@ -108,7 +132,8 @@ pub(super) fn movement(s: &State, w: f32, h: f32) -> El {
                 .child(xy)
                 .child(el().size(1., 240.).fill(c(RAISED)))
                 .child(z),
-        );
+        )
+        .child(speeds);
     row().size(w, h).gap(16.).child(position).child(controls)
 }
 

@@ -190,6 +190,13 @@ impl Session<'_> {
         self.require_state(mode)
     }
 
+    pub(super) fn check_recovery(&mut self) -> Result<(), String> {
+        if self.request(0xac, 7, &[])? != [208] {
+            return Err("Resolve saved recovery first".into());
+        }
+        Ok(())
+    }
+
     pub(super) fn idle(&mut self) -> Result<(), String> {
         if !matches!(self.status.phase, Idle | SavedMesh) || self.job.is_some() {
             return Err("Idle machine required".into());
@@ -199,9 +206,7 @@ impl Session<'_> {
         let after = Instant::now();
         self.verify_hardware()?;
         self.require_state_since(0, after)?;
-        if self.request(0xac, 7, &[])? != [208] {
-            return Err("Resolve saved recovery first".into());
-        }
+        self.check_recovery()?;
         let d = self.request(1, 0x30, &[0])?;
         coordinates(&d)?;
         self.safe()?;

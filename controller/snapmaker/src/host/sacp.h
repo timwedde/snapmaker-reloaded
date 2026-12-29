@@ -112,6 +112,7 @@ enum SACPCommandSet {
 #define SACP_CMD_ID_GLOABL_REQ_MOVE_ABSOLUTELY        (0x34)
 #define SACP_CMD_ID_GLOABL_REQ_HOME                   (0x35)
 #define SACP_CMD_ID_GLOABL_REQ_REPORT_HOME_RESULT     (0x36)
+#define SACP_CMD_ID_GLOBAL_REQ_IDLE_JOG               (0x37)
 
 #define SACP_CMD_ID_GLOABL_REQ_NOTIFY_EMERGENCY_STOP  (0x3b)
 
