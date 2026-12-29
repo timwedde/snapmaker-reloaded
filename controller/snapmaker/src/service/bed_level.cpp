@@ -385,16 +385,23 @@ static err_code_t hmi_req_callback_exit_level(void *obj, sacp_hmi_message_t *msg
   if (bedlevel.get_bedlevel_mode() == BEDLEVEL_MODE_AUTO_BED_DETECTION) {
     LOG_I("auto detect \n");
     if (need_save) {
-      // prevents interruption of automatic leveling resulting in data desynchronization
+      const float left = bedlevel.detected_bed_z_values[0] + bedlevel.z_compensation_[0];
+      const float right = bedlevel.detected_bed_z_values[1] + bedlevel.z_compensation_[1];
       motion_platform_svc.sync_z_values_from_platform();
-      smprinter.fdm->set_hotend_offset((bedlevel.detected_bed_z_values[0] + bedlevel.z_compensation_[0]) - (bedlevel.detected_bed_z_values[1] + bedlevel.z_compensation_[1]), Z_AXIS);
-      float compensation = bedlevel.detected_bed_z_values[0] + bedlevel.z_compensation_[0] - bedlevel.z_values_[x_index][y_index];
-      motion_platform_svc.sync_z_values_to_platform(compensation);
-      motion_platform_svc.extrapolate_unprobed_points();
-      motion_platform_svc.interpolate_virt_points();
-      motion_platform_svc.print_leveling_grid();
-      motion_platform_svc.print_leveling_grid_virt();
-      motion_platform_svc.save_settings();
+      const float compensation = left - bedlevel.z_values_[x_index][y_index];
+      if (!isfinite(left - right) || !isfinite(compensation)) {
+        ret = E_INVALID_STATE;
+      } else {
+        ret = smprinter.fdm->set_hotend_offset(left - right, Z_AXIS);
+        if (ret == E_SUCCESS) {
+          motion_platform_svc.sync_z_values_to_platform(compensation);
+          motion_platform_svc.extrapolate_unprobed_points();
+          motion_platform_svc.interpolate_virt_points();
+          motion_platform_svc.print_leveling_grid();
+          motion_platform_svc.print_leveling_grid_virt();
+          motion_platform_svc.save_settings();
+        }
+      }
     }
 
     motion_platform_svc.disable_z_probe();
@@ -599,7 +606,8 @@ static err_code_t hmi_req_callback_get_level_state(void *obj, sacp_hmi_message_t
 static err_code_t hmi_req_callback_bed_position_detection(void *obj, sacp_hmi_message_t *msg) {
   BedLevelService &bedlevel = *(BedLevelService *)obj;
   err_code_t ret = E_SUCCESS;
-  uint8_t extruder_index = msg->data[0];
+  if (msg->length != 1 || msg->data[0] > 1) return host_hmi.send_ack(msg, E_PARAM);
+  const uint8_t extruder_index = msg->data[0];
   float x, y;
   uint8_t x_index, y_index;
   x_index = GRID_MAX_POINTS_X / 2;
@@ -631,41 +639,42 @@ static err_code_t hmi_req_callback_bed_position_detection(void *obj, sacp_hmi_me
   }
 
   if (bedlevel.get_bedlevel_mode() == BEDLEVEL_MODE_AUTO_BED_DETECTION) {
+    // A new left pass invalidates the pair. A failed retry must not reuse
+    // an earlier measurement, even when it fails before probe contact.
+    bedlevel.detected_bed_z_values[1] = NAN;
+    if (extruder_index == 0)
+      bedlevel.detected_bed_z_values[0] = NAN;
+    else if (!isfinite(bedlevel.detected_bed_z_values[0])) {
+      ret = E_INVALID_STATE;
+      goto EXIT;
+    }
+
+    if (!motion_platform_svc.is_all_axes_homed() || !smprinter.allow_leveling()) {
+      ret = E_FAILURE;
+      goto EXIT;
+    }
+
     if (extruder_index == 0) {
-      // clear live_z_offset
       bedlevel.pre_bedlevel_clear_live_z_offset();
-
-      if (!motion_platform_svc.is_all_axes_homed()) {
-        ret = E_FAILURE;
-        goto EXIT;
-      }
-
-      smprinter.fdm->tool_change(0);
-
+      ret = smprinter.fdm->tool_change(0);
+      if (ret != E_SUCCESS) goto EXIT;
       motion_platform_svc.disable_leveling();
       motion_platform_svc.moveto_xy(x, y, 180);
       motion_platform_svc.moveto_z(20, 30);
-    } else if (extruder_index == 1) {
-      if (!motion_platform_svc.is_all_axes_homed()) {
-        ret = E_FAILURE;
-        goto EXIT;
-      }
+    } else {
       motion_platform_svc.disable_leveling();
       motion_platform_svc.moveto_z(motion_platform_svc.get_current_position(Z_AXIS) + 5, 30);
-      smprinter.fdm->tool_change(1, false);
-      bedlevel.set_end_leveling_process_status(true);
+      ret = smprinter.fdm->tool_change(1, false);
+      if (ret != E_SUCCESS) goto EXIT;
     }
 
     motion_platform_svc.enable_z_probe();
-    if (extruder_index == 0) {
-      smprinter.fdm->set_probe_sensor(PROBE_SENSOR_LEFT_OPTOCOUPLER);
-    } else if (extruder_index == 1) {
-      smprinter.fdm->set_probe_sensor(PROBE_SENSOR_RIGHT_OPTOCOUPLER);
-    }
+    smprinter.fdm->set_probe_sensor(extruder_index == 0 ? PROBE_SENSOR_LEFT_OPTOCOUPLER : PROBE_SENSOR_RIGHT_OPTOCOUPLER);
     smprinter.fdm->extruder_status_check_ctrl(EXTRUDER_STATUS_IDLE);
     bedlevel.detected_bed_z_values[extruder_index] = motion_platform_svc.probe_at_point(x, y, PROBE_PT_RAISE);
     smprinter.fdm->extruder_status_check_ctrl(EXTRUDER_STATUS_CHECK);
-    LOG_I("auto bed detction%d: %f\n", extruder_index, bedlevel.detected_bed_z_values[extruder_index]);
+    if (!isfinite(bedlevel.detected_bed_z_values[extruder_index])) ret = E_FAILURE;
+    LOG_I("auto bed detection%d: %f\n", extruder_index, bedlevel.detected_bed_z_values[extruder_index]);
   } else if (bedlevel.get_bedlevel_mode() == BEDLEVEL_MODE_MANUAL_BED_DETECTION) {
     bedlevel.set_z_drop_limit_check(true);
     if (extruder_index == 0) {
@@ -964,6 +973,7 @@ err_code_t BedLevelService::set_bedlevel_mode(uint8_t mode) {
       bedlevel_mode = BEDLEVEL_MODE_MANUAL;
       break;
     case BEDLEVEL_MODE_AUTO_BED_DETECTION:
+      detected_bed_z_values[0] = detected_bed_z_values[1] = NAN;
       bedlevel_mode = BEDLEVEL_MODE_AUTO_BED_DETECTION;
       break;
     case BEDLEVEL_MODE_MANUAL_BED_DETECTION:

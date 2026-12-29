@@ -36,6 +36,7 @@ Errors contain one result byte. Reject incomplete replies. A missing or invalid 
 | **Manual (`53`)** | `A0:12 [0]`, Z jog L, `A0:12 [1]`, Z jog R, `A0:06 [1]` | `touchL − touchR` | `touchL − M` |
 | **Sensor (`54`)** | `A0:13 [0]` L trig, `[1]` R trig, `[2]` enable R jog, `[3]` cap R, `A0:06 [1]` | `touchL − touchR` (`comp = touch − 0.1 − trig`) | `touchL − 0.1 − M` |
 
+- Auto mode probes each nozzle independently against the bed. Entering mode 52 or remeasuring left invalidates both prior readings. Right requires a finite left measurement. An unsuccessful tool change or non-finite contact fails the step. Save rejects incomplete pairs and skips mesh adjustment if the offset cannot be sent to the toolhead. A successful send does not verify flash persistence.
 - Nominal center `199.294 / 199.8555`; manual steps `0.02/0.1/1/5 mm` (default `0.1`), downward block `200`. Sensor save checks nominal `[-2.7, -0.3]` (float vs double literals; NaN bypasses native comparison; `detected` array uninitialized; CAN save failures ignored; `A0:13` installs 3×3 mesh before checking mode). Session checks `10:08` RAM readback (`ACCEPTED` = ACK + finite readback, not physical accuracy/flash durability). Cancel exits + cools bed only; Save keeps heaters as-is.
 
 ## XY Calibration (`XyCalibrationSession`, Mode `101`)

@@ -38,6 +38,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Require fresh measurements from both nozzles before saving automatic Z calibration and report toolhead communication failures.
 - Prevent failed or interrupted automatic leveling runs from saving incomplete grids.
 - Fix Snapmaker Orca uploads disconnecting after a successful OctoPrint connection test.
 - Turn on the enclosure lights at full brightness when the touchscreen starts.
