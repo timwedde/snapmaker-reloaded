@@ -1,0 +1,192 @@
+use super::{Info, MAX_LINE};
+use base64::{Engine, engine::general_purpose::STANDARD};
+
+#[derive(Default)]
+pub(super) struct Parser {
+    info: Info,
+    tool_name: Option<String>,
+    thumbnail: Option<String>,
+    executable: bool,
+    temperatures: [Option<u16>; 2],
+    filament: Option<f32>,
+}
+
+impl Parser {
+    pub(super) fn line(&mut self, line: &str, command: &str) -> Result<(), String> {
+        if !command.is_empty() {
+            self.thumbnail = None;
+            let command = command.trim_start_matches('\u{feff}');
+            let command = command.strip_prefix(['N', 'n']).map_or(command, |s| {
+                s.trim_start_matches(|c: char| c.is_ascii_digit())
+                    .trim_start()
+            });
+            let bytes = command.as_bytes();
+            if bytes.len() < 2 || !bytes[1].is_ascii_digit() {
+                return Ok(());
+            }
+            let code = bytes[0].to_ascii_uppercase();
+            self.executable |= matches!(code, b'G' | b'M' | b'T');
+            if code == b'M' {
+                let digits = command[1..]
+                    .split(|c: char| !c.is_ascii_digit())
+                    .next()
+                    .unwrap();
+                match digits.parse::<u16>() {
+                    Ok(3 | 4) => return Err("Spindle or laser command in print file".into()),
+                    Ok(104 | 109) => target(&mut self.temperatures[0], command),
+                    Ok(140 | 190) => target(&mut self.temperatures[1], command),
+                    _ => {}
+                }
+            }
+            return Ok(());
+        }
+        let Some(text) = line.trim_start().strip_prefix(';').map(str::trim) else {
+            return Ok(());
+        };
+        if text.starts_with("thumbnail begin ") {
+            self.thumbnail = Some(String::new());
+        } else if text == "thumbnail end" {
+            if let Some(data) = self.thumbnail.take() {
+                self.png(&data);
+            }
+        } else if let Some(data) = &mut self.thumbnail {
+            if data.len() + text.len() <= MAX_LINE {
+                data.push_str(text);
+            } else {
+                self.thumbnail = None;
+            }
+        } else if let Some((key, value)) = text.split_once([':', '=']) {
+            let value = value.trim();
+            if key.len() > 80 {
+                return Ok(());
+            }
+            match key.trim().to_ascii_lowercase().as_str() {
+                "header_type"
+                    if !value.eq_ignore_ascii_case("3dp") && !value.eq_ignore_ascii_case("fdm") =>
+                {
+                    return Err("Not an FDM file".into());
+                }
+                "tool_head" => {
+                    let lower = value.to_ascii_lowercase();
+                    if value.is_empty()
+                        || lower.contains("laser")
+                        || lower.contains("cnc")
+                        || self.tool_name.as_deref().is_some_and(|v| v != value)
+                    {
+                        return Err("Invalid or conflicting print toolhead".into());
+                    }
+                    self.tool_name = Some(value.to_owned());
+                    self.info.tool = match value {
+                        "dualExtruderToolheadForSM2" => Some(13),
+                        "singleExtruderToolheadForSM2" => Some(0),
+                        _ => None,
+                    };
+                }
+                "time"
+                | "estimated_time(s)"
+                | "estimated print time"
+                | "estimated printing time (normal mode)" => self.info.seconds = duration(value),
+                "layer_count" | "total layer number" => self.info.layers = value.parse().ok(),
+                "material_weight(g)" | "total filament used [g]" => self.info.grams = grams(value),
+                "filament used [g]" => self.filament = grams(value),
+                "extruder 0 material" | "filament_type" | "material"
+                    if !value.is_empty() && value.len() <= 256 =>
+                {
+                    self.info.material = Some(value.to_owned())
+                }
+                "extruder 0 print temperature"
+                | "extruder 1 print temperature"
+                | "nozzle_temperature(°c)" => peak(&mut self.info.nozzle, value),
+                "bed temperature" | "build_plate_temperature(°c)" => {
+                    peak(&mut self.info.bed, value)
+                }
+                "thumbnail" => self.png(
+                    value
+                        .strip_prefix("data:image/png;base64,")
+                        .unwrap_or(value),
+                ),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn png(&mut self, data: &str) {
+        let Ok(bytes) = STANDARD.decode(data) else {
+            return;
+        };
+        if bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+            && bytes.len() >= 24
+            && bytes[16..24]
+                .chunks_exact(4)
+                .all(|n| (1..=2048).contains(&u32::from_be_bytes(n.try_into().unwrap())))
+            && self
+                .info
+                .thumbnail
+                .as_ref()
+                .is_none_or(|old| bytes.len() > old.len())
+        {
+            self.info.thumbnail = Some(bytes);
+        }
+    }
+
+    pub(super) fn finish(mut self, name: &str) -> Result<Info, String> {
+        if !self.executable {
+            return Err("No executable print commands".into());
+        }
+        self.info.name = name.to_owned();
+        self.info.nozzle = self.info.nozzle.or(self.temperatures[0]);
+        self.info.bed = self.info.bed.or(self.temperatures[1]);
+        self.info.grams = self.info.grams.or(self.filament);
+        Ok(self.info)
+    }
+}
+
+fn peak(slot: &mut Option<u16>, value: &str) {
+    if let Ok(n) = value.parse::<f32>() {
+        if n > 0.0 && n <= u16::MAX as f32 {
+            *slot = (*slot).max(Some(n.round() as u16));
+        }
+    }
+}
+
+fn target(slot: &mut Option<u16>, command: &str) {
+    if let Some((_, rest)) = command.split_once(['S', 's', 'R', 'r']) {
+        peak(
+            slot,
+            rest.trim_start()
+                .split(|c: char| !c.is_ascii_digit() && c != '.')
+                .next()
+                .unwrap(),
+        );
+    }
+}
+
+fn grams(value: &str) -> Option<f32> {
+    value.split([',', ';']).try_fold(0.0, |sum, s| {
+        let n = s.trim().parse::<f32>().ok()?;
+        (n >= 0.0 && (sum + n).is_finite()).then_some(sum + n)
+    })
+}
+
+fn duration(value: &str) -> Option<u32> {
+    if let Ok(n) = value.parse::<f64>() {
+        return (0.0..=u32::MAX as f64).contains(&n).then_some(n as u32);
+    }
+    let mut total = 0u32;
+    let mut rest = value;
+    while !rest.is_empty() {
+        let end = rest.find(|c: char| !c.is_ascii_digit())?;
+        let amount = rest[..end].parse::<u32>().ok()?;
+        let scale = match rest.as_bytes()[end] {
+            b'd' => 86400,
+            b'h' => 3600,
+            b'm' => 60,
+            b's' => 1,
+            _ => return None,
+        };
+        total = total.checked_add(amount.checked_mul(scale)?)?;
+        rest = rest[end + 1..].trim_start();
+    }
+    (!value.is_empty()).then_some(total)
+}
