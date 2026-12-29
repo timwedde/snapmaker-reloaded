@@ -7,8 +7,8 @@ edition = "2024"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-rune-codecs = { git = "https://github.com/timwedde/rune", rev = "8cf0c743a3d8735c640de51976be060cdd4b516d" }
-rune = { git = "https://github.com/timwedde/rune", rev = "8cf0c743a3d8735c640de51976be060cdd4b516d", default-features = false, features = [
+rune-codecs = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694" }
+rune = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694", default-features = false, features = [
     "full-runtime", "text-full", "embedded-fonts", "direct-metal", "direct-vulkan",
     "uber-shaders", "retained-paint", "png", "devtools", "cpu-boot"
 ] }

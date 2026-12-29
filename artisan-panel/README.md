@@ -14,7 +14,7 @@ Run these commands from this directory so Cargo applies the Cortex-A53 settings.
 
 ```sh
 rustup target add armv7-linux-androideabi
-cargo install --locked --git https://github.com/timwedde/rune --rev 8cf0c743a3d8735c640de51976be060cdd4b516d rune-cli
+cargo install --locked --git https://github.com/timwedde/rune --rev 38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694 rune-cli
 rune android build --release --abi armeabi-v7a --strip symbols --compile-sdk 36 --res res
 ```
 
