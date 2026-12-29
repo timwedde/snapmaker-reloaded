@@ -1,4 +1,4 @@
-use crate::app::{LAYERS, SECONDS_PER_LAYER, State, TEST_SECONDS, TOTAL};
+use crate::app::{LAYERS, Page, SECONDS_PER_LAYER, State, TEST_SECONDS, TOTAL};
 use rune::tok::{TextStyle, motion};
 use rune::{Color, Cx, El, LineCap, ScrollSpec, Shape, canvas, col, el, row, spacer, text};
 
@@ -71,34 +71,38 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(el().w(1.).h(26.).fill(c(RAISED)))
         .child(label("Simulation", 20., 550., MUTED))
         .child(spacer());
-    for (name, selected, go) in [
-        (
-            "Print",
-            !s.history,
-            (|s: &mut State| s.history = false) as fn(&mut State),
-        ),
-        ("Activity", s.history, |s: &mut State| s.history = true),
-    ] {
+    let running = s.scan.is_some() || s.worker.is_some();
+    for (name, page) in [("Print", Page::Print), ("Activity", Page::Activity)] {
+        let active = s.page == page;
         header = header.child(
-            button(name, go)
+            row()
+                .key(name)
+                .role("button")
+                .center()
+                .radius(16.)
+                .on_press(move |s: &mut State| {
+                    if !running {
+                        s.page = page
+                    }
+                })
                 .size(145., 60.)
-                .fill(c(if selected { RAISED } else { BG }))
-                .child(label(name, 22., 650., if selected { WHITE } else { MUTED })),
+                .fill(c(if active { RAISED } else { BG }))
+                .child(label(name, 22., 650., if active { WHITE } else { MUTED })),
         );
     }
-    let test = if s.test.is_some() {
-        format!("Stop  ·  {:.0}s", (TEST_SECONDS - s.test_time).ceil())
-    } else if let Some(fps) = s.fps {
-        format!("{fps:.1} FPS  ·  Retry")
+    let test = if let Some(t) = s.scan {
+        format!("Stop  ·  {:.0}s", (TEST_SECONDS - t).ceil())
+    } else if running {
+        "Stop test".into()
     } else {
-        "Run 15s test".into()
+        "Benchmarks".into()
     };
     header = header.child(spacer()).child(
         button("benchmark", |s| {
-            if s.test.is_some() {
-                s.test = None
+            if s.test.is_some() || s.worker.is_some() {
+                s.stop()
             } else {
-                s.run_test()
+                s.page = Page::Bench
             }
         })
         .size(244., 60.)
@@ -106,16 +110,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(icon(PULSE, 26., MINT))
         .child(label(test, 20., 650., MINT)),
     );
-    let body = row()
-        .w_full()
-        .h(h)
-        .gap(20.)
-        .child(if s.history {
-            history(s, left, h)
-        } else {
-            job(s, left, h)
-        })
-        .child(controls(s, w - left - 20., h));
+    let body = if s.page == Page::Bench {
+        benchmarks(s, w, h)
+    } else {
+        row()
+            .key("dashboard")
+            .w_full()
+            .h(h)
+            .gap(20.)
+            .child(if s.page == Page::Activity {
+                history(s, left, h)
+            } else {
+                job(s, left, h)
+            })
+            .child(controls(s, w - left - 20., h))
+    };
     let mut root = col()
         .w_full()
         .h_full()
@@ -127,10 +136,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(20.)
         .child(header)
         .child(body);
-    if s.test.is_some() {
+    if let Some(time) = s.scan {
         root = root.child(
             el().absolute(l + 32., t + 99.)
-                .size(w * s.test_time / TEST_SECONDS, 3.)
+                .size(w * time / TEST_SECONDS, 3.)
                 .fill(c(MINT)),
         );
     }
@@ -150,8 +159,8 @@ fn job(s: &State, w: f32, h: f32) -> El {
     let pct = s.elapsed as f32 / TOTAL as f32;
     let preview = (h - 282.).min(w * 0.48);
     let mut model = el().size(preview, preview * 0.85).pixels(&s.preview);
-    if s.test.is_some() {
-        let y = preview * (0.39 + 0.31 * (s.test_time * 3.0).sin());
+    if let Some(time) = s.scan {
+        let y = preview * (0.39 + 0.31 * (time * 3.0).sin());
         model = model.child(el().absolute(0., y).size(preview, 3.).fill(c(WHITE)));
     }
     let details = col()
@@ -294,7 +303,7 @@ fn controls(s: &State, w: f32, h: f32) -> El {
     .into_iter()
     .enumerate()
     {
-        let phase = s.elapsed as f32 * 0.14 + i as f32 * 2. + s.test_time * 4.;
+        let phase = s.elapsed as f32 * 0.14 + i as f32 * 2. + s.scan.unwrap_or_default() * 4.;
         let temp = target as f32 + wave(phase);
         let line: Vec<_> = (0..=72)
             .map(|x| {
@@ -403,4 +412,120 @@ fn history(s: &State, w: f32, h: f32) -> El {
             MUTED,
         ))
         .child(list)
+}
+
+fn benchmarks(s: &State, w: f32, h: f32) -> El {
+    let width = (w - 20.) / 2.;
+    let mut body = row().w_full().gap(20.).grow(1.);
+    for (screen, title, report, accent) in [
+        (true, "On screen", s.screen.as_ref(), MINT),
+        (false, "Offscreen", s.offscreen.as_ref(), GOLD),
+    ] {
+        let mut panel = card().w(width).h(h - 58.).padding(28.);
+        let subtitle = if screen {
+            report
+                .and_then(|r| r.hz)
+                .map_or("Display paced".into(), |hz| {
+                    format!("Display target  ·  {hz:.1} Hz")
+                })
+        } else {
+            "Uncapped  ·  1280 × 800".into()
+        };
+        let fps = report.map_or("—".into(), |r| format!("{:.1}", r.fps));
+        panel = panel
+            .child(label(title, 29., 700., WHITE))
+            .child(label(subtitle, 19., 500., MUTED))
+            .child(
+                row()
+                    .center_y()
+                    .gap(14.)
+                    .grow(1.)
+                    .child(label(fps, 55., 700., accent))
+                    .child(label("FPS", 23., 600., accent))
+                    .child(spacer())
+                    .child(label(
+                        report.map_or(String::new(), |r| format!("{} frames", r.frames)),
+                        18.,
+                        500.,
+                        MUTED,
+                    )),
+            );
+        let ms = |v: Option<f64>| {
+            v.map_or_else(
+                || {
+                    if report.is_some() {
+                        "Unavailable".into()
+                    } else {
+                        "—".into()
+                    }
+                },
+                |v| format!("{v:.2} ms"),
+            )
+        };
+        let gpu_label = match report {
+            Some(r) if r.gpu_count > 0 => format!("GPU mean  ·  {} samples", r.gpu_count),
+            _ => "GPU mean".to_string(),
+        };
+        for (name, val) in [
+            ("CPU mean", ms(report.and_then(|r| r.cpu))),
+            (gpu_label.as_str(), ms(report.and_then(|r| r.gpu))),
+            ("Frame interval P95", ms(report.and_then(|r| r.p95))),
+            ("Frame interval P99", ms(report.and_then(|r| r.p99))),
+            (
+                "Missed refreshes (est.)",
+                if !screen {
+                    "N/A".into()
+                } else {
+                    report
+                        .and_then(|r| r.missed)
+                        .map_or("—".into(), |n| n.to_string())
+                },
+            ),
+        ] {
+            panel = panel.child(el().w_full().h(1.).fill(c(RAISED))).child(
+                row()
+                    .w_full()
+                    .grow(1.)
+                    .center_y()
+                    .child(label(name, 20., 500., MUTED))
+                    .child(spacer())
+                    .child(label(val, 22., 600., WHITE)),
+            );
+        }
+        let action = if let Some(worker) = &s.worker {
+            let msg = if screen {
+                "Waiting".into()
+            } else {
+                format!("Running  ·  {}s", worker.started.elapsed().as_secs())
+            };
+            row()
+                .center()
+                .fill(c(RAISED))
+                .radius(16.)
+                .child(label(msg, 21., 600., MUTED))
+        } else {
+            let start = if screen {
+                button("screen", State::run_test)
+            } else {
+                button("offscreen", State::run_offscreen)
+            };
+            start
+                .fill(c(accent))
+                .child(icon(PULSE, 26., BG))
+                .child(label("Run 15s test", 22., 700., BG))
+        };
+        body = body.child(panel.child(el().h(12.)).child(action.w_full().h(68.)));
+    }
+    let message=s.error.as_deref().unwrap_or("Intervals measure frame starts. Offscreen GPU time is sampled separately after the throughput run.");
+    col()
+        .key("results")
+        .size(w, h)
+        .gap(16.)
+        .child(body)
+        .child(label(
+            message,
+            18.,
+            500.,
+            if s.error.is_some() { GOLD } else { MUTED },
+        ))
 }

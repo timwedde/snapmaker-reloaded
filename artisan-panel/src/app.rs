@@ -1,5 +1,14 @@
-use rune::{App, AppSpec, FrameOutcome, Pixels, Tx};
-use std::sync::atomic::{AtomicU32, Ordering};
+use crate::{
+    metrics::{Report, Samples},
+    offscreen::Worker,
+};
+use rune::{App, AppSpec, FrameGate, Pixels, Tx};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::{Duration, Instant};
 
 use crate::view;
@@ -9,19 +18,29 @@ pub const SECONDS_PER_LAYER: u32 = 12;
 pub const TOTAL: u32 = LAYERS * SECONDS_PER_LAYER;
 pub const TEST_SECONDS: f32 = 15.0;
 
-// Count only Rune's drawn frames, excluding skipped and unchanged callbacks.
-static DRAWN: AtomicU32 = AtomicU32::new(0);
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Print,
+    Activity,
+    Bench,
+}
 
 pub struct State {
     pub preview: Pixels,
-    pub history: bool,
+    pub page: Page,
     pub light: bool,
     pub paused: bool,
     pub elapsed: u32,
     pub speed: u32,
     pub test: Option<Instant>,
-    pub test_time: f32,
-    pub fps: Option<f32>,
+    pub scan: Option<f32>,
+    pub screen: Option<Report>,
+    pub offscreen: Option<Report>,
+    pub worker: Option<Worker>,
+    pub error: Option<String>,
+    samples: Rc<RefCell<Samples>>,
+    gate: FrameGate,
+    cancel: Arc<AtomicBool>,
     last_tick: Instant,
     fraction: f64,
 }
@@ -37,14 +56,20 @@ impl State {
         preview.set(image.info.width, image.info.height, image.pixels);
         Self {
             preview,
-            history: false,
+            page: Page::Print,
             light: true,
             paused: false,
             elapsed: TOTAL * 62 / 100,
             speed: 100,
             test: None,
-            test_time: 0.,
-            fps: None,
+            scan: None,
+            screen: None,
+            offscreen: None,
+            worker: None,
+            error: None,
+            samples: Default::default(),
+            gate: FrameGate::new(false),
+            cancel: Default::default(),
             last_tick: Instant::now(),
             fraction: 0.,
         }
@@ -64,11 +89,30 @@ impl State {
     }
 
     pub fn run_test(&mut self) {
-        self.history = false;
-        self.test_time = 0.;
-        self.fps = None;
-        DRAWN.store(0, Ordering::Relaxed);
+        self.page = Page::Print;
+        self.error = None;
+        self.cancel.store(false, Ordering::Relaxed);
+        *self.samples.borrow_mut() = Samples::default();
+        self.gate.set_enabled(true);
+        self.scan = Some(0.);
         self.test = Some(Instant::now());
+    }
+
+    pub fn run_offscreen(&mut self) {
+        self.error = None;
+        self.cancel.store(false, Ordering::Relaxed);
+        match Worker::start(self.cancel.clone()) {
+            Ok(worker) => self.worker = Some(worker),
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    pub fn stop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.gate.set_enabled(false);
+        self.test = None;
+        self.scan = None;
+        self.page = Page::Bench;
     }
 
     fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
@@ -89,12 +133,35 @@ impl State {
             }
         }
         if let Some(start) = self.test {
-            self.test_time = now.duration_since(start).as_secs_f32();
-            if self.test_time >= TEST_SECONDS {
-                self.fps = Some(DRAWN.load(Ordering::Relaxed) as f32 / self.test_time);
-                self.test = None;
+            let elapsed = now.duration_since(start);
+            if self.cancel.load(Ordering::Relaxed) {
+                self.stop();
+            } else if elapsed.as_secs_f32() >= TEST_SECONDS {
+                self.screen = Some(self.samples.take().finish(elapsed));
+                self.stop();
             } else {
+                self.scan = Some(elapsed.as_secs_f32());
                 tx.wake_after(Duration::ZERO);
+            }
+            redraw = true;
+        }
+        if let Some(worker) = &self.worker {
+            if worker.handle.is_finished() {
+                let result = self
+                    .worker
+                    .take()
+                    .unwrap()
+                    .handle
+                    .join()
+                    .unwrap_or_else(|_| Err("Renderer stopped".into()));
+                if !self.cancel.load(Ordering::Relaxed) {
+                    match result {
+                        Ok(report) => self.offscreen = Some(report),
+                        Err(e) => self.error = Some(e),
+                    }
+                }
+            } else {
+                tx.wake_after(Duration::from_millis(250));
             }
             redraw = true;
         }
@@ -102,23 +169,50 @@ impl State {
     }
 }
 
+impl Drop for State {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
 pub fn start() {
+    #[cfg(not(target_os = "android"))]
+    if std::env::args().nth(1).as_deref() == Some("--offscreen") {
+        let report = Worker::start(Default::default())
+            .unwrap()
+            .handle
+            .join()
+            .unwrap()
+            .expect("offscreen benchmark");
+        println!("{report:#?}");
+        return;
+    }
+    panel().run();
+}
+
+fn panel() -> App<State> {
+    let state = State::new();
+    let samples = state.samples.clone();
+    let gate = state.gate.clone();
+    let cancel = state.cancel.clone();
     App::new(AppSpec {
         poll: Some(State::poll),
         min_size: Some((1120., 680.)),
         scenes: &[
-            ("activity", |s| s.history = true),
+            ("activity", |s| s.page = Page::Activity),
             ("paused", State::toggle),
             ("test", State::run_test),
+            ("bench", |s| s.page = Page::Bench),
         ],
         ..AppSpec::new("Artisan Panel", (1280., 800.), State::new, view::view)
     })
-    .on_frame_encoded(|frame| {
-        if matches!(frame.outcome(), FrameOutcome::Drawn) {
-            DRAWN.fetch_add(1, Ordering::Relaxed);
+    .with_state(state)
+    .on_window_focus(move |event| {
+        if !event.focused() {
+            cancel.store(true, Ordering::Relaxed);
         }
     })
-    .run();
+    .on_frame_observation_when(gate, move |event| samples.borrow_mut().observe(event))
 }
 
 #[cfg(test)]
@@ -143,12 +237,14 @@ mod tests {
         assert!(rt.find("layers").is_some());
         tap(&mut rt, "light");
         tap(&mut rt, "benchmark");
+        tap(&mut rt, "screen");
         assert!(rt.find("progress").is_some());
         rt.state.test = Some(rt.state.test.unwrap() - Duration::from_secs(16));
         rt.frame(1. / 60.);
-        assert!(rt.state.test.is_none() && rt.state.fps.is_some());
+        assert!(rt.state.test.is_none() && rt.state.screen.is_some());
         assert!(rt.state.paused && !rt.state.light);
         assert_eq!(rt.state.elapsed, at);
+        tap(&mut rt, "Print");
         tap(&mut rt, "speed");
         tap(&mut rt, "pause");
         rt.state.last_tick -= Duration::from_secs(2);

@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod metrics;
+mod offscreen;
 mod view;
 
 pub use app::start;
