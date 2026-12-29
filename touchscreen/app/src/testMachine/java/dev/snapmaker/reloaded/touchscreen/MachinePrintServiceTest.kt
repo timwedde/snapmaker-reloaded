@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import dev.snapmaker.reloaded.control.ModuleReplacementPhase
+import dev.snapmaker.reloaded.controller.EnclosureCommands
 import dev.snapmaker.reloaded.job.JobPhase
 import dev.snapmaker.reloaded.job.JobRunJournal
 import dev.snapmaker.reloaded.job.JobRunRecord
@@ -59,6 +60,26 @@ class MachinePrintServiceTest {
         destroy()
         service.lifetime.awaitTeardown()
         assertTrue(application.controllerAccess.available.value)
+    }
+
+    @Test fun startupLightsTheEnclosureOnceAndRespectsManualSwitchOff() {
+        service.withAccessories = true
+        service.emergencyButtonPressed = false
+        connect()
+        val dashboard = service.connection.state
+        val enclosure = checkNotNull(dashboard.value.snapshot).enclosures.single()
+        assertEquals(100, enclosure.lightLevel)
+        runBlocking {
+            val wire = service.connection.borrow().controller
+            assertEquals(0, wire.immediateCommand(EnclosureCommands.light(enclosure.key, 0)))
+            withTimeout(8000) {
+                dashboard.first { it.snapshot?.enclosures?.single()?.lightLevel == 0 }
+                val before = dashboard.value.diagnostics.completedQueries
+                service.connection.refresh()
+                dashboard.first { it.diagnostics.completedQueries > before && !it.refreshing }
+            }
+        }
+        assertEquals(2, service.requests.count { it.attribute == 0 && it.commandSet == 0x15 && it.commandId == 2 })
     }
 
     @Test fun flameRestartRejectsQueuedMotionThenVerifiesFreshIdleConnectionOnce() {

@@ -5,6 +5,7 @@ import android.util.Log
 import dev.snapmaker.reloaded.control.ControllerLease
 import dev.snapmaker.reloaded.control.ControllerSession
 import dev.snapmaker.reloaded.control.TelemetryReport
+import dev.snapmaker.reloaded.controller.EnclosureCommands
 import dev.snapmaker.reloaded.machine.*
 import dev.snapmaker.reloaded.protocol.*
 import java.nio.file.Files
@@ -40,6 +41,7 @@ class MachineConnection(private val context: Context, private val scope: Corouti
     private val refreshes = Channel<Unit>(Channel.CONFLATED)
     @Volatile private var wire: ControllerSession? = null
     private var polling: Job? = null
+    private var startupLightPending = true
     @Volatile private var machineInformationVisible = false
     fun showMachineInformation(visible: Boolean) { machineInformationVisible = visible; refresh() }
     @Volatile private var closing = false
@@ -183,7 +185,17 @@ class MachineConnection(private val context: Context, private val scope: Corouti
             connection.subscribeFanTelemetry()
         }
         if (normal.any { it.deviceId == 515 }) connection.subscribeBedTelemetry()
-        if (normal.any { it.deviceId in ENCLOSURE_IDS }) connection.subscribeEnclosureTelemetry()
+        val enclosures = normal.filter { it.deviceId in ENCLOSURE_IDS }
+        if (enclosures.isNotEmpty()) {
+            if (startupLightPending && product.model == 3) {
+                startupLightPending = false
+                for (module in enclosures) {
+                    val result = connection.immediateCommand(EnclosureCommands.light(module.key, 100))
+                    if (result != 0) Log.w("MachineConnection", "Enclosure rejected startup lighting ($result)")
+                }
+            }
+            connection.subscribeEnclosureTelemetry()
+        }
         val inspect = machineInformationVisible
         if (normal.any { it.deviceId in LASER_SAFETY_IDS }) connection.subscribeLaserSafetyTelemetry()
         val reported = previous?.withTelemetry(connection, since)
@@ -199,7 +211,7 @@ class MachineConnection(private val context: Context, private val scope: Corouti
                     ?: query(connection, ReadOnlyCommands.bedStatus(module.key), stats)
             },
             normal.filter { it.deviceId in CNC_HEAD_IDS }.map { query(connection, ReadOnlyCommands.cncStatus(it.key), stats) },
-            normal.filter { it.deviceId in ENCLOSURE_IDS }.map { module ->
+            enclosures.map { module ->
                 connection.enclosureReports.value.fresh(since)?.singleOrNull { it.key == module.key }
                     ?: query(connection, ReadOnlyCommands.enclosureStatus(module.key), stats)
             },
