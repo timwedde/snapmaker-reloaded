@@ -175,7 +175,7 @@ impl State {
             page: 0,
             tool: 0,
             step: 1,
-            jog_speed: [60, 40],
+            jog_speed: [120, 60],
             z_step: 0,
             setup: false,
             grid: 5,

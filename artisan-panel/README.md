@@ -45,7 +45,7 @@ adb shell am start -n dev.snapmaker.artisanpanel.machine/.LaunchActivity
 
 Open local files from `/sdcard/Android/data/dev.snapmaker.artisanpanel.machine/files/Gcode` or browse a FAT32 USB drive. Startup checks telemetry and restores enclosure lights to 100%. Controls require the matching Reloaded controller with a clear versioned fault report. If controls are locked, select a file and tap **Why are controls locked?** for details. Startup and idle connections retry automatically. An interrupted job or unconfirmed action requires operator review.
 
-Move uses the matching controller’s guarded jog command (`01:37`). Select a distance and separate XY and Z speeds in mm/s. Speeds reset to 60 and 40 when the app restarts. Z speeds above 40 are experimental and apply only to manual jogging. Short moves may finish before reaching the requested speed.
+Move uses the matching controller’s guarded jog command (`01:37`). Select a distance and separate XY and Z speeds in mm/s. The app starts at 120 mm/s for XY and 60 mm/s for Z. Z speeds above 40 are experimental and apply only to manual jogging. Short moves may finish before reaching the requested speed.
 
 Keep the panel in the foreground during a print. Android process death interrupts streaming and the panel cannot recover a saved job. To return to Reloaded while idle, run
 
