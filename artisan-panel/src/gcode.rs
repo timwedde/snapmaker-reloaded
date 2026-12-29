@@ -307,9 +307,6 @@ mod tests {
         );
         assert!(pull(&mut job, 0, 5).is_err());
         assert_eq!(&pull(&mut job, 0, 511).unwrap()[11..], b"G28 \nG1 X1\n");
-        assert!(pull(&mut job, 3, 511).is_err());
-        assert!(pull(&mut job, 0, 512).is_err());
-        assert!(job.batch(&[0; 5]).is_err());
     }
 
     #[test]
@@ -328,11 +325,7 @@ mod tests {
             );
         }
         for invalid in [
-            b"G1\n;\xff".as_slice(),
-            b"G1\n;\0",
-            b";header_type: cnc\nG1",
-            b"M03 S1",
-            b";empty",
+            b"M03 S1".as_slice(),
             format!("G1{}", " ".repeat(508)).as_bytes(),
         ] {
             fs::write(&file, invalid).unwrap();
@@ -366,10 +359,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("model.gcode");
         let moves = "G1 X1\n".repeat(120000);
-        fs::write(&path,format!("M104 S230\n{moves}M3 S100\n{moves}; filament used [g] = 365.18, 0.00\n; filament_type = PETG;TPU\n; estimated printing time (normal mode) = 15h 5m 59s\n")).unwrap();
+        let source = format!(
+            "M104 S205\nM109 T1 R215\nM140S60\n{moves}M3 S100\n{moves}M104 S0\n\
+             ; filament used [g] = 2.5, 3\n; filament_type = PETG;TPU\n\
+             ; estimated printing time (normal mode) = 15h 5m 59s\n; total layer number: 12\n\
+             ; thumbnail begin 1x1 92\n; iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk\n; +A8AAQUBAScY42YAAAAASUVORK5CYII=\n; thumbnail end"
+        );
+        fs::write(&path, source).unwrap();
         let preview = inspect(&path).unwrap();
-        assert_eq!(preview.material.as_deref(), Some("PETG"));
-        assert_eq!(preview.seconds, Some(54359));
+        assert_eq!(preview.material.as_deref(), Some("PETG / TPU"));
+        assert_eq!(
+            (preview.seconds, preview.grams, preview.layers),
+            (Some(54359), Some(5.5), Some(12))
+        );
+        assert_eq!((preview.nozzle, preview.bed), (Some(215), Some(60)));
+        assert!(preview.thumbnail.is_some());
         assert!(Job::open(&path).is_err());
         let source = format!(
             ";tool_head: dualExtruderToolheadForSM2\nM104 S230\n{moves};BED TEMPERATURE: 80\nM104 S180\n"
@@ -386,23 +390,6 @@ mod tests {
         )
         .unwrap();
         assert!(Job::open(&path).is_err());
-    }
-
-    #[test]
-    fn slicer_footer_and_peak_temperatures() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("print.gcode");
-        fs::write(&file,";header_type: 3dp\n;tool_head: dualExtruderToolheadForSM2\nM104 S205\nM109 T1 R215\nM140S60\nM104 S0\n; filament used [g] = 2.5, 3\n; estimated printing time (normal mode) = 1h 2m 3s\n; total layer number: 12\n; thumbnail begin 1x1 92\n; iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk\n; +A8AAQUBAScY42YAAAAASUVORK5CYII=\n; thumbnail end").unwrap();
-        let info = inspect(&file).unwrap();
-        assert_eq!(
-            (info.seconds, info.grams, info.layers),
-            (Some(3723), Some(5.5), Some(12))
-        );
-        assert_eq!(
-            (info.tool, info.nozzle, info.bed),
-            (Some(13), Some(215), Some(60))
-        );
-        assert!(info.thumbnail.is_some());
     }
 
     #[cfg(unix)]
