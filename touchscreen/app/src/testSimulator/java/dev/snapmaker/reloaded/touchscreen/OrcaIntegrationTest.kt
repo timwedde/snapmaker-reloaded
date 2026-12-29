@@ -51,9 +51,10 @@ class OrcaIntegrationTest {
                         return http.responseCode
                     } finally { http.disconnect() }
                 }
-                val code = "G1 X1\n".repeat(2000)
+                val code = "G1 X1\n".repeat(5000)
                 fun send(flag: String, name: String = "test print.gcode", body: String = code) =
-                    request("/api/files/local", "--TEST\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\n\r\n$body\r\n" +
+                    request("/api/files/local", "--TEST\r\nContent-Disposition: form-data; name=\"select\"\r\n\r\ntrue\r\n" +
+                        "--TEST\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\n\r\n$body\r\n" +
                         "--TEST\r\nContent-Disposition: form-data; name=\"print\"\r\n\r\n$flag\r\n--TEST--\r\n")
                 assertEquals(200, request("/api/version"))
                 assertEquals(200, request("/"))

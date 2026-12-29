@@ -143,7 +143,7 @@ private fun readLineCrlf(input: InputStream, limit: Int): String? {
     var prev = -1
     while (true) {
         val b = input.read()
-        if (b < 0) return if (out.size() == 0) null else out.toString(Charsets.ISO_8859_1)
+        if (b < 0) return if (out.size() == 0) null else out.toString(Charsets.ISO_8859_1.name())
         if (b == '\n'.code) {
             val bytes = out.toByteArray()
             val len = if (prev == '\r'.code && bytes.isNotEmpty()) bytes.size - 1 else bytes.size
@@ -219,9 +219,9 @@ private fun receiveOrcaFile(input: InputStream, boundary: String, file: Path): P
                 val out = ByteArrayOutputStream(8)
                 val written = reader.copyPartTo(out, limit = 6)
                 require(written in 4..5)
-                print = out.toString(Charsets.UTF_8).toBooleanStrict()
+                print = out.toString(Charsets.UTF_8.name()).toBooleanStrict()
             }
-            else -> reader.copyPartTo(OutputStream.nullOutputStream())
+            else -> reader.copyPartTo(null)
         }
         if (reader.isClosingBoundary()) break
     }
@@ -312,7 +312,7 @@ private class MultipartReader(private val input: InputStream, private val delimi
         }
     }
 
-    fun copyPartTo(output: OutputStream, limit: Long = Long.MAX_VALUE): Long {
+    fun copyPartTo(output: OutputStream?, limit: Long = Long.MAX_VALUE): Long {
         var written = 0L
         while (true) {
             val idx = indexOf(delimiter)
@@ -321,7 +321,7 @@ private class MultipartReader(private val input: InputStream, private val delimi
                 if (count > 0) {
                     written += count
                     require(written <= limit) { "Part exceeds limit" }
-                    output.write(buf, start, count)
+                    output?.write(buf, start, count)
                 }
                 start = idx + delimiter.size
                 return written
@@ -330,7 +330,7 @@ private class MultipartReader(private val input: InputStream, private val delimi
             if (safe > 0) {
                 written += safe
                 require(written <= limit) { "Part exceeds limit" }
-                output.write(buf, start, safe)
+                output?.write(buf, start, safe)
                 start += safe
             }
             if (!fill()) throw IllegalArgumentException("Unterminated multipart part")
