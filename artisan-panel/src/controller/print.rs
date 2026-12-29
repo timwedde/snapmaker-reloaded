@@ -160,17 +160,38 @@ impl Session<'_> {
         whole: bool,
         revision: (u64, Option<std::time::SystemTime>),
     ) -> Result<(), String> {
-        if self.job.is_some() {
-            return Err("Print already active".into());
+        self.safe()?;
+        if self.job.is_some()
+            || !matches!(self.status.phase, Idle | SavedMesh)
+            || self
+                .state
+                .is_some_and(|(mode, queued, _)| mode != 0 || queued)
+        {
+            return Err("Idle machine required".into());
         }
-        #[cfg(target_os = "android")]
-        let job = {
-            let cache = Path::new("/data/data/dev.snapmaker.artisanpanel/cache");
-            std::fs::create_dir_all(cache).map_err(|e| e.to_string())?;
-            Job::open_in(path, cache)?
-        };
-        #[cfg(not(target_os = "android"))]
-        let job = Job::open(path)?;
+        let path = path.to_owned();
+        let worker = std::thread::Builder::new()
+            .name("prepare-print".into())
+            .spawn(move || {
+                #[cfg(target_os = "android")]
+                {
+                    let cache = Path::new("/data/data/dev.snapmaker.artisanpanel/cache");
+                    std::fs::create_dir_all(cache).map_err(|e| e.to_string())?;
+                    Job::open_in(&path, cache)
+                }
+                #[cfg(not(target_os = "android"))]
+                Job::open(&path)
+            })
+            .map_err(|e| e.to_string())?;
+        // Keep acknowledging faults and controller events even on slow USB reads.
+        while !worker.is_finished() {
+            self.receive(Duration::from_millis(20))?;
+            self.safe()?;
+            if self.cancelled() || self.stop_requested {
+                return Err("Print preparation cancelled".into());
+            }
+        }
+        let job = worker.join().map_err(|_| "Print preparation failed")??;
         let info = job.info();
         if info.revision != revision {
             return Err("File changed. Select it again before printing.".into());

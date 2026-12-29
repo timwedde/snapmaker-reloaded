@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use std::{
     path::PathBuf,
     sync::mpsc::{self, Receiver},
-    time::Duration,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -18,6 +17,46 @@ pub enum Modal {
     Stop,
     Temperature(usize),
     Offset(usize),
+}
+
+struct Preview {
+    info: Info,
+    image: Option<rune_codecs::png::DecodedPng>,
+}
+
+impl Preview {
+    fn decode(mut info: Info) -> Self {
+        let image = info.thumbnail.take().and_then(|png| {
+            rune_codecs::png::decode_rgba8(
+                &png,
+                rune_codecs::DecodeLimits {
+                    max_width: 2048,
+                    max_height: 2048,
+                    ..Default::default()
+                },
+            )
+            .ok()
+        });
+        Self { info, image }
+    }
+}
+
+type PreviewResult = Result<Preview, String>;
+type Request = (PathBuf, mpsc::Sender<PreviewResult>);
+
+fn preview_worker(wake: impl Fn() + Send + 'static) -> mpsc::Sender<Request> {
+    let (tx, rx) = mpsc::channel::<Request>();
+    std::thread::spawn(move || {
+        while let Ok(request) = rx.recv() {
+            // Coalesce taps while a slow USB read is in flight.
+            let (path, reply) = rx.try_iter().last().unwrap_or(request);
+            let result = gcode::inspect(&path).map(Preview::decode);
+            if reply.send(result).is_ok() {
+                wake();
+            }
+        }
+    });
+    tx
 }
 
 pub struct State {
@@ -41,7 +80,8 @@ pub struct State {
     pub preview: Pixels,
     pub ratio: Option<f32>,
     pub error: Option<String>,
-    loading: Option<Receiver<Result<Info, String>>>,
+    previews: mpsc::Sender<Request>,
+    loading: Option<Receiver<PreviewResult>>,
     #[cfg(feature = "machine")]
     commands: mpsc::Sender<Command>,
     #[cfg(feature = "machine")]
@@ -66,7 +106,8 @@ impl State {
     pub fn new() -> Self {
         Self::with_wake(|| {})
     }
-    pub fn with_wake(_wake: impl Fn() + Send + 'static) -> Self {
+    pub fn with_wake(wake: impl Fn() + Clone + Send + 'static) -> Self {
+        let previews = preview_worker(wake.clone());
         #[cfg(feature = "machine")]
         let (commands, updates) = {
             let (commands, rx) = mpsc::channel();
@@ -82,7 +123,7 @@ impl State {
                     if *current != *next {
                         current.clone_from(next);
                         drop(current);
-                        _wake();
+                        wake();
                     }
                 };
                 if let Err(e) = crate::controller::run(path, rx, &publish) {
@@ -91,7 +132,7 @@ impl State {
                     state.busy = false;
                     state.error = Some(e);
                     drop(state);
-                    _wake();
+                    wake();
                 }
             });
             (commands, updates)
@@ -117,6 +158,7 @@ impl State {
             preview: Pixels::new(),
             ratio: None,
             error: None,
+            previews,
             loading: None,
             #[cfg(feature = "machine")]
             commands,
@@ -165,7 +207,7 @@ impl State {
         });
     }
     pub fn select(&mut self, i: usize) {
-        if self.status.busy || self.loading.is_some() {
+        if self.status.busy {
             return;
         }
         let Some(file) = self.files.get(i) else {
@@ -175,32 +217,24 @@ impl State {
             self.browse(self.usb, self.dir.join(&file.name));
             return;
         }
+        self.loading = None;
         self.selected = Some(i);
         self.info = None;
         self.ratio = None;
         #[cfg(not(feature = "machine"))]
         if file.path.is_relative() {
-            self.set_info(crate::simulator::example(i));
+            self.set_info(Preview::decode(crate::simulator::example(i)));
             return;
         }
-        let path = file.path.clone();
         let (tx, rx) = mpsc::channel();
-        self.loading = Some(rx);
-        std::thread::spawn(move || {
-            let _ = tx.send(gcode::inspect(&path));
-        });
+        if self.previews.send((file.path.clone(), tx)).is_ok() {
+            self.loading = Some(rx);
+        } else {
+            self.error = Some("File reader stopped".into());
+        }
     }
-    fn set_info(&mut self, mut info: Info) {
-        if let Some(png) = info.thumbnail.take()
-            && let Ok(img) = rune_codecs::png::decode_rgba8(
-                &png,
-                rune_codecs::DecodeLimits {
-                    max_width: 2048,
-                    max_height: 2048,
-                    ..Default::default()
-                },
-            )
-        {
+    fn set_info(&mut self, Preview { info, image }: Preview) {
+        if let Some(img) = image {
             self.ratio = Some(img.info.width as f32 / img.info.height as f32);
             self.preview
                 .set(img.info.width, img.info.height, img.pixels);
@@ -271,7 +305,10 @@ impl State {
         let mut dirty = false;
         if let Some(rx) = &self.loading {
             match rx.try_recv() {
-                Err(mpsc::TryRecvError::Empty) => tx.wake_after(Duration::from_millis(40)),
+                Err(mpsc::TryRecvError::Empty) => {
+                    #[cfg(not(target_os = "android"))]
+                    tx.wake_after(std::time::Duration::from_millis(16));
+                }
                 result => {
                     self.loading = None;
                     dirty = true;
@@ -295,7 +332,7 @@ impl State {
                 dirty = true
             }
             #[cfg(not(target_os = "android"))]
-            tx.wake_after(Duration::from_millis(if self.status.busy {
+            tx.wake_after(std::time::Duration::from_millis(if self.status.busy {
                 45
             } else {
                 200
@@ -337,6 +374,29 @@ mod tests {
         rt.poll = Some(State::poll);
         rt.frame(0.);
         rt
+    }
+    #[test]
+    fn rapid_selection_only_displays_the_latest_preview() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.gcode"), "M3").unwrap();
+        std::fs::write(dir.path().join("b.gcode"), "G28").unwrap();
+        let (wake, events) = mpsc::channel();
+        let mut state = State::with_wake(move || {
+            let _ = wake.send(());
+        });
+        state.files = gcode::entries(dir.path(), std::path::Path::new("")).unwrap();
+        state.select(0);
+        state.select(1);
+        let mut rt = Runtime::new(state, view::view, (1280., 800.), Env::new(true, 1.));
+        rt.poll = Some(State::poll);
+        while rt.state.loading.is_some() {
+            events
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap();
+            rt.frame(0.016);
+        }
+        assert_eq!(rt.state.info.as_ref().unwrap().name, "b.gcode");
+        assert!(rt.state.error.is_none());
     }
     fn tap(rt: &mut Runtime<State>, key: &str) {
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));

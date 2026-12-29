@@ -41,6 +41,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Keep the latest file selection while previews load and handle controller events during print preparation.
 - Require fresh measurements from both nozzles before saving automatic Z calibration and report toolhead communication failures.
 - Prevent failed or interrupted automatic leveling runs from saving incomplete grids.
 - Fix Snapmaker Orca uploads disconnecting after a successful OctoPrint connection test.

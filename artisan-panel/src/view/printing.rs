@@ -150,7 +150,11 @@ pub(super) fn files(s: &State) -> El {
                 .child(label(details(s), 18., 500., MUTED).w(506.).elide_middle())
                 .child(button(
                     "start",
-                    "Start print",
+                    if s.status.busy {
+                        "Preparing…"
+                    } else {
+                        "Start print"
+                    },
                     506.,
                     76.,
                     BLUE,
