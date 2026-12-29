@@ -16,7 +16,7 @@ import dev.snapmaker.reloaded.touchscreen.machining.MachiningMachine
 import dev.snapmaker.reloaded.touchscreen.machining.activeHead
 import dev.snapmaker.reloaded.touchscreen.remote.LubanOwner
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import java.io.Closeable
 
 /** Started only by explicit preparation. Binding alone never opens a session or starts work. */
@@ -43,6 +43,8 @@ open class SimulatedPrintService : BasePrintService() {
     lateinit var dryerSimulation: DryerSimulation
         private set
     lateinit var emergencyStopSimulation: EmergencyStopSimulation
+        private set
+    internal lateinit var activeRoutes: StateFlow<List<String>>
         private set
 
     private enum class Lease {
@@ -143,6 +145,21 @@ open class SimulatedPrintService : BasePrintService() {
             leaseFactory = { route -> { ControllerLease.owned(scope, transports.getValue(route)) } },
             foregroundFor = { route, active -> foreground(leases.getValue(route), active) },
         )
+        val sessionRoutes = listOf(
+            "maintenance" to maintenance.hasSession,
+            "manual" to calibration.hasSession,
+            "automatic" to autoCalibration.hasSession,
+            "zCalibration" to zCalibration.hasSession,
+            "xyCalibration" to xyCalibration.hasSession,
+            "hotendReplacement" to hotendReplacement.hasSession,
+            "setup" to setup.hasSession,
+            "emergency" to emergencyStop.hasSession,
+            "dryer" to dryer.hasSession,
+        )
+        fun currentActiveRoutes() = sessionRoutes.mapNotNull { (route, active) -> route.takeIf { active.value } }
+        activeRoutes = combine(sessionRoutes.map { it.second }) { currentActiveRoutes() }
+            .distinctUntilChanged()
+            .stateIn(scope, SharingStarted.Eagerly, currentActiveRoutes())
     }
 
     suspend fun closeForEmergency() {

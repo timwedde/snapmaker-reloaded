@@ -1,6 +1,6 @@
 <vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="VectorRaster"
     xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="296dp" android:height="296dp"
+    android:width="100dp" android:height="100dp"
     android:viewportWidth="100" android:viewportHeight="100">
     <path android:strokeColor="#BDD1DF" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M38,8H62V23L50,33L38,23ZM10,74L50,58L90,74L50,90ZM50,40V72M42,48L50,40L58,48M42,64L50,72L58,64"/>
 </vector>

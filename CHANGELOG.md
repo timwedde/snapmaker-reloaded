@@ -25,6 +25,10 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Estimate missing file details from G-code moves, including duration, travel, heater targets and laser power. A final homing move preserves the estimate. Estimated travel is for preview only.
 - Remember Basic or Advanced origin setup across flat CNC and laser jobs. Show the preferred method first in manual CNC tool setup.
 
+### Changed
+
+- Reduced touchscreen APK size and runtime memory footprint by replacing heavy HTTP/crypto libraries with lightweight implementations, normalizing oversized vector drawables, and optimizing UI recomposition and G-code/SACP hot paths.
+
 ### Fixed
 
 - Support original Artisan controllers for machining setup, camera and thickness workflows, laser unlock and factory reset. Guarded aiming, automatic 1.6 W test burns and machining recovery require Reloaded controller firmware.

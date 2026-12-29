@@ -36,7 +36,7 @@ internal class Ed25519Verifier(private val publicKey: ByteArray) {
     companion object {
         private val ZERO = BigInteger.ZERO
         private val ONE = BigInteger.ONE
-        private val TWO = BigInteger.TWO
+        private val TWO = BigInteger.valueOf(2)
         private val P = ONE.shiftLeft(255).subtract(BigInteger.valueOf(19))
         private val L = ONE.shiftLeft(252).add(BigInteger("27742317777372353535851937790883648493"))
         private val D = BigInteger.valueOf(-121665).multiply(BigInteger.valueOf(121666).modInverse(P)).mod(P)

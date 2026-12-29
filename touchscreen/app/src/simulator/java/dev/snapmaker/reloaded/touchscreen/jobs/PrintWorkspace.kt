@@ -55,22 +55,7 @@ fun PrintWorkspace(
     val hasRecord by model.hasRecord.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val job by model.state.collectProjectedWithLifecycle { it.copy(servedThroughLine = null) }
-    val maintenanceHasSession by service.maintenance.hasSession.collectAsStateWithLifecycle()
-    val calibrationHasSession by service.calibration.hasSession.collectAsStateWithLifecycle()
-    val autoCalibrationHasSession by service.autoCalibration.hasSession.collectAsStateWithLifecycle()
-    val zCalibrationHasSession by service.zCalibration.hasSession.collectAsStateWithLifecycle()
-    val xyCalibrationHasSession by service.xyCalibration.hasSession.collectAsStateWithLifecycle()
-    val hotendReplacementHasSession by service.hotendReplacement.hasSession.collectAsStateWithLifecycle()
-    val setupHasSession by service.setup.hasSession.collectAsStateWithLifecycle()
-    val dryerHasSession by service.dryer.hasSession.collectAsStateWithLifecycle()
-    val emergencyHasSession by service.emergencyStop.hasSession.collectAsStateWithLifecycle()
-    val activeRoutes = listOfNotNull(
-        "maintenance".takeIf { maintenanceHasSession }, "manual".takeIf { calibrationHasSession },
-        "automatic".takeIf { autoCalibrationHasSession }, "zCalibration".takeIf { zCalibrationHasSession },
-        "xyCalibration".takeIf { xyCalibrationHasSession }, "hotendReplacement".takeIf { hotendReplacementHasSession },
-        "setup".takeIf { setupHasSession }, "emergency".takeIf { emergencyHasSession },
-        "dryer".takeIf { dryerHasSession },
-    )
+    val activeRoutes by service.activeRoutes.collectAsStateWithLifecycle()
     fun canOpen(target: String) = !job.connected && !hasRecord && !busy && activeRoutes.all { it == target }
     var route by rememberSaveable(section, requestedRoute) {
         mutableStateOf(

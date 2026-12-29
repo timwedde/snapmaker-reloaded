@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val flameRecovery = machineStartup()
-                val settingsOwner = remember { AndroidSettingsOwner(this@MainActivity) }
+                val settingsOwner = remember { AndroidSettingsOwner(applicationContext) }
                 val luban = rememberLuban()
                 var page by rememberSaveable { mutableStateOf(AppPage.HOME) }
                 val welcome = remember { getSharedPreferences("welcome", MODE_PRIVATE) }
@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val homeAllowed = page == AppPage.HOME && !importing && emergency.observation == null && emergency.request == 0L
                 val homeJob = if (page == AppPage.HOME) rememberHomeJob() else null
-                val remote = luban?.server?.state?.collectAsStateWithLifecycle()?.value?.client
+                val remote = luban?.server?.state?.collectProjectedWithLifecycle { it.client }?.value
                 val approval = luban?.server?.approvals?.request?.collectAsStateWithLifecycle()?.value
                 val idleHome = homeAllowed && remote == null && approval == null && homeJob?.availableForSetup() == true
                 val offerSetup = !Connections.simulated && idleHome && !firstUse && target != null && target.key != offered
@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
                                                 CircularProgressIndicator()
                                             }
                                         }
-                                    } else HomeScreen(settingsOwner.state.collectAsStateWithLifecycle().value.machineName, luban, libraryState.jobs, headId, homeJob, homeAllowed,
+                                    } else HomeScreen(settingsOwner.state.collectProjectedWithLifecycle { it.machineName }.value, luban, libraryState.jobs, headId, homeJob, homeAllowed,
                                         control = { page = AppPage.CONTROL },
                                         calibration = { page = AppPage.CALIBRATION }, settings = { settingsSection = SettingsSection.WIFI; page = AppPage.SETTINGS },
                                         about = { settingsSection = SettingsSection.ABOUT; page = AppPage.SETTINGS },

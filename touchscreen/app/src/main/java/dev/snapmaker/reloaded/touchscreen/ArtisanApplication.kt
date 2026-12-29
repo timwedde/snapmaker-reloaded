@@ -7,6 +7,7 @@ import kotlinx.coroutines.*
 
 /** Process-scoped admission shared by the dashboard and retained workflow service. */
 class ArtisanApplication : Application() {
+    internal val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val sounds by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { StockSounds(this) }
 
     var closeDiagnostics: (suspend () -> Unit)? = null
@@ -15,7 +16,7 @@ class ArtisanApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        CoroutineScope(Dispatchers.IO).launch { settingsLogs.observe(machineConnection) }
+        appScope.launch { settingsLogs.observe(machineConnection) }
     }
 
     val controllerAccess = ControllerAccess()

@@ -59,6 +59,11 @@ internal suspend fun cameraPhoto(context: Context, wire: ControllerSession, head
         if (rotated !== image) image.recycle()
         rotated
     }
-    guard()
+    try {
+        guard()
+    } catch (failure: Throwable) {
+        bitmap.recycle()
+        throw failure
+    }
     return CameraPhoto(bitmap, corners, "${head.deviceId}-${head.serialNumber}-$address-${bitmap.width}x${bitmap.height}")
 }

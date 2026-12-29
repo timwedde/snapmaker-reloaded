@@ -29,16 +29,27 @@ import dev.snapmaker.reloaded.touchscreen.machining.MachiningMachine
 import java.util.concurrent.atomic.AtomicBoolean
 import dev.snapmaker.reloaded.touchscreen.machining.activeHead
 import dev.snapmaker.reloaded.touchscreen.remote.LubanOwner
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+@Immutable
+internal data class MachineWorkspaceGate(
+    val activeRoutes: List<String> = emptyList(),
+    val canChangeWorkflow: Boolean = false,
+    val printBusy: Boolean = true,
+    val printHasRecord: Boolean = false,
+    val printConnected: Boolean = false,
+    val printIdle: Boolean = true,
+)
 
 /** Binding restores local records; the resumed Activity initiates the shared startup connection. */
 open class MachinePrintService : BasePrintService() {
     lateinit var moduleReplacement: ModuleReplacementSession
+        private set
+    internal lateinit var workspaceGate: StateFlow<MachineWorkspaceGate>
         private set
 
     private enum class Lease {
@@ -93,6 +104,57 @@ open class MachinePrintService : BasePrintService() {
             foregroundFor = { route, active -> foreground(leaseByRoute.getValue(route), active) },
         )
         moduleReplacement = ModuleReplacementSession(scope, connection::borrow) { foreground(Lease.MODULE_REPLACEMENT, it) }
+        fun currentGate() = MachineWorkspaceGate(
+            activeRoutes = listOfNotNull(
+                "maintenance".takeIf { maintenance.hasSession.value || maintenance.state.value.busy },
+                "dryer".takeIf { dryer.hasSession.value || dryer.state.value.busy },
+                "zCalibration".takeIf { zCalibration.hasSession.value || zCalibration.state.value.busy },
+                "automatic".takeIf { autoCalibration.hasSession.value || autoCalibration.state.value.busy },
+                "manual".takeIf { manualCalibration.hasSession.value || manualCalibration.state.value.busy },
+                "xyCalibration".takeIf { xyCalibration.hasSession.value || xyCalibration.state.value.busy },
+                "moduleReplacement".takeIf { moduleReplacement.state.value.let { it.busy || it.phase != ModuleReplacementPhase.DISCONNECTED } },
+                "hotendReplacement".takeIf { hotendReplacement.hasSession.value || hotendReplacement.state.value.busy },
+                "setup".takeIf { setup.hasSession.value || setup.busy.value },
+                "emergency".takeIf { emergencyStop.hasSession.value || emergencyStop.state.value.busy },
+            ),
+            canChangeWorkflow = canChangeWorkflow,
+            printBusy = owner.busy.value,
+            printHasRecord = owner.hasRecord.value,
+            printConnected = owner.state.value.connected,
+            printIdle = owner.state.value.identity == null,
+        )
+        workspaceGate = combine(
+            listOf<Flow<Any?>>(
+                activeLease,
+                currentMachine,
+                owner.busy,
+                owner.hasRecord,
+                owner.recoveryMode,
+                owner.state.map { Triple(it.phase, it.connected, it.identity == null) }.distinctUntilChanged(),
+                maintenance.hasSession,
+                maintenance.state.map { it.busy }.distinctUntilChanged(),
+                dryer.hasSession,
+                dryer.state.map { it.busy }.distinctUntilChanged(),
+                zCalibration.hasSession,
+                zCalibration.state.map { it.busy to it.phase }.distinctUntilChanged(),
+                autoCalibration.hasSession,
+                autoCalibration.state.map { it.busy to it.phase }.distinctUntilChanged(),
+                manualCalibration.hasSession,
+                manualCalibration.state.map { it.busy to it.phase }.distinctUntilChanged(),
+                xyCalibration.hasSession,
+                xyCalibration.state.map { it.busy to it.phase }.distinctUntilChanged(),
+                moduleReplacement.state.map { (it.busy || it.phase != ModuleReplacementPhase.DISCONNECTED) to it.canLeave }.distinctUntilChanged(),
+                hotendReplacement.hasSession,
+                hotendReplacement.state.map { it.busy to it.phase }.distinctUntilChanged(),
+                setup.hasSession,
+                setup.busy,
+                setup.session,
+                emergencyStop.hasSession,
+                emergencyStop.state.map { it.busy to it.phase }.distinctUntilChanged(),
+            ),
+        ) { currentGate() }
+            .distinctUntilChanged()
+            .stateIn(scope, SharingStarted.Eagerly, currentGate())
     }
 
     suspend fun closeForEmergency() {

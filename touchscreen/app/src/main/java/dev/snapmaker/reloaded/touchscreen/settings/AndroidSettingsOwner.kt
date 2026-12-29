@@ -1,6 +1,6 @@
 package dev.snapmaker.reloaded.touchscreen.settings
 
-import android.app.Activity
+import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -10,18 +10,19 @@ data class AndroidSettingsState(
 )
 
 /** Ordinary application APIs only; no stock preferences, hidden APIs or privileged writes. */
-class AndroidSettingsOwner(private val activity: Activity) {
+class AndroidSettingsOwner(context: Context) {
+    private val appContext = context.applicationContext
     private val mutableState = MutableStateFlow(AndroidSettingsState(
-        machineName = MachineName.read(activity),
+        machineName = MachineName.read(appContext),
     ))
     val state = mutableState.asStateFlow()
 
     fun setMachineName(value: String) {
-        val success = MachineName.save(activity, value)
-        mutableState.value = mutableState.value.copy(machineName = MachineName.read(activity), failure = !success)
+        val success = MachineName.save(appContext, value)
+        mutableState.value = mutableState.value.copy(machineName = MachineName.read(appContext), failure = !success)
     }
 
     fun clearFailure() { mutableState.value = mutableState.value.copy(failure = false) }
 
-    val appVersion: String = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName.orEmpty()
+    val appVersion: String = appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName.orEmpty()
 }

@@ -7,9 +7,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.InfiniteAnimationPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 
 /** Keep frame updates in the drawing phase. Each guide uses a 640 × 480 drawing board. */
 @Composable
@@ -18,6 +20,7 @@ internal fun Motion(modifier: Modifier, durationMs: Int, render: Canvas.(Float, 
     var phase by remember(durationMs) { mutableFloatStateOf(0f) }
     LaunchedEffect(lifecycle, durationMs) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val paceFrames = coroutineContext[InfiniteAnimationPolicy] == null
             val start = withInfiniteAnimationFrameMillis { it } - (phase * durationMs).toLong()
             var last = -1L
             while (true) {
@@ -28,6 +31,7 @@ internal fun Motion(modifier: Modifier, durationMs: Int, render: Canvas.(Float, 
                     phase = (elapsed % durationMs).toFloat() / durationMs
                     last = frame
                 }
+                if (paceFrames) delay(42)
             }
         }
     }

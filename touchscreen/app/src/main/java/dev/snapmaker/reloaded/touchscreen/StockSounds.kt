@@ -4,6 +4,9 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import java.util.concurrent.ConcurrentHashMap
 
@@ -38,11 +41,14 @@ class StockSounds(context: Context) {
 @Composable
 fun stockClick(action: () -> Unit, sound: StockSound = StockSound.CLICK): () -> Unit {
     val sounds = (LocalContext.current.applicationContext as? ArtisanApplication)?.sounds
-    return { sounds?.play(sound); action() }
+    val currentAction by rememberUpdatedState(action)
+    val currentSound by rememberUpdatedState(sound)
+    return remember(sounds) { { sounds?.play(currentSound); currentAction() } }
 }
 
 @Composable
 fun stockSwitch(action: (Boolean) -> Unit): (Boolean) -> Unit {
     val sounds = (LocalContext.current.applicationContext as? ArtisanApplication)?.sounds
-    return { value -> sounds?.play(StockSound.SWITCH); action(value) }
+    val currentAction by rememberUpdatedState(action)
+    return remember(sounds) { { value -> sounds?.play(StockSound.SWITCH); currentAction(value) } }
 }

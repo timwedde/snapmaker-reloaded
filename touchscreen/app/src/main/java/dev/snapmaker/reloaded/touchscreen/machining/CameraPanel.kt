@@ -120,10 +120,24 @@ private fun CameraPreview(photo: CameraPhoto, head: ModuleInfo?, onSaved: (() ->
     val calibration = remember(photo, points) { photo.calibration(points) }
     val valid = calibration != null
     var corrected by remember(photo, points) { mutableStateOf(false) }
-    val preview by produceState<android.graphics.Bitmap?>(null, corrected, calibration) {
-        value = if (corrected && calibration != null) {
-            withContext(Dispatchers.Default) { photo.correctedPreview(calibration) }
-        } else null
+    val preview by produceState<android.graphics.Bitmap?>(null, photo, corrected, calibration) {
+        value = null
+        if (corrected && calibration != null) {
+            var rendered: android.graphics.Bitmap? = null
+            try {
+                withContext(Dispatchers.Default) {
+                    rendered = photo.correctedPreview(calibration)
+                }
+                value = rendered
+                rendered = null
+            } finally {
+                rendered?.recycle()
+            }
+        }
+    }
+    DisposableEffect(preview) {
+        val current = preview
+        onDispose { if (current != null && !current.isRecycled) current.recycle() }
     }
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -131,7 +145,7 @@ private fun CameraPreview(photo: CameraPhoto, head: ModuleInfo?, onSaved: (() ->
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     if (corrected) {
-                        preview?.let {
+                        preview?.takeIf { !it.isRecycled }?.let {
                             val previewImage = remember(it) { it.asImageBitmap() }
                             Image(previewImage, stringResource(R.string.camera_corrected),
                                 Modifier.fillMaxSize())

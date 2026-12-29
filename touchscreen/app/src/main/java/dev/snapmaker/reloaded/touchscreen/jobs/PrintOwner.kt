@@ -3,11 +3,8 @@ package dev.snapmaker.reloaded.touchscreen.jobs
 import androidx.compose.runtime.Immutable
 import dev.snapmaker.reloaded.job.*
 import dev.snapmaker.reloaded.control.ControllerSession
-import dev.snapmaker.reloaded.controller.FixedPoint
 import dev.snapmaker.reloaded.controller.BedHeatMode
 import dev.snapmaker.reloaded.controller.Extruder
-import dev.snapmaker.reloaded.controller.FdmFan
-import dev.snapmaker.reloaded.controller.PurifierGear
 import dev.snapmaker.reloaded.jobs.ExecutableLines
 import dev.snapmaker.reloaded.jobs.JobArtifact
 import dev.snapmaker.reloaded.jobs.JobIdentity
@@ -22,7 +19,6 @@ import dev.snapmaker.reloaded.protocol.ReadOnlyCommands
 import dev.snapmaker.reloaded.protocol.FdmStatus
 import dev.snapmaker.reloaded.protocol.BedStatus
 import dev.snapmaker.reloaded.protocol.ModuleInfo
-import dev.snapmaker.reloaded.protocol.ReadOnlyRequest
 import dev.snapmaker.reloaded.protocol.EnclosureStatus
 import dev.snapmaker.reloaded.protocol.PurifierStatus
 import kotlinx.coroutines.*
@@ -31,16 +27,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.nio.file.Path
 
-private val FDM_HEAD_IDS = setOf(0, 13)
+internal val FDM_HEAD_IDS = setOf(0, 13)
 private val ALL_HEAD_IDS = setOf(0, 1, 2, 13, 14, 15, 19, 20, 23)
-private val ACCESSORY_DEVICE_IDS = setOf(5, 16, 7)
-private val ENCLOSURE_DEVICE_IDS = setOf(5, 16)
 private val RESTORABLE_PHASES = setOf(JobPhase.READY, JobPhase.COMPLETED, JobPhase.STOPPED)
 private val PREPARABLE_PHASES = setOf(JobPhase.EMPTY, JobPhase.READY, JobPhase.COMPLETED, JobPhase.STOPPED)
 private val TERMINAL_PHASES = setOf(JobPhase.COMPLETED, JobPhase.STOPPED)
 private val ACTIVE_PHASES = setOf(JobPhase.WORKING, JobPhase.PAUSED)
 private val REMOTE_ACTION_COMMANDS = setOf(4, 5, 6)
-private const val MAX_ACCESSORY_POLL_ATTEMPTS = 15
 
 class PrintAdmissionBusy : IllegalStateException("Another print action or workflow is active")
 
@@ -96,17 +89,31 @@ class PrintOwner(
     val declineAvailable = mutableDeclineRecoveryAvailable.asStateFlow()
     private val mutableRecoveryMode = MutableStateFlow(false)
     val recoveryMode = mutableRecoveryMode.asStateFlow()
-    private val telemetryState = PrintTelemetryState()
+    private val actionLock = Any()
+    private val accessoryController = PrintAccessoryController(
+        scope = scope,
+        actionLock = actionLock,
+        currentSession = { session },
+        isBusyOrClosing = { busy.value || closing },
+        settingsAllowed = ::jobSettingsAllowed,
+        runSettingsAction = { block -> action(ActionPolicy.SETTINGS, block) },
+    )
+    private val tuningController = PrintTuningController(
+        currentSession = { session },
+        tuningAllowed = ::tuningAllowed,
+        onAccessoryPresent = accessoryController::markPresent,
+        onNozzleSlots = { mutableNozzleSlots.value = it },
+        runSettingsAction = { block -> action(ActionPolicy.SETTINGS, block) },
+    )
     // Only the layout survives transient telemetry loss. Never reuse readings for an adjustment.
     private val mutableNozzleSlots = MutableStateFlow(1)
     val nozzleSlots = mutableNozzleSlots.asStateFlow()
-    val tuning = telemetryState.values
-    val unavailableTelemetry = telemetryState.unavailable
+    val tuning = tuningController.values
+    val unavailableTelemetry = tuningController.unavailable
     private val mutableFilamentRefill = MutableStateFlow<FilamentRefillGuidance?>(null)
     /** Ephemeral sensor guidance and software completion, never proof of physical passage. */
     val filamentRefill = mutableFilamentRefill.asStateFlow()
-    private val mutableAccessories = MutableStateFlow(PrintAccessories())
-    val accessories = mutableAccessories.asStateFlow()
+    val accessories = accessoryController.accessories
     private val mutableMachiningReview = MutableStateFlow<MachiningReview?>(null)
     val machiningReview = mutableMachiningReview.asStateFlow()
     private val mutableMachiningTelemetry = MutableStateFlow<MachiningTelemetry?>(null)
@@ -119,13 +126,11 @@ class PrintOwner(
     val activeFile = mutableActiveFile.asStateFlow()
     val controllerSession: ControllerSession? get() = session?.controllerSession?.takeIf { it.connected }
     private val metadata get() = timeline.value?.metadata
-    private var accessoryRefresh: Job? = null
     private var artifactId: String? = null
     @Volatile private var session: JobSession? = null
     private var recoveryInfo: RecoveryInfo? = null
     private var collectors: Job? = null
     private enum class ActionPolicy { DURABLE, DECLINE, SETTINGS, STOP }
-    private val actionLock = Any()
     private val actions = mutableMapOf<Job, ActionPolicy>()
     private val durablePolicies = setOf(ActionPolicy.DURABLE, ActionPolicy.DECLINE)
     private val mutableStopAvailable = MutableStateFlow(false)
@@ -226,7 +231,7 @@ class PrintOwner(
             current.requireIdleController()
             check(current.recoveryInfo().result == 208) { "Resolve controller recovery before preparing another print" }
             // Let read-only polling settle; cancelling a dispatched query would abort the shared link.
-            accessoryRefresh?.join()
+            accessoryController.activeRefresh?.join()
         } else foreground(true)
         try {
             collectors?.cancelAndJoin()
@@ -438,7 +443,7 @@ class PrintOwner(
             launch {
                 job.fdmReports.collect { packet ->
                     val reports = packet?.records.orEmpty()
-                    if (packet != null) updateTelemetry(job) { telemetryState.nozzles(reports) }
+                    if (packet != null) updateTelemetry(job) { tuningController.updateNozzles(reports) }
                     if (session === job) mutableFilamentRefill.update { guide ->
                         if (guide == null || !job.state.value.canRefill) null
                         else reports.singleOrNull { it.key == guide.moduleKey }?.let { report ->
@@ -448,10 +453,10 @@ class PrintOwner(
                 }
             }
             launch { job.bedReports.collect { packet ->
-                if (packet != null) updateTelemetry(job) { telemetryState.bed(packet.records) }
+                if (packet != null) updateTelemetry(job) { tuningController.updateBed(packet.records) }
             } }
             launch { job.fanReports.collect { packet ->
-                if (packet != null) updateTelemetry(job) { telemetryState.fans(packet.records) }
+                if (packet != null) updateTelemetry(job) { tuningController.updateFans(packet.records) }
             } }
             launch {
                 var lastPhase: JobPhase? = null
@@ -475,7 +480,7 @@ class PrintOwner(
                         terminalSettled.value = false
                         ++actionVersion
                         updateActionGates()
-                        actions.keys.toList() + listOfNotNull(accessoryRefresh)
+                        actions.keys.toList() + listOfNotNull(accessoryController.activeRefresh)
                     } else null
                     mutableState.value = current
                     if (current.connected && current.phase == JobPhase.WORKING && normalStartPending) {
@@ -495,8 +500,8 @@ class PrintOwner(
                         mutableMachiningTelemetry.value = null
                     if (!current.canRefill) mutableFilamentRefill.value = null
                     if (!current.connected || current.phase !in ACTIVE_PHASES) {
-                        telemetryState.snapshot = null
-                        mutableAccessories.value = PrintAccessories()
+                        tuningController.snapshot = null
+                        accessoryController.clear()
                     }
                     // Transient snapshots must never overwrite a newer durable action intent.
                     if (terminalWriters != null) {
@@ -720,7 +725,7 @@ class PrintOwner(
         // cancelling it first can abort the transport needed by Stop.
         requireNotNull(session).stop()
     }
-    fun refreshTuning() = action(ActionPolicy.SETTINGS) { readTuning() }
+    fun refreshTuning() = tuningController.refresh()
 
     private suspend fun monitorMachining(job: JobSession) = coroutineScope {
         launch {
@@ -783,12 +788,12 @@ class PrintOwner(
             withTimeout(4000) { job.fdmReports.first { packet -> packet?.records?.any { it.key == head.key } == true } }
             head.key
         } else checkNotNull(values) { "Read adjustments before preparing refill" }.moduleKey
-        telemetryState.snapshot = null // A partial write must not leave stale targets presented as confirmed.
+        tuningController.snapshot = null // A partial write must not leave stale targets presented as confirmed.
         val updated = job.prepareFilament(key)
         val active = updated.extruders.singleOrNull { it.activeStatus == 1 }
         check(active != null && active.index in updated.extruders.indices) { "Controller must report one active nozzle" }
         if (session === job && job.state.value.canRefill) {
-            if (values != null) telemetryState.snapshot = values.copy(fdm = updated)
+            if (values != null) tuningController.snapshot = values.copy(fdm = updated)
             check(job.fdmReports.value?.records?.any { it.key == key } == true) { "A valid FDM report is required for refill guidance" }
             val guide = FilamentRefillGuidance(key, active, FilamentRefillStep.HEATING, updated.extruders.size)
             mutableFilamentRefill.value = advanceFilamentGuidance(guide, updated.extruders)
@@ -826,148 +831,20 @@ class PrintOwner(
             withContext(Dispatchers.IO) { mutate(job) }
         }
 
-    fun setWorkSpeed(percent: Int) = setTuning(PrintAdjustment.FEEDRATE, null, percent)
-    fun setFlow(extruder: Int, percent: Int) = setTuning(PrintAdjustment.FLOW, extruder, percent)
-
-    fun setNozzleTemperature(extruder: Int, celsius: Int) = changeAdjustment(
-        validate = { require(extruder in 0 until it.extruders && celsius in it.nozzleRange) },
-        write = { job, previous ->
-            check(job.setNozzleTemperature(previous.moduleKey, Extruder.entries[extruder], celsius) == 0) {
-                "Controller rejected nozzle temperature adjustment"
-            }
-        },
-        refresh = { job, current -> current.copy(fdm = readVerifiedFdm(job, current.moduleKey, current.extruders)) },
-        confirmed = { it.fdm.extruders.single { nozzle -> nozzle.index == extruder }.targetTemperature == celsius.toDouble() })
-
-    fun setBedTemperature(celsius: Int) = changeAdjustment(
-        validate = { require(celsius in 0..110) },
-        write = { job, previous ->
-            check(job.setBedTemperature(previous.bed.key, celsius) == 0) { "Controller rejected bed temperature adjustment" }
-        },
-        refresh = { job, current -> current.copy(bed = readVerifiedBed(job, current.bed.key)) },
-        // Whole-bed heating is capped at 80°C by the source controller; show that actual result.
-        confirmed = { it.bed.zones.single { zone -> zone.index == 0 }.targetTemperature ==
-            if (it.bed.workMode == 1) celsius.coerceAtMost(80) else celsius })
-
-    fun setPartCooling(percent: Int) = changeAdjustment(
-        validate = { require(percent in 0..100) },
-        write = { job, previous ->
-            repeat(previous.extruders) { index ->
-                check(job.setFan(previous.moduleKey, FdmFan.entries[index], percent * 255 / 100) == 0) {
-                    "Controller rejected part cooling adjustment for fan $index"
-                }
-            }
-        },
-        refresh = { job, current -> current.copy(fdm = readVerifiedFdm(job, current.moduleKey, current.extruders)) },
-        confirmed = { actual -> (0 until actual.extruders).all { index ->
-            actual.fdm.fans.single { it.index == index }.speed == percent * 255 / 100
-        } })
-
-    fun setLiveZOffset(extruder: Int, milliunits: Int) = changeAdjustment(
-        validate = { require(extruder in 0 until it.extruders && milliunits in -500..500) },
-        write = { job, previous ->
-            val result = job.setLiveZOffset(previous.moduleKey, Extruder.entries[extruder], FixedPoint(milliunits))
-            check(result == 0) { "Controller rejected live Z offset ($result)" }
-        },
-        refresh = { job, current -> current.copy(liveZ = readVerifiedLiveZ(job, current.moduleKey, current.extruders)) },
-        confirmed = { actual ->
-            // Native stores a float, then truncates float × 1000 for the query.
-            val expected = ((milliunits.toFloat() / 1000f) * 1000f).toInt()
-            FixedPoint.fromUnits(actual.liveZ.single { it.extruder == extruder }.millimeters).milliunits == expected
-        })
-
-    fun setFilamentDetection(enabled: Boolean) = changeAdjustment(
-        validate = {},
-        write = { job, previous ->
-            val result = job.setFilamentDetection(previous.moduleKey, enabled)
-            check(result == 0) { "Controller rejected filament detection setting ($result)" }
-        },
-        refresh = { job, current -> current.copy(filamentDetectionEnabled = job.readFilamentDetection(current.moduleKey)) },
-        confirmed = { it.filamentDetectionEnabled == enabled })
+    fun setWorkSpeed(percent: Int) = tuningController.setWorkSpeed(percent)
+    fun setFlow(extruder: Int, percent: Int) = tuningController.setFlow(extruder, percent)
+    fun setNozzleTemperature(extruder: Int, celsius: Int) = tuningController.setNozzleTemperature(extruder, celsius)
+    fun setBedTemperature(celsius: Int) = tuningController.setBedTemperature(celsius)
+    fun setPartCooling(percent: Int) = tuningController.setPartCooling(percent)
+    fun setLiveZOffset(extruder: Int, milliunits: Int) = tuningController.setLiveZOffset(extruder, milliunits)
+    fun setFilamentDetection(enabled: Boolean) = tuningController.setFilamentDetection(enabled)
 
     /** Optional accessory failures never invalidate core toolhead telemetry. */
-    fun refreshAccessories(): Boolean = synchronized(actionLock) {
-        if (busy.value || closing || !jobSettingsAllowed() || accessoryRefresh?.isActive == true) return@synchronized false
-        val job = requireNotNull(session)
-        accessoryRefresh = scope.launch {
-            try {
-                val current = readAccessories(job)
-                if (session === job && jobSettingsAllowed()) mutableAccessories.value = current
-            } catch (failure: Exception) {
-                ensureActive()
-                if (session === job && jobSettingsAllowed()) mutableAccessories.value = mutableAccessories.value.copy(error = failure.message)
-            }
-        }
-        true
-    }
-
-    private suspend fun readAccessories(job: JobSession): PrintAccessories {
-        val modules = job.query(ReadOnlyCommands.modules())
-        val enclosure = modules.singleOrNull { it.deviceId in ENCLOSURE_DEVICE_IDS }
-        val purifier = modules.singleOrNull { it.deviceId == 7 }
-        val errors = mutableListOf<String>()
-        suspend fun <T> read(module: ModuleInfo?, name: String, command: (Int) -> ReadOnlyRequest<T>): T? {
-            if (module == null) return null
-            return try {
-                check(module.status == 2) { "$name unavailable (status ${module.status})" }
-                job.query(command(module.key))
-            } catch (failure: Exception) {
-                currentCoroutineContext().ensureActive()
-                errors += failure.message ?: "$name query failed"
-                null
-            }
-        }
-        return PrintAccessories(enclosure != null || purifier != null,
-            read(enclosure, "Enclosure", ReadOnlyCommands::enclosureStatus),
-            read(purifier, "Air purifier", ReadOnlyCommands::purifierStatus),
-            errors.takeIf { it.isNotEmpty() }?.joinToString("; "))
-    }
-
-    private fun enclosure(value: PrintAccessories) = checkNotNull(value.enclosure) { value.error ?: "Enclosure unavailable" }
-        .also { check(it.status == 2) { "Enclosure unavailable (status ${it.status})" } }
-    private fun purifier(value: PrintAccessories) = checkNotNull(value.purifier) { value.error ?: "Air purifier unavailable" }
-        .also { check(it.status == 2) { "Air purifier unavailable (status ${it.status})" } }
-
-    fun setEnclosureLight(enabled: Boolean) = changeAccessory(
-        write = { job, current -> job.setEnclosureLight(enclosure(current).key, if (enabled) 100 else 0) },
-        confirmed = { enclosure(it).lightLevel == if (enabled) 100 else 0 })
-    fun setEnclosureFan(enabled: Boolean) = changeAccessory(
-        write = { job, current -> job.setEnclosureFan(enclosure(current).key, if (enabled) 100 else 0) },
-        confirmed = { enclosure(it).fanSpeed == if (enabled) 100 else 0 })
-    fun setPurifierEnabled(enabled: Boolean) = changeAccessory(
-        write = { job, current ->
-            val reported = purifier(current)
-            check(reported.externalPower) { "Air purifier external power is disconnected" }
-            job.setPurifierEnabled(reported.key, enabled)
-        },
-        confirmed = { current ->
-            val reported = purifier(current)
-            check(reported.externalPower) { "Air purifier external power is disconnected" }
-            reported.fanWorking == enabled
-        })
-    fun setPurifierGear(gear: Int) = changeAccessory(
-        write = { job, current ->
-            require(gear in 1..3)
-            job.setPurifierGear(purifier(current).key, PurifierGear.entries[gear])
-        }, confirmed = { purifier(it).fanGear == gear })
-
-    private fun changeAccessory(write: suspend (JobSession, PrintAccessories) -> Int,
-        confirmed: (PrintAccessories) -> Boolean) = action(ActionPolicy.SETTINGS) {
-        check(jobSettingsAllowed())
-        val job = requireNotNull(session)
-        val result = write(job, readAccessories(job))
-        check(result == 0) { "Controller rejected accessory adjustment ($result)" }
-        // Purifier ACK means CAN send accepted; its module feedback arrives asynchronously.
-        repeat(MAX_ACCESSORY_POLL_ATTEMPTS) {
-            check(jobSettingsAllowed()) { "Job changed while waiting for accessory feedback" }
-            val current = readAccessories(job)
-            check(session === job && jobSettingsAllowed()) { "Job changed while reading accessory feedback" }
-            mutableAccessories.value = current
-            if (confirmed(current)) return@action
-            delay(ACCESSORY_POLL_MS)
-        }
-        error("Accessory adjustment timed out waiting for feedback")
-    }
+    fun refreshAccessories(): Boolean = accessoryController.refresh()
+    fun setEnclosureLight(enabled: Boolean) = accessoryController.setEnclosureLight(enabled)
+    fun setEnclosureFan(enabled: Boolean) = accessoryController.setEnclosureFan(enabled)
+    fun setPurifierEnabled(enabled: Boolean) = accessoryController.setPurifierEnabled(enabled)
+    fun setPurifierGear(gear: Int) = accessoryController.setPurifierGear(gear)
 
     private fun JobState.allowsJobSettings() = identity != null && connected && !emergencyStopReported &&
         phase in ACTIVE_PHASES
@@ -982,117 +859,6 @@ class PrintOwner(
             job.state.value.phase in ACTIVE_PHASES) update()
     }
 
-    private suspend fun readVerifiedPercent(job: JobSession, kind: PrintAdjustment, moduleKey: Int, extruders: Int): List<Int> {
-        val label = if (kind == PrintAdjustment.FEEDRATE) "work speed" else "flow"
-        val reply = job.readPercent(kind, moduleKey)
-        check(reply.result == 0) { "Controller rejected $label query (${reply.result})" }
-        val values = requireNotNull(reply.values)
-        check(values.size >= extruders) { "Controller returned incomplete adjustment values" }
-        return values
-    }
-
-    private suspend fun readVerifiedFdm(job: JobSession, moduleKey: Int, extruders: Int): FdmStatus {
-        val fdm = job.query(ReadOnlyCommands.fdmStatus(moduleKey))
-        check((0 until extruders).all { index -> fdm.extruders.any { it.index == index } && fdm.fans.any { it.index == index } }) {
-            "Controller returned incomplete nozzle or fan values"
-        }
-        return fdm
-    }
-
-    private suspend fun readVerifiedBed(job: JobSession, bedKey: Int): BedStatus {
-        val bed = job.query(ReadOnlyCommands.bedStatus(bedKey))
-        check(bed.zones.any { it.index == 0 } && bed.workMode in 0..1) { "Controller returned incomplete bed values" }
-        return bed
-    }
-
-    private suspend fun readVerifiedLiveZ(job: JobSession, moduleKey: Int, extruders: Int) = run {
-        val offsets = job.readLiveZOffsets(moduleKey)
-        check(offsets.result == 0) { "Controller rejected live Z offset query (${offsets.result})" }
-        val liveZ = requireNotNull(offsets.value)
-        check((0 until extruders).all { index -> liveZ.any { it.extruder == index } }) { "Controller returned incomplete Z offsets" }
-        liveZ
-    }
-
-    private suspend fun readTuning(): PrintTuningState = try {
-        check(tuningAllowed()) { "Adjustments require a working or paused connected job" }
-        val job = requireNotNull(session)
-        val modules = job.query(ReadOnlyCommands.modules())
-        mutableAccessories.value = mutableAccessories.value.copy(present = modules.any { it.deviceId in ACCESSORY_DEVICE_IDS })
-        val head = modules.single { it.status == 2 && it.deviceId in FDM_HEAD_IDS }
-        val count = if (head.deviceId == 13) 2 else 1
-        mutableNozzleSlots.value = count
-        job.subscribePrintTelemetry()
-        check(tuningAllowed()) { "Job changed while reading adjustments" }
-        val speed = readVerifiedPercent(job, PrintAdjustment.FEEDRATE, head.key, count)
-        check(tuningAllowed()) { "Job changed while reading adjustments" }
-        val flow = readVerifiedPercent(job, PrintAdjustment.FLOW, head.key, count)
-        check(tuningAllowed()) { "Job changed while reading adjustments" }
-        val fdm = readVerifiedFdm(job, head.key, count)
-        check(tuningAllowed()) { "Job changed while reading adjustments" }
-        val bedModule = modules.single { it.status == 2 && it.deviceId == 515 }
-        val bed = readVerifiedBed(job, bedModule.key)
-        check(tuningAllowed()) { "Job changed while reading adjustments" }
-        val liveZ = readVerifiedLiveZ(job, head.key, count)
-        check(tuningAllowed()) { "Job changed while reading adjustments" }
-        val sensorEnabled = job.readFilamentDetection(head.key)
-        val values = PrintTuningState(head.key, count, speed, flow, fdm, bed, liveZ, sensorEnabled)
-        check(tuningAllowed()) { "Job changed while reading adjustments" }
-        telemetryState.snapshot = values
-        values
-    } catch (failure: Throwable) {
-        telemetryState.snapshot = null
-        throw failure
-    }
-
-    private fun changeAdjustment(validate: (PrintTuningState) -> Unit,
-        write: suspend (JobSession, PrintTuningState) -> Unit,
-        refresh: suspend (JobSession, PrintTuningState) -> PrintTuningState,
-        confirmed: (PrintTuningState) -> Boolean) = action(ActionPolicy.SETTINGS) {
-        check(tuningAllowed()) { "Adjustments require a working or paused connected job" }
-        val previous = checkNotNull(tuning.value) { "Read controller adjustments before changing them" }
-        validate(previous)
-        var failure: Exception? = null
-        val job = requireNotNull(session)
-        try { write(job, previous) }
-        catch (error: Exception) { currentCoroutineContext().ensureActive(); failure = error }
-        // Partial dual-extruder writes also need readback; never present a draft as confirmed.
-        if (tuningAllowed()) {
-            val actual = try {
-                refresh(job, previous).also {
-                    check(tuningAllowed()) { "Job changed while reading adjustments" }
-                    telemetryState.snapshot = it
-                }
-            } catch (readFailure: Throwable) {
-                telemetryState.snapshot = null
-                throw readFailure
-            }
-            if (failure == null) check(confirmed(actual)) { "Controller adjustment readback differs from the requested value" }
-        } else if (failure == null) error("Job changed before adjustment readback")
-        failure?.let { throw it }
-    }
-
-    private fun setTuning(kind: PrintAdjustment, extruder: Int?, percent: Int) = changeAdjustment(
-        validate = {
-            require(percent in kind.operatorRange)
-            require(extruder == null || extruder in 0 until it.extruders)
-        },
-        write = { job, previous ->
-            val targets = if (extruder == null) 0 until previous.extruders else extruder..extruder
-            for (target in targets) {
-                val result = job.setPercent(kind, previous.moduleKey, target, percent)
-                check(result == 0) { "Controller rejected ${kind.name.lowercase()} adjustment for extruder $target ($result)" }
-            }
-        },
-        refresh = { job, current ->
-            val values = readVerifiedPercent(job, kind, current.moduleKey, current.extruders)
-            if (kind == PrintAdjustment.FEEDRATE) current.copy(feedrate = values) else current.copy(flow = values)
-        },
-        confirmed = { actual ->
-            val values = if (kind == PrintAdjustment.FEEDRATE) actual.feedrate else actual.flow
-            val targets = if (extruder == null) 0 until actual.extruders else extruder..extruder
-            targets.all { values[it] == percent }
-        })
-
     /** Recheck under admission lock so a new remote print cannot be closed by stale UI. */
     internal fun closeStopped(expected: JobState): Boolean = synchronized(actionLock) {
         if (busy.value || session?.state?.value != expected || expected.phase != JobPhase.STOPPED) return false
@@ -1106,7 +872,7 @@ class PrintOwner(
         mutableMachiningReview.value = null
         mutableStartReview.value = null
         ++actionVersion
-        val previous = actions.keys.toList() + listOfNotNull(accessoryRefresh, initialization)
+        val previous = actions.keys.toList() + listOfNotNull(accessoryController.activeRefresh, initialization)
         updateActionGates()
         scope.launch {
             try {
@@ -1147,15 +913,14 @@ class PrintOwner(
         collectors = null; session = null; recoveryInfo = null; artifactId = null
         normalStartPending = false
         recordedTerminal = null
-        accessoryRefresh = null
+        accessoryController.reset()
         mutableHasRecord.value = false; mutableRecoveryAvailable.value = false
         mutableDeclineRecoveryAvailable.value = false; mutableRecoveryMode.value = false
         mutableState.value = JobState(); mutableError.value = null
         mutableMachiningTelemetry.value = null
-        telemetryState.snapshot = null
+        tuningController.snapshot = null
         mutableStartReview.value = null
         mutableFilamentRefill.value = null
-        mutableAccessories.value = PrintAccessories()
         clock.restore(0)
         mutableObservedSeconds.value = null; mutableTimeline.value = null
         mutableActiveFile.value = null

@@ -1,7 +1,7 @@
 <vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="VectorRaster"
     xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="1720dp"
-    android:height="1720dp"
+    android:width="430dp"
+    android:height="430dp"
     android:viewportWidth="430"
     android:viewportHeight="430">
     <path android:fillColor="#394F70" android:strokeColor="#6886A5" android:strokeWidth="1" android:strokeLineJoin="round" android:strokeLineCap="round"
