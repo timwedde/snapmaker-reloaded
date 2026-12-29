@@ -20,27 +20,22 @@ struct Native {
     surface: Option<egl::Surface>,
     context: Option<egl::Context>,
     library: *mut c_void,
-    owns_display: bool,
 }
 
 impl Egl {
     /// The ANativeWindow must stay valid and exclusive to this render thread.
-    pub(super) unsafe fn new(window: Option<*mut c_void>) -> Result<Self, String> {
+    pub(super) unsafe fn new(window: *mut c_void) -> Result<Self, String> {
         let display = unsafe { API.get_display(egl::DEFAULT_DISPLAY) }.ok_or("No EGL display")?;
-        // The window owns the display. Its worker is joined before window teardown.
-        if window.is_some() {
-            API.initialize(display).map_err(error)?;
-        }
+        API.initialize(display).map_err(error)?;
         let mut native = Native {
             display,
             surface: None,
             context: None,
             library: std::ptr::null_mut(),
-            owns_display: window.is_some(),
         };
         #[rustfmt::skip]
         let attributes = [
-            egl::SURFACE_TYPE, if window.is_some() {egl::WINDOW_BIT} else {egl::PBUFFER_BIT},
+            egl::SURFACE_TYPE, egl::WINDOW_BIT,
             egl::RENDERABLE_TYPE, egl::OPENGL_ES3_BIT,
             egl::RED_SIZE, 8, egl::GREEN_SIZE, 8, egl::BLUE_SIZE, 8, egl::ALPHA_SIZE, 8,
             egl::NONE,
@@ -59,17 +54,8 @@ impl Egl {
             .map_err(error)?,
         );
         native.surface = Some(
-            match window {
-                Some(ptr) => unsafe {
-                    API.create_window_surface(display, config, ptr.cast(), None)
-                },
-                None => API.create_pbuffer_surface(
-                    display,
-                    config,
-                    &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE],
-                ),
-            }
-            .map_err(error)?,
+            unsafe { API.create_window_surface(display, config, window.cast(), None) }
+                .map_err(error)?,
         );
         API.make_current(display, native.surface, native.surface, native.context)
             .map_err(error)?;
@@ -90,7 +76,6 @@ impl Egl {
             })
         };
         // A window back buffer can lose its contents between sparse UI updates.
-        // Keep one known frame for incremental drawing in both benchmark modes.
         let frame = unsafe {
             let frame = gl.create_framebuffer()?;
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(frame));
@@ -150,9 +135,7 @@ impl Drop for Native {
         if let Some(surface) = self.surface {
             let _ = API.destroy_surface(self.display, surface);
         }
-        if self.owns_display {
-            let _ = API.terminate(self.display);
-        }
+        let _ = API.terminate(self.display);
         if !self.library.is_null() {
             unsafe {
                 libc::dlclose(self.library);

@@ -12,8 +12,6 @@ Run `cargo test --locked` for the UI and parser, and `cargo test --locked --feat
 ARTISAN_GCODE=/path/to/file.gcode cargo test --release --locked --lib benchmark_file -- --ignored --nocapture
 ```
 
-The separate rendering benchmark uses `cargo run --release --locked --features benchmark` or append `-- --offscreen` for uncapped rendering.
-
 ## Android
 
 Install a JDK, Android SDK platform 36, Build Tools and NDK. Set ANDROID_HOME and put kotlinc on PATH or set KOTLIN_HOME. Run from this directory to apply Cortex-A53 settings.

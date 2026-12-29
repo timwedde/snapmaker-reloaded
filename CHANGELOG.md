@@ -8,7 +8,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 - Read measured bed heights from the controller before or after saving an automatic leveling run.
 - Try the Files-first Artisan Panel FDM prototype with Orca thumbnails, print controls, step jogging, filament handling, heated leveling and automatic nozzle calibration. Simulator and controller builds are separate.
-- Benchmark G-code previews and job preparation, or run the separate on-screen and uncapped rendering benchmarks.
+- Benchmark G-code previews and job preparation.
 - Install Reloaded alongside the stock touchscreen app on the Snapmaker Artisan A400.
 - Manage local and USB files, start jobs and monitor 3D printing, laser and CNC workflows.
 - Follow guided bed leveling, nozzle calibration and tool setup.
@@ -30,7 +30,8 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
-- Use OpenGL ES 3.0 for Artisan Panel’s interactive controls and both benchmarks on the touchscreen.
+- Remove the experimental rendering benchmarks from Artisan Panel.
+- Use OpenGL ES 3.0 for Artisan Panel’s interactive controls on the touchscreen.
 - Open Home on first boot. Set the machine name and Wi-Fi network in Settings.
 - Removed the FDM first-use guide. Filament loading and calibration remain available separately.
 - Leave FDM Control immediately while the nozzles and bed turn off in the background.

@@ -1,10 +1,8 @@
-//! Android host for the interactive panel and its GLES benchmark.
+//! Android host for the interactive panel.
 mod draw;
 mod egl;
 
 use crate::{app::State, view};
-#[cfg(feature = "benchmark")]
-use crate::{app::TEST_SECONDS, metrics::Samples, offscreen::animate};
 use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent};
 use glow::HasContext;
 use rune::render::cpu_boot::{attach_text, fill_masks};
@@ -12,8 +10,6 @@ use std::time::{Duration, Instant};
 
 use android_activity::input::{InputEvent, MotionAction};
 use rune::{Runtime, TouchPhase};
-#[cfg(feature = "benchmark")]
-use std::sync::atomic::AtomicBool;
 
 #[link(name = "log")]
 unsafe extern "C" {
@@ -49,7 +45,6 @@ fn runtime(state: State) -> Runtime<State> {
 }
 
 fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>) -> InputStatus {
-    #[cfg(not(feature = "benchmark"))]
     if let InputEvent::KeyEvent(key) = event
         && key.key_code() == android_activity::input::Keycode::Back
     {
@@ -108,7 +103,7 @@ fn window(app: &AndroidApp) -> Result<(egl::Egl, draw::Painter), String> {
             window.height()
         ));
     }
-    let egl = unsafe { egl::Egl::new(Some(window.ptr().as_ptr().cast()))? };
+    let egl = unsafe { egl::Egl::new(window.ptr().as_ptr().cast())? };
     log(unsafe {
         format!(
             "{} {}",
@@ -120,28 +115,12 @@ fn window(app: &AndroidApp) -> Result<(egl::Egl, draw::Painter), String> {
     Ok((egl, painter))
 }
 
-fn suspend(rt: &mut Runtime<State>) {
-    rt.window_focus(false);
-    #[cfg(feature = "benchmark")]
-    if rt.state.test.is_some() || rt.state.worker.is_some() {
-        rt.update(|s, tx| {
-            tx.instant();
-            s.stop();
-            s.join_worker();
-        });
-    }
-}
-
 fn run(app: &AndroidApp) -> Result<(), String> {
-    // Runtime drops first so a cancelled worker releases EGL before the display.
     app.set_window_flags(
         android_activity::WindowManagerFlags::KEEP_SCREEN_ON,
         android_activity::WindowManagerFlags::empty(),
     );
     let mut surface = None;
-    #[cfg(feature = "benchmark")]
-    let mut rt = runtime(State::new());
-    #[cfg(not(feature = "benchmark"))]
     let mut rt = {
         let waker = app.create_waker();
         runtime(State::with_wake(move || waker.wake()))
@@ -159,7 +138,7 @@ fn run(app: &AndroidApp) -> Result<(), String> {
                 result = window(app).map(|w| surface = Some(w));
             }
             PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
-                suspend(&mut rt);
+                rt.window_focus(false);
                 surface = None;
             }
             PollEvent::Main(MainEvent::Destroy) => quit = true,
@@ -169,7 +148,7 @@ fn run(app: &AndroidApp) -> Result<(), String> {
                 if matches!(event, PollEvent::Main(MainEvent::Pause)) {
                     resumed = false;
                 }
-                suspend(&mut rt);
+                rt.window_focus(false);
             }
             PollEvent::Main(MainEvent::InputAvailable) => {
                 if let Ok(mut events) = app.input_events_iter() {
@@ -180,7 +159,7 @@ fn run(app: &AndroidApp) -> Result<(), String> {
         });
         result?;
         if quit {
-            suspend(&mut rt);
+            rt.window_focus(false);
             return Ok(());
         }
         wait = None;
@@ -193,17 +172,8 @@ fn run(app: &AndroidApp) -> Result<(), String> {
         let start = Instant::now();
         let moving = rt.frame(start.duration_since(last).as_secs_f64());
         last = start;
-        #[cfg(feature = "benchmark")]
-        let update = start.elapsed();
         fill_masks(&mut rt.text.atlas, 4);
         unsafe { painter.draw(&egl.gl, &mut rt)? }
-        #[cfg(feature = "benchmark")]
-        if rt.state.test.is_some() {
-            rt.state
-                .samples
-                .borrow_mut()
-                .display_frame(start, update, start.elapsed());
-        }
         egl.swap()?;
         wait = if moving {
             Some(Duration::ZERO)
@@ -212,50 +182,4 @@ fn run(app: &AndroidApp) -> Result<(), String> {
                 .map(|delay| delay.saturating_sub(start.elapsed()))
         };
     }
-}
-
-#[cfg(feature = "benchmark")]
-pub(crate) fn measure(cancel: &AtomicBool) -> Result<crate::metrics::Report, String> {
-    let egl = unsafe { egl::Egl::new(None)? };
-    let gl = &egl.gl;
-    let mut painter = unsafe { draw::Painter::new(gl)? };
-    let mut rt = runtime(State::new());
-    let mut draw = |time: f32| -> Result<(), String> {
-        crate::offscreen::check(cancel)?;
-        rt.update(|s, tx| animate(s, tx, time));
-        rt.frame(1. / 60.);
-        fill_masks(&mut rt.text.atlas, 4);
-        unsafe { painter.draw(gl, &mut rt) }
-    };
-    for _ in 0..8 {
-        draw(0.)?
-    }
-    unsafe { gl.finish() };
-    let mut samples = Samples::default();
-    let start = Instant::now();
-    let mut pending = None;
-    while start.elapsed().as_secs_f32() < TEST_SECONDS {
-        let now = Instant::now();
-        draw(now.duration_since(start).as_secs_f32())?;
-        samples.frame(now, Some(now.elapsed().as_secs_f64() * 1000.));
-        // Keep at most two draws in flight and include the final drain in throughput.
-        unsafe {
-            let fence = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0)?;
-            gl.flush();
-            if let Some(previous) = pending.replace(fence) {
-                let status = gl.client_wait_sync(previous, 0, 1_000_000_000);
-                gl.delete_sync(previous);
-                if !matches!(status, glow::ALREADY_SIGNALED | glow::CONDITION_SATISFIED) {
-                    return Err(format!("GPU wait failed {status:#x}"));
-                }
-            }
-        }
-    }
-    unsafe {
-        gl.finish();
-        if let Some(last) = pending {
-            gl.delete_sync(last)
-        }
-    }
-    Ok(samples.finish(start.elapsed()))
 }
