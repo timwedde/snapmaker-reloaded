@@ -28,6 +28,8 @@ Install JDK 27, a C++17 compiler and the Android SDK packages listed in the work
 
 CI checks that the optimized APK has application ID `dev.snapmaker.reloaded` and its version matches the tag. Only the controller images are compared byte for byte. Debug APKs use a local debug key and stay out of the release. The optimized APK requires the appliance platform signature for privileged access.
 
+For a local ADB deployment, [install the signed APK with its ART baseline profile](touchscreen/README.md#install-a-local-release-with-its-art-baseline-profile) and verify compilation on the touchscreen.
+
 ## Signing and verification
 
 The machine APK uses the same public AOSP test certificate as the Artisan Android 10 platform. [sign-apk.sh](packaging/sign-apk.sh) downloads both files from a pinned AOSP revision, checks their hashes, aligns the APK, signs it with Android Build Tools 37.0.0 and verifies the signer, application ID and embedded release key. The public platform key grants device compatibility. Anyone can use it, so it cannot establish who built the APK.

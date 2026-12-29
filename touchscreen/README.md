@@ -75,16 +75,36 @@ Machine builds need the appliance platform signature for privileged access. The 
 
 ## On-Device Deployment & Stock Handover
 
-Confirm the machine is **idle** first. Replace `<serial>` with the current ADB target:
+Confirm the machine is **idle** with an empty planner queue in Settings → About Machine → More → Overview. Run `adb devices -l` and use the listed serial, including the mDNS name if connected automatically.
 
-```sh
-adb -s <serial> install -r app/build/outputs/apk/machine/release/app-machine-release-platform.apk
-adb -s <serial> shell am start -n dev.snapmaker.reloaded/.touchscreen.MainActivity
-adb -s <serial> shell pidof com.snapmaker.fabscreena400   # Verify stock stopped
+### Install a local release with its ART baseline profile
 
-# Restore stock when finished:
-adb -s <serial> shell am force-stop dev.snapmaker.reloaded   # Or .benchmark if testing benchmark
-adb -s <serial> shell am start -n com.snapmaker.fabscreena400/com.snapmaker.fabscreena400.module.home.MainActivity
+The release APK embeds the [baseline rules](app/src/main/baseline-prof.txt) compiled into `assets/dexopt/baseline.prof`. For [profile-guided compilation during ADB installation](https://developer.android.com/topic/performance/baselineprofiles/manually-create-measure), install the matching dex metadata (`.dm`) alongside the signed APK. A plain `adb install -r` omits this step.
+
+Run in Bash from `touchscreen/` after replacing the serial. Gradle lists the Android 10 (API 29) profile under the API 28–30 entry in `output-metadata.json`. Use the same build for both files and give them matching base names.
+
+```bash
+serial='<serial>'
+dir=app/build/outputs/apk/machine/release
+base="$dir/app-machine-release-platform"
+./gradlew --no-parallel verifyRelease &&
+  ../packaging/sign-apk.sh "$dir/app-machine-release-unsigned.apk" "$base.apk" &&
+  cp "$dir/baselineProfiles/1/app-machine-release-unsigned.dm" "$base.dm" &&
+  adb -s "$serial" install-multiple -r "$base.apk" "$base.dm" &&
+  adb -s "$serial" shell am start -n dev.snapmaker.reloaded/.touchscreen.MainActivity
+adb -s "$serial" shell dumpsys package dev.snapmaker.reloaded | grep 'status='
+adb -s "$serial" shell pidof com.snapmaker.fabscreena400
+```
+
+Look for `arm: [status=speed-profile] [reason=install-dm]` immediately after installation. The stock app should have no PID. Verify Reloaded is connected and idle in Overview.
+
+### Restore the stock app
+
+With the printer idle, use the same serial in Bash.
+
+```bash
+adb -s "$serial" shell am force-stop dev.snapmaker.reloaded
+adb -s "$serial" shell am start -n com.snapmaker.fabscreena400/com.snapmaker.fabscreena400.module.home.MainActivity
 ```
 
 ## Testing & Regression Policy
