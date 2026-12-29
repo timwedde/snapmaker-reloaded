@@ -35,7 +35,6 @@ class MachinePrintWorkflowTest {
     private val fixture = object : ExternalResource() {
         override fun before() {
             val app = ApplicationProvider.getApplicationContext<Application>()
-            app.getSharedPreferences("welcome", 0).edit().putBoolean("complete", true).apply()
             service = Robolectric.buildService(MachinePrintServiceTest.TestPrintService::class.java).create()
             service.get().emergencyButtonPressed = false
             shadowOf(app).setComponentNameAndServiceForBindService(

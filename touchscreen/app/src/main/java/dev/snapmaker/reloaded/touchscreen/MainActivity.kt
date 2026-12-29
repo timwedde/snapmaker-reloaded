@@ -7,7 +7,6 @@ import dev.snapmaker.reloaded.touchscreen.machining.*
 import dev.snapmaker.reloaded.touchscreen.remote.*
 import dev.snapmaker.reloaded.touchscreen.settings.*
 import androidx.activity.ComponentActivity
-import androidx.core.content.edit
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -15,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import dev.snapmaker.reloaded.touchscreen.jobs.JobLibraryViewModel
@@ -119,8 +117,6 @@ class MainActivity : ComponentActivity() {
     private fun HomePage(active: Boolean, pages: SaveableStateHolder, settings: AndroidSettingsOwner,
         luban: LubanOwner?, importing: Boolean, navigate: (AppPage) -> Unit,
         openSettings: (SettingsSection) -> Unit, openSetup: (String) -> Unit) {
-        val welcome = remember { getSharedPreferences("welcome", MODE_PRIVATE) }
-        var firstUse by remember { mutableStateOf(!Connections.simulated && !welcome.getBoolean("complete", false)) }
         var offered by rememberSaveable { mutableStateOf<String?>(null) }
         val job = if (active) rememberHomeJob() else null
         val allowed = active && !importing && (application as ArtisanApplication).emergency.state
@@ -129,7 +125,7 @@ class MainActivity : ComponentActivity() {
             luban?.server?.state?.collectProjectedWithLifecycle { it.client != null }?.value != true &&
             luban?.server?.approvals?.request?.collectProjectedWithLifecycle { it != null }?.value != true
         val target = if (active) model.state.collectProjectedWithLifecycle { it.idleGuide() }.value else null
-        val offer = !Connections.simulated && idle && !firstUse && target != null && target.key != offered
+        val offer = !Connections.simulated && idle && target != null && target.key != offered
         fun openGuide(guide: HomeGuide) {
             if (model.state.value.idleGuide()?.key != guide.key || job == null ||
                 job.owner.busy.value || job.owner.hasRecord.value || job.owner.recoveryMode.value) return
@@ -138,38 +134,20 @@ class MainActivity : ComponentActivity() {
         }
 
         if (active) pages.SaveableStateProvider(AppPage.HOME) {
-            if (firstUse) {
-                // Restored and remote jobs take precedence over first-use guidance.
-                val busy = job?.owner?.busy?.collectAsStateWithLifecycle()?.value
-                val retained = job?.owner?.hasRecord?.collectAsStateWithLifecycle()?.value
-                when {
-                    retained == true -> LaunchedEffect(Unit) { firstUse = false }
-                    busy == false -> ArtisanWelcome(settings) { guide ->
-                        welcome.edit { putBoolean("complete", true) }
-                        firstUse = false
-                        offered = target?.key
-                        if (guide && target != null && idle) openGuide(target)
-                    }
-                    else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
-            } else {
-                val name by settings.state.collectProjectedWithLifecycle { it.machineName }
-                val headId by model.state.collectProjectedWithLifecycle { it.snapshot?.modules?.activeHead()?.deviceId }
-                val jobs = if (job?.state?.identity != null) files.state.collectProjectedWithLifecycle { it.jobs }.value
-                    else emptyList()
-                HomeScreen(name, luban, jobs, headId, job, allowed,
-                    control = { navigate(AppPage.CONTROL) }, calibration = { navigate(AppPage.CALIBRATION) },
-                    settings = { openSettings(SettingsSection.WIFI) }, about = { openSettings(SettingsSection.ABOUT) },
-                    start = { navigate(AppPage.FILES) }, assistance = { openSettings(SettingsSection.MODULES) })
-            }
+            val name by settings.state.collectProjectedWithLifecycle { it.machineName }
+            val headId by model.state.collectProjectedWithLifecycle { it.snapshot?.modules?.activeHead()?.deviceId }
+            val jobs = if (job?.state?.identity != null) files.state.collectProjectedWithLifecycle { it.jobs }.value
+                else emptyList()
+            HomeScreen(name, luban, jobs, headId, job, allowed,
+                control = { navigate(AppPage.CONTROL) }, calibration = { navigate(AppPage.CALIBRATION) },
+                settings = { openSettings(SettingsSection.WIFI) }, about = { openSettings(SettingsSection.ABOUT) },
+                start = { navigate(AppPage.FILES) }, assistance = { openSettings(SettingsSection.MODULES) })
         }
         if (offer) key(target.key) {
             HomeGuidePrompt(target, dismiss = { offered = target.key }, open = { openGuide(target) })
         }
         // Keep dismissal tied to the laser identity across page changes.
-        LaserUnlockPrompt(model, allowed = idle && !firstUse && !offer)
+        LaserUnlockPrompt(model, allowed = idle && !offer)
     }
 
     @Composable

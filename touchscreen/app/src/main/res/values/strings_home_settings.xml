@@ -95,7 +95,6 @@
     <string name="settings_failure">Could not save this setting. Try again.</string>
     <string name="settings_dismiss">Dismiss</string>
     <string name="settings_machine_name">Machine Name</string>
-    <string name="settings_machine_name_help">Up to 32 characters. Luban uses this name. The characters @ and | are not allowed. Tap Done to save.</string>
     <string name="settings_wifi_permission">Allow Wi-Fi access to see available networks.</string>
     <string name="settings_wifi_password_length">8–63 characters</string>
     <string name="settings_wifi_encrypted">Password required</string>

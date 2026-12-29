@@ -9,7 +9,7 @@ Independent English-only Kotlin/Compose touchscreen application (**1.0.0 / versi
 
 Edit the Android vectors in `app/src/main/res/drawable` and `app/src/machine/res/drawable` directly. Their `pathData` uses SVG path syntax. Many resource names keep the `stock_` prefix to identify the corresponding control in the reference UI.
 
-Standard icons use [Lucide](https://lucide.dev/) 1.96.0 with [license notices packaged in the APK](app/src/main/assets/licenses/lucide.txt). Machine controls and technical illustrations use custom paths. Check the instructional drawings against the physical setup before release. Home and Welcome use animated gradients. The filament, hotend and CNC origin guides use native vector animations. The five Soft sound effects use the samples generated on a paid ElevenLabs subscription with the existing event names. Verify volume and emergency alarm audibility on the physical touchscreen.
+Standard icons use [Lucide](https://lucide.dev/) 1.96.0 with [license notices packaged in the APK](app/src/main/assets/licenses/lucide.txt). Machine controls and technical illustrations use custom paths. Check the instructional drawings against the physical setup before release. Home uses a cached gradient background. The filament, hotend and CNC origin guides use native vector animations. The five Soft sound effects use the samples generated on a paid ElevenLabs subscription with the existing event names. Verify volume and emergency alarm audibility on the physical touchscreen.
 
 Large drawables keep their layout dimensions and use per-resource `VectorRaster` exceptions to Android lint's 200 dp icon guideline. Check rendering latency on the Artisan when changing these illustrations, especially on the Home and job screens.
 

@@ -23,7 +23,7 @@ internal fun resetRemoteSettings(files: Path) {
 @Suppress("DEPRECATION")
 internal fun resetTouchscreen(app: ArtisanApplication) {
     resetRemoteSettings(app.filesDir.toPath())
-    for (name in listOf("welcome", "developer", "machine-name", "wifi-passwords", "bed-leveling",
+    for (name in listOf("developer", "machine-name", "wifi-passwords", "bed-leveling",
         "nozzle-calibration", "machining-setup", "camera-references")) {
         check(app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit())
     }

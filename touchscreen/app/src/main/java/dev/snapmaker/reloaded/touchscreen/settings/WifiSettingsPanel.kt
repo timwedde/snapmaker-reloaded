@@ -22,7 +22,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.snapmaker.reloaded.touchscreen.R
 
 @Composable
-fun WifiSettingsPanel(owner: WifiSettingsOwner = viewModel(), welcome: Boolean = false) {
+fun WifiSettingsPanel(owner: WifiSettingsOwner = viewModel()) {
     val state by owner.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), owner::permissionResult)
@@ -40,7 +40,7 @@ fun WifiSettingsPanel(owner: WifiSettingsOwner = viewModel(), welcome: Boolean =
     }
     Column {
         val wifiLabel = stringResource(R.string.settings_wifi)
-        if (!welcome || state.enabled == false) StockSettingsHeader(wifiLabel, startPadding = 68.dp, dividerBelow = true) {
+        StockSettingsHeader(wifiLabel, startPadding = 68.dp, dividerBelow = true) {
             StockSettingsSwitch(wifiLabel, state.enabled == true,
                 enabled = state.enabled != null && !state.permissionRequired, onChange = owner::setEnabled)
         }
@@ -57,12 +57,12 @@ fun WifiSettingsPanel(owner: WifiSettingsOwner = viewModel(), welcome: Boolean =
             }, Modifier.padding(start = 48.dp)) { Text(stringResource(R.string.fw_retry)) }
         }
         val connected = state.accessPoints.firstOrNull { it.ssid == state.connected }
-        connected?.let { NetworkRow(it, true, false, welcome) { owner.select(it) } }
-        if (!welcome && state.enabled == true) {
+        connected?.let { NetworkRow(it, true, false) { owner.select(it) } }
+        if (state.enabled == true) {
             Box(Modifier.fillMaxWidth().height(if (connected == null) 114.dp else 82.dp)) {
                 Row(Modifier.align(Alignment.BottomStart).padding(start = 68.dp, bottom = 36.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.welcome_network), color = Color(0xFF6E6E6E), fontSize = 20.sp)
+                    Text(stringResource(R.string.settings_wifi_choose), color = Color(0xFF6E6E6E), fontSize = 20.sp)
                     if (state.scanning) Box(Modifier.padding(start = 24.dp).size(45.dp, 28.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.requiredSize(45.dp), color = Color.White,
                             trackColor = Color(0x33FFFFFF), strokeWidth = 4.dp)
@@ -72,7 +72,7 @@ fun WifiSettingsPanel(owner: WifiSettingsOwner = viewModel(), welcome: Boolean =
             }
         }
         state.accessPoints.filter { it.ssid != connected?.ssid }.forEach { ap ->
-            NetworkRow(ap, false, ap.ssid == state.connecting, welcome) { owner.select(ap) }
+            NetworkRow(ap, false, ap.ssid == state.connecting) { owner.select(ap) }
         }
     }
     state.selected?.takeIf { it.encrypted }?.let { ap ->
@@ -83,23 +83,22 @@ fun WifiSettingsPanel(owner: WifiSettingsOwner = viewModel(), welcome: Boolean =
 }
 
 @Composable
-private fun NetworkRow(ap: WifiAccessPoint, connected: Boolean, connecting: Boolean, welcome: Boolean, select: () -> Unit) {
+private fun NetworkRow(ap: WifiAccessPoint, connected: Boolean, connecting: Boolean, select: () -> Unit) {
     Surface(onClick = select, enabled = !connected && !connecting, color = Color.Transparent) {
-        Row(Modifier.fillMaxWidth().height(if (welcome) 81.dp else 100.dp).padding(end = if (welcome) 58.dp else 48.dp),
+        Row(Modifier.fillMaxWidth().height(100.dp).padding(end = 48.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(68.dp), contentAlignment = Alignment.Center) {
-                if (connected) Icon(painterResource(if (welcome) R.drawable.ic_green_suc_126x126 else R.drawable.stock_settings_blue_tick),
+                if (connected) Icon(painterResource(R.drawable.stock_settings_blue_tick),
                     null, Modifier.fillMaxSize(), tint = Color.Unspecified)
-                if (connecting) CircularProgressIndicator(Modifier.size(if (welcome) 44.dp else 52.dp),
-                    color = if (welcome) Color(0xFFC4C5CC) else Color.White, strokeWidth = 4.dp)
+                if (connecting) CircularProgressIndicator(Modifier.size(52.dp),
+                    color = Color.White, strokeWidth = 4.dp)
             }
-            Text(ap.ssid, Modifier.weight(1f).then(if (welcome) Modifier.padding(start = 7.dp, end = 10.dp) else Modifier),
-                fontSize = 28.sp, color = if (connected && !welcome) Color.White else Color(0xFFC9C9C9),
+            Text(ap.ssid, Modifier.weight(1f),
+                fontSize = 28.sp, color = if (connected) Color.White else Color(0xFFC9C9C9),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(painterResource(if (ap.encrypted) R.drawable.stock_wifi_lock else R.drawable.stock_wifi_open),
                 stringResource(if (ap.encrypted) R.string.settings_wifi_encrypted else R.string.settings_wifi_open),
                 Modifier.size(68.dp), tint = Color.Unspecified)
-            if (welcome) Spacer(Modifier.width(5.dp))
             Icon(painterResource(when {
                 ap.signal >= -75 -> R.drawable.stock_settings_signal_good
                 ap.signal >= -85 -> R.drawable.stock_settings_signal_fair
