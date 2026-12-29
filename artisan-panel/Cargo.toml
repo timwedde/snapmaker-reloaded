@@ -1,0 +1,20 @@
+[package]
+name = "artisan-panel"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rune-codecs = { git = "https://github.com/anomalyco/rune", rev = "518873b6755564c9703e87b35865b14931af9c82" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "518873b6755564c9703e87b35865b14931af9c82", default-features = false, features = [
+    "full-runtime", "text-full", "embedded-fonts", "direct-metal", "direct-vulkan",
+    "uber-shaders", "retained-paint", "png"
+] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "518873b6755564c9703e87b35865b14931af9c82", default-features = false, features = ["devtools"] }
+
+[profile.dev]
+debug = 0
