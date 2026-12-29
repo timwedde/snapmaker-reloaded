@@ -41,6 +41,7 @@ dependencies = [
  "khronos-egl",
  "libc",
  "md-5",
+ "memchr",
  "rune",
  "rune-codecs",
  "rune-paint",

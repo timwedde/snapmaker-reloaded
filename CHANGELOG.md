@@ -30,7 +30,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
-- Prepare prints faster by hashing the original G-code while validating and indexing the print copy.
+- Prepare prints faster with parallel G-code validation. Skip comments and blank lines when sending commands and calculating print progress.
 - Remove the experimental rendering benchmarks from Artisan Panel.
 - Use OpenGL ES 3.0 for Artisan Panel’s interactive controls on the touchscreen.
 - Open Home on first boot. Set the machine name and Wi-Fi network in Settings.

@@ -4,20 +4,44 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 #[derive(Default)]
 pub(super) struct Parser {
     info: Info,
+    preparing: bool,
     tool_name: Option<String>,
     thumbnail: Option<String>,
     pub(super) executable: bool,
     usage: Vec<f32>,
-    temperatures: [Option<u16>; 2],
     filament: Option<f32>,
 }
 
 impl Parser {
-    pub(super) fn line(&mut self, line: &str, command: &str) -> Result<(), String> {
+    #[cfg(any(feature = "machine", test))]
+    pub(super) fn for_print() -> Self {
+        Self {
+            preparing: true,
+            ..Self::default()
+        }
+    }
+
+    #[cfg(any(feature = "machine", test))]
+    pub(super) fn merge(&mut self, other: Self) -> Result<(), String> {
+        self.executable |= other.executable;
+        if let Some(name) = other.tool_name {
+            if self.tool_name.as_ref().is_some_and(|old| old != &name) {
+                return Err("Conflicting print toolhead".into());
+            }
+            self.tool_name = Some(name);
+            self.info.tool = other.info.tool;
+        }
+        self.info.nozzle = self.info.nozzle.max(other.info.nozzle);
+        self.info.bed = self.info.bed.max(other.info.bed);
+        Ok(())
+    }
+
+    /// Return whether this line belongs in the controller stream.
+    pub(super) fn line(&mut self, line: &str, command: &str) -> Result<bool, String> {
         if matches!(command.as_bytes(), [b'G' | b'g', b'0'..=b'9', ..]) {
             self.thumbnail = None;
             self.executable = true;
-            return Ok(());
+            return Ok(true);
         }
         let command = command.trim();
         if !command.is_empty() {
@@ -29,7 +53,7 @@ impl Parser {
             });
             let bytes = command.as_bytes();
             if bytes.len() < 2 || !bytes[1].is_ascii_digit() {
-                return Ok(());
+                return Ok(true);
             }
             let code = bytes[0].to_ascii_uppercase();
             self.executable |= matches!(code, b'G' | b'M' | b'T');
@@ -40,17 +64,17 @@ impl Parser {
                     .unwrap();
                 match digits.parse::<u16>() {
                     Ok(3 | 4) => return Err("Spindle or laser command in print file".into()),
-                    Ok(104 | 109) => target(&mut self.temperatures[0], command),
-                    Ok(140 | 190) => target(&mut self.temperatures[1], command),
+                    Ok(104 | 109) => target(&mut self.info.nozzle, command),
+                    Ok(140 | 190) => target(&mut self.info.bed, command),
                     _ => {}
                 }
             }
-            return Ok(());
+            return Ok(true);
         }
         let Some(text) = line.trim_start().strip_prefix(';').map(str::trim) else {
-            return Ok(());
+            return Ok(false);
         };
-        if text.starts_with("thumbnail begin ") {
+        if !self.preparing && text.starts_with("thumbnail begin ") {
             self.thumbnail = Some(String::new());
         } else if text == "thumbnail end" {
             if let Some(data) = self.thumbnail.take() {
@@ -64,10 +88,15 @@ impl Parser {
             }
         } else if let Some((key, value)) = text.split_once([':', '=']) {
             let value = value.trim();
-            if key.len() > 80 {
-                return Ok(());
-            }
-            match key.trim().to_ascii_lowercase().as_str() {
+            // Slicers emit thousands of short keys. Normalize them on the stack.
+            let mut buf = [0; 80];
+            let key = key.trim();
+            let Some(normalized) = buf.get_mut(..key.len()) else {
+                return Ok(false);
+            };
+            normalized.copy_from_slice(key.as_bytes());
+            normalized.make_ascii_lowercase();
+            match str::from_utf8(normalized).unwrap() {
                 "header_type"
                     if !value.eq_ignore_ascii_case("3dp") && !value.eq_ignore_ascii_case("fdm") =>
                 {
@@ -89,6 +118,13 @@ impl Parser {
                         _ => None,
                     };
                 }
+                "extruder 0 print temperature"
+                | "extruder 1 print temperature"
+                | "nozzle_temperature(°c)" => peak(&mut self.info.nozzle, value),
+                "bed temperature" | "build_plate_temperature(°c)" => {
+                    peak(&mut self.info.bed, value)
+                }
+                _ if self.preparing => {}
                 "time"
                 | "estimated_time(s)"
                 | "estimated print time"
@@ -109,12 +145,6 @@ impl Parser {
                 {
                     self.info.material = Some(value.to_owned())
                 }
-                "extruder 0 print temperature"
-                | "extruder 1 print temperature"
-                | "nozzle_temperature(°c)" => peak(&mut self.info.nozzle, value),
-                "bed temperature" | "build_plate_temperature(°c)" => {
-                    peak(&mut self.info.bed, value)
-                }
                 "thumbnail" => self.png(
                     value
                         .strip_prefix("data:image/png;base64,")
@@ -123,7 +153,7 @@ impl Parser {
                 _ => {}
             }
         }
-        Ok(())
+        Ok(false)
     }
 
     fn png(&mut self, data: &str) {
@@ -164,8 +194,6 @@ impl Parser {
                 );
             }
         }
-        self.info.nozzle = self.info.nozzle.max(self.temperatures[0]);
-        self.info.bed = self.info.bed.max(self.temperatures[1]);
         self.info.grams = self.info.grams.or(self.filament);
         Ok(self.info)
     }
