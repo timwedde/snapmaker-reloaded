@@ -1,4 +1,7 @@
 use std::path::PathBuf;
+
+pub const JOG_STEPS: [f32; 4] = [0.1, 1., 10., 100.];
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "machine"), allow(dead_code))]
 pub enum Phase {

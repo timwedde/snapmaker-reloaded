@@ -370,7 +370,7 @@ impl Session<'_> {
             }
             Home => self.home()?,
             Jog { axis, mm } => {
-                if axis > 2 || !matches!(mm.abs(), 0.1 | 1.0 | 10.0 | 50.0) {
+                if axis > 2 || !crate::machine::JOG_STEPS.contains(&mm.abs()) {
                     return Err("Invalid jog step".into());
                 }
                 self.idle()?;

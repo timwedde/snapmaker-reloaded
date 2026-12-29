@@ -43,7 +43,7 @@ android/install.sh
 adb shell am start -n dev.snapmaker.artisanpanel.machine/.LaunchActivity
 ```
 
-Open local files from `/sdcard/Android/data/dev.snapmaker.artisanpanel.machine/files/Gcode` or browse a FAT32 USB drive. Startup checks telemetry and restores enclosure lights to 100%. Controls require the matching Reloaded controller with a clear versioned fault report. Tap **Read only** for details. Startup and idle connections retry automatically. An interrupted job or unconfirmed action requires operator review.
+Open local files from `/sdcard/Android/data/dev.snapmaker.artisanpanel.machine/files/Gcode` or browse a FAT32 USB drive. Startup checks telemetry and restores enclosure lights to 100%. Controls require the matching Reloaded controller with a clear versioned fault report. If controls are locked, select a file and tap **Why are controls locked?** for details. Startup and idle connections retry automatically. An interrupted job or unconfirmed action requires operator review.
 
 Keep the panel in the foreground during a print. Android process death interrupts streaming and the panel cannot recover a saved job. To return to Reloaded while idle, run
 

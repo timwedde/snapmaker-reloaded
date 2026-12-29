@@ -1,4 +1,5 @@
 use super::*;
+use crate::machine::JOG_STEPS;
 
 fn divider() -> El {
     el().w_full().h(1.).fill(c(RAISED))
@@ -41,9 +42,8 @@ pub(super) fn movement(s: &State, w: f32, h: f32) -> El {
     ));
 
     let width = w - 392. - 16.;
-    let steps = [0.1, 1., 10., 50.];
     let mut selector = row().w_full().gap(8.);
-    for (i, mm) in steps.into_iter().enumerate() {
+    for (i, mm) in JOG_STEPS.into_iter().enumerate() {
         selector = selector.child(button(
             format!("step-{i}"),
             format!("{mm} mm"),
@@ -54,7 +54,7 @@ pub(super) fn movement(s: &State, w: f32, h: f32) -> El {
             move |s| s.step = i,
         ));
     }
-    let step = steps[s.step];
+    let step = JOG_STEPS[s.step];
     let jog = |axis, name: &str, sign: f32| {
         let size = if axis == 2 { 112. } else { 104. };
         button(
@@ -95,21 +95,10 @@ pub(super) fn movement(s: &State, w: f32, h: f32) -> El {
         .child(jog(2, "Z+", 1.))
         .child(label("Height", 19., 550., MUTED))
         .child(jog(2, "Z−", -1.));
-    let hint = if homed {
-        "Tap to move one step"
-    } else {
-        "Home all axes to unlock jog controls"
-    };
     let controls = card(width, h)
         .gap(18.)
         .child(label("Jog controls", 26., 700., WHITE))
         .child(selector)
-        .child(
-            row()
-                .w_full()
-                .center()
-                .child(label(hint, 19., 550., ACCENT)),
-        )
         .child(
             row()
                 .w_full()
@@ -173,7 +162,7 @@ pub(super) fn filament(s: &State, w: f32, h: f32) -> El {
             row()
                 .w_full()
                 .h(76.)
-                .center_y()
+                .center()
                 .gap(10.)
                 .child(icon("M4 12l5 5L20 6", 24., MINT))
                 .child(label("Active nozzle", 21., 650., MINT)),

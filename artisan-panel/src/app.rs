@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::{
     path::PathBuf,
     sync::mpsc::{self, Receiver},
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,6 +74,8 @@ pub struct State {
     pub draft: u16,
     pub fresh: bool,
     pub usb: bool,
+    pub usb_available: bool,
+    next_usb_check: Instant,
     pub waiting_for_storage: bool,
     pub dir: PathBuf,
     pub files: Vec<Entry>,
@@ -113,6 +116,23 @@ fn library(usb: bool) -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(if usb { "USB" } else { "Gcode" }))
 }
+const USB_INTERVAL: Duration = Duration::from_secs(1);
+
+fn usb_available() -> bool {
+    let root = library(true);
+    // The Artisan keeps /mnt/media_rw even when the last drive is removed.
+    // On desktop the configured directory itself represents a drive.
+    let Ok(entries) = root.read_dir() else {
+        return false;
+    };
+    !cfg!(target_os = "android")
+        || entries.flatten().any(|entry| {
+            !entry.file_name().as_encoded_bytes().starts_with(b".")
+                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+                && entry.path().read_dir().is_ok()
+        })
+}
+
 impl State {
     pub fn new() -> Self {
         Self::with_wake(|| {})
@@ -162,6 +182,8 @@ impl State {
             draft: 0,
             fresh: true,
             usb: false,
+            usb_available: usb_available(),
+            next_usb_check: Instant::now() + USB_INTERVAL,
             waiting_for_storage: false,
             dir: Default::default(),
             files: vec![],
@@ -322,6 +344,24 @@ impl State {
     }
     pub(crate) fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
         let mut dirty = false;
+        // Only watch removable storage while browsing. A running job owns its snapshot.
+        if self.page == 0 && self.status.phase == Phase::Idle && !self.status.busy {
+            let now = Instant::now();
+            if now >= self.next_usb_check {
+                self.next_usb_check = now + USB_INTERVAL;
+                let available = usb_available();
+                dirty = self.usb_available != available;
+                self.usb_available = available;
+                if self.usb && (!available || !library(true).join(&self.dir).is_dir()) {
+                    if self.modal == Some(Modal::Zone) {
+                        self.modal = None;
+                    }
+                    self.browse(false, PathBuf::new());
+                    dirty = true;
+                }
+            }
+            tx.wake_after(self.next_usb_check.saturating_duration_since(now));
+        }
         if self.waiting_for_storage {
             if !self.status.busy && local_storage_ready() {
                 self.browse(false, PathBuf::new());
@@ -332,14 +372,14 @@ impl State {
                 ));
                 dirty = true;
             } else {
-                tx.wake_after(std::time::Duration::from_millis(250));
+                tx.wake_after(Duration::from_millis(250));
             }
         }
         if let Some(rx) = &self.loading {
             match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => {
                     #[cfg(not(target_os = "android"))]
-                    tx.wake_after(std::time::Duration::from_millis(16));
+                    tx.wake_after(Duration::from_millis(16));
                 }
                 result => {
                     self.loading = None;
@@ -364,7 +404,7 @@ impl State {
                 dirty = true
             }
             #[cfg(not(target_os = "android"))]
-            tx.wake_after(std::time::Duration::from_millis(if self.status.busy {
+            tx.wake_after(Duration::from_millis(if self.status.busy {
                 45
             } else {
                 200
@@ -422,9 +462,7 @@ mod tests {
         let mut rt = Runtime::new(state, view::view, (1280., 800.), Env::new(true, 1.));
         rt.poll = Some(State::poll);
         while rt.state.loading.is_some() {
-            events
-                .recv_timeout(std::time::Duration::from_secs(2))
-                .unwrap();
+            events.recv_timeout(Duration::from_secs(2)).unwrap();
             rt.frame(0.016);
         }
         assert_eq!(rt.state.info.as_ref().unwrap().name, "b.gcode");
@@ -474,11 +512,12 @@ mod tests {
             "files",
             "Move",
             "home",
+            "step-3",
             "jog-X+",
         ] {
             tap(&mut rt, k)
         }
-        assert_eq!(rt.state.status.xyz.unwrap()[0], 1.);
+        assert_eq!(rt.state.status.xyz.unwrap()[0], 100.);
     }
     #[test]
     fn filament_actions_follow_the_selected_nozzle_and_measured_temperature() {

@@ -32,6 +32,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Enlarge Artisan Panel navigation, show USB only when available, and simplify the file list, print and filament controls. The largest jog step is now 100 mm.
 - Turn off the startup video and sound by default on fresh Artisan Panel installs. Updates preserve your preference.
 
 - Start Artisan Panel during Android Direct Boot and load local G-code as soon as storage mounts.

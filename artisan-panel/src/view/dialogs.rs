@@ -51,7 +51,8 @@ pub(super) fn dialog(s: &State) -> Option<El> {
                     move |s| s.start_job(whole),
                 ))
             }
-            panel("Choose a heating zone", 284.)
+            let limited = bed.is_some_and(|t| t > 80);
+            let zone = panel("Choose a heating zone", if limited { 284. } else { 246. })
                 .child(label(
                     bed.map_or_else(
                         || "Bed target from G-code".into(),
@@ -61,17 +62,12 @@ pub(super) fn dialog(s: &State) -> Option<El> {
                     550.,
                     MUTED,
                 ))
-                .child(zones)
-                .child(label(
-                    if bed.unwrap_or(0) > 80 {
-                        "Whole bed is limited to 80 °C"
-                    } else {
-                        "Select a zone to start printing."
-                    },
-                    18.,
-                    500.,
-                    MUTED,
-                ))
+                .child(zones);
+            if limited {
+                zone.child(label("Whole bed is limited to 80 °C", 18., 500., MUTED))
+            } else {
+                zone
+            }
         }
         Modal::Stop => panel("Stop this print?", 230.)
             .child(label("The current job will end.", 21., 500., MUTED))

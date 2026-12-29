@@ -54,6 +54,8 @@ fn preview(s: &State, w: f32, h: f32) -> El {
     area
 }
 pub(super) fn files(s: &State) -> El {
+    let pane = (CONTENT - 16.) / 2.;
+    let inner = pane - 48.;
     let mut header = row()
         .w_full()
         .center_y()
@@ -61,6 +63,9 @@ pub(super) fn files(s: &State) -> El {
         .child(label("Files", 34., 750., WHITE))
         .child(spacer());
     for (usb, key) in [(false, "Local"), (true, "USB")] {
+        if usb && !s.usb_available {
+            continue;
+        }
         header = header.child(button(
             key,
             key,
@@ -80,7 +85,7 @@ pub(super) fn files(s: &State) -> El {
                 .child(icon("M14 5L7 12L14 19", 24., ACCENT))
                 .child(
                     label(s.dir.display().to_string(), 19., 550., ACCENT)
-                        .w(382.)
+                        .w(inner - 124.)
                         .elide_middle(),
                 ),
             "up",
@@ -110,7 +115,7 @@ pub(super) fn files(s: &State) -> El {
     for (i, f) in s.files.iter().enumerate() {
         let active = Some(i) == s.selected;
         let mut item = row()
-            .size(506., 78.)
+            .size(inner, 78.)
             .center_y()
             .gap(14.)
             .pl(14.)
@@ -124,16 +129,11 @@ pub(super) fn files(s: &State) -> El {
                 26.,
                 if active { ACCENT } else { MUTED },
             ))
-            .child(label(&f.name, 21., 600., WHITE).w(393.).elide_middle())
-            .child(icon(
-                if active {
-                    "M4 13L9 18L20 6"
-                } else {
-                    "M9 5L16 12L9 19"
-                },
-                22.,
-                if active { ACCENT } else { MUTED },
-            ));
+            .child(
+                label(&f.name, 21., 600., WHITE)
+                    .w(inner - 68.)
+                    .elide_middle(),
+            );
         list = list.child(tap(item, format!("file-{i}"), move |s| s.select(i)));
     }
     if s.waiting_for_storage {
@@ -141,35 +141,41 @@ pub(super) fn files(s: &State) -> El {
     } else if s.files.is_empty() {
         list = list.child(label("No G-code files found", 21., 500., MUTED))
     }
-    let left = card(554., 768.).child(header).child(path).child(list);
-    let mut right = col().size(554., 768.).fill(c(PANEL)).radius(20.);
+    let left = card(pane, 768.).child(header).child(path).child(list);
+    let mut right = col().size(pane, 768.).fill(c(PANEL)).radius(20.);
     if s.info.is_some() {
-        right = right.child(preview(s, 554., 536.)).child(
+        right = right.child(preview(s, pane, 536.)).child(
             col()
                 .padding(24.)
                 .gap(18.)
-                .child(label(name(s), 32., 700., WHITE).w(506.).elide_middle())
-                .child(label(details(s), 18., 500., MUTED).w(506.).elide_middle())
+                .child(label(name(s), 32., 700., WHITE).w(inner).elide_middle())
+                .child(label(details(s), 18., 500., MUTED).w(inner).elide_middle())
                 .child(button(
                     "start",
                     if s.status.read_only {
-                        "Print controls locked"
+                        "Why are controls locked?"
                     } else if s.status.busy {
                         "Preparing…"
                     } else {
                         "Start print"
                     },
-                    506.,
+                    inner,
                     76.,
                     BLUE,
-                    s.status.ready(),
-                    |s| s.modal = Some(Modal::Zone),
+                    s.status.connected && !s.status.busy,
+                    |s| {
+                        if s.status.read_only {
+                            s.error = Some("The controller did not confirm a clear, versioned fault report. Check for faults and install matching Reloaded controller firmware before using machine controls.".into());
+                        } else {
+                            s.modal = Some(Modal::Zone);
+                        }
+                    },
                 )),
         );
     } else {
-        right = right.child(preview(s, 554., 768.))
+        right = right.child(preview(s, pane, 768.))
     }
-    row().size(1124., 768.).gap(16.).child(left).child(right)
+    row().size(CONTENT, 768.).gap(16.).child(left).child(right)
 }
 pub(super) fn job(s: &State) -> El {
     use Phase::*;
@@ -304,26 +310,26 @@ pub(super) fn job(s: &State) -> El {
     } else {
         let active = ready && matches!(st.phase, Printing | Paused);
         right = right.child(label(zone, 21., 550., MUTED));
-        for (i, t) in ["Left nozzle", "Right nozzle", "Bed"].iter().enumerate() {
-            let value = if st.targets[i] == 0 {
-                "Off".into()
-            } else {
-                format!("{}°", st.targets[i])
-            };
-            let e = row()
+        let adjustment = |name: &'static str, value: String| {
+            row()
                 .size(504., 102.)
                 .padding(22.)
                 .radius(14.)
                 .center_y()
                 .fill(c(RAISED))
-                .child(label(*t, 22., 600., WHITE))
+                .child(label(name, 22., 600., WHITE))
                 .child(spacer())
-                .child(label(
-                    format!("{:.0}° / {value}", st.actual[i]),
-                    24.,
-                    650.,
-                    if active { WHITE } else { MUTED },
-                ));
+                .child(label(value, 24., 650., if active { WHITE } else { MUTED }))
+        };
+        for (i, name) in ["Left nozzle", "Right nozzle", "Bed"]
+            .into_iter()
+            .enumerate()
+        {
+            let target = match st.targets[i] {
+                0 => "Off".into(),
+                t => format!("{t}°"),
+            };
+            let e = adjustment(name, format!("{:.0}° / {target}", st.actual[i]));
             right = right.child(if active {
                 tap(e, format!("temp-{i}"), move |s| s.edit_target(i))
             } else {
@@ -331,19 +337,21 @@ pub(super) fn job(s: &State) -> El {
             });
         }
         let tool = st.tool;
-        right = right.child(button(
-            "offset",
-            format!(
-                "{} Z offset       {:+.2} mm",
-                if tool == 0 { "Left" } else { "Right" },
-                st.offsets[tool]
-            ),
-            504.,
-            80.,
-            RAISED,
-            active,
-            move |s| s.modal = Some(Modal::Offset(tool)),
-        ));
+        let offset = adjustment(
+            if tool == 0 {
+                "Left Z offset"
+            } else {
+                "Right Z offset"
+            },
+            format!("{:+.2} mm", st.offsets[tool]),
+        );
+        right = right.child(if active {
+            tap(offset, "offset", move |s| {
+                s.modal = Some(Modal::Offset(tool))
+            })
+        } else {
+            offset
+        });
         let paused = st.phase == Paused;
         right = right.child(spacer()).child(
             row()

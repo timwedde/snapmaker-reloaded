@@ -11,6 +11,8 @@ use rune::{
     tok::TextStyle,
 };
 
+const RAIL: f32 = 144.;
+const CONTENT: f32 = 1248. - RAIL - 16.;
 const BG: u32 = 0x0e141f;
 const PANEL: u32 = 0x192231;
 const RAISED: u32 = 0x263348;
@@ -155,7 +157,7 @@ fn settings() -> El {
             },
         );
     }
-    card(1124., 768.)
+    card(CONTENT, 768.)
         .gap(28.)
         .child(label("Settings", 34., 750., WHITE))
         .child(item)
@@ -163,28 +165,26 @@ fn settings() -> El {
 
 fn nav(s: &State) -> El {
     let mut rail = col()
-        .size(108., 768.)
+        .size(RAIL, 768.)
         .padding(10.)
         .gap(8.)
         .radius(20.)
         .fill(c(0x141c2a));
     for (i, (name, path)) in NAV.iter().copied().enumerate() {
+        if name == "Settings" {
+            rail = rail.child(spacer());
+        }
         let active = s.page == i;
         let ink = if active { WHITE } else { MUTED };
         let mut item = col()
-            .size(88., 82.)
+            .size(RAIL - 20., 120.)
             .gap(7.)
             .center()
             .radius(13.)
-            .child(icon(path, 29., ink))
-            .child(label(name, 16., 600., ink));
+            .child(icon(path, 48., ink))
+            .child(label(name, 19., 600., ink));
         if active {
-            item = item.fill(c(SELECTED)).child(
-                el().absolute(0., 20.)
-                    .size(3., 42.)
-                    .radius(2.)
-                    .fill(c(ACCENT)),
-            )
+            item = item.fill(c(SELECTED));
         }
         rail = rail.child(tap(item, name, move |s| {
             if !s.status.busy {
@@ -192,33 +192,6 @@ fn nav(s: &State) -> El {
                 s.tool = s.status.tool;
             }
         }));
-    }
-    rail = rail.child(spacer());
-    if s.status.targets.iter().any(|t| *t > 0) {
-        rail = rail.child(
-            row()
-                .w_full()
-                .h(48.)
-                .center()
-                .child(label("Heating", 16., 650., 0xffbe72)),
-        );
-    }
-    if !cfg!(feature = "machine") {
-        rail = rail.child(
-            row()
-                .w_full()
-                .h(46.)
-                .center()
-                .child(label("Simulator", 16., 600., MINT)),
-        )
-    } else if !s.status.connected {
-        rail = rail.child(label("Offline", 17., 650., 0xff9a9a))
-    } else if s.status.read_only {
-        rail = rail.child(tap(row().w_full().h(62.).center().child(label("Read only", 16., 600., 0xffbe72)), "read-only", |s| {
-            s.error = Some("The controller did not confirm a clear, versioned fault report. Check for faults and install matching Reloaded controller firmware before using machine controls.".into());
-        }))
-    } else if s.status.busy {
-        rail = rail.child(label("Working", 17., 600., ACCENT))
     }
     rail
 }
@@ -232,11 +205,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(nav(s))
             .child(match s.page {
                 0 => printing::files(s),
-                1 => controls::movement(s, 1124., 768.),
-                2 => controls::filament(s, 1124., 768.),
+                1 => controls::movement(s, CONTENT, 768.),
+                2 => controls::filament(s, CONTENT, 768.),
                 #[cfg(all(target_os = "android", feature = "machine"))]
                 4 => settings(),
-                _ => calibrate::calibrate(s, 1124., 768.),
+                _ => calibrate::calibrate(s, CONTENT, 768.),
             })
     } else if matches!(
         s.status.phase,
