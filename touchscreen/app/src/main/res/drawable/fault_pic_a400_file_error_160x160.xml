@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide v1.96.0 / file-question-mark. See assets/licenses/lucide.txt. -->
+<vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="VectorRaster"
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="308dp"
+    android:height="308dp"
+    android:viewportWidth="308"
+    android:viewportHeight="308">
+    <path
+        android:strokeColor="#C9C9C9"
+        android:strokeWidth="13.875"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M98.5,246.5 C88.283,246.5,80,238.217,80,228 V80 C80,69.783,88.283,61.5,98.5,61.5 H172.5 C178.414,61.49,184.088,63.841,188.262,68.031 L221.451,101.22 C225.652,105.395,228.01,111.077,228,117 V228 C228,238.217,219.717,246.5,209.5,246.5 Z" />
+    <path
+        android:strokeColor="#1A41F5"
+        android:strokeWidth="13.875"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M126.25,130.875 C126.25,118.103,138.674,107.75,154,107.75 C169.326,107.75,181.75,118.103,181.75,130.875 C181.75,149.375,163.25,149.375,154,163.25" />
+    <path
+        android:strokeColor="#1A41F5"
+        android:strokeWidth="13.875"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M154,200.25 H154.093" />
+</vector>

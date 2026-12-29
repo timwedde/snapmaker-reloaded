@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide v1.96.0 / gauge. See assets/licenses/lucide.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="34dp"
+    android:height="34dp"
+    android:viewportWidth="34"
+    android:viewportHeight="34">
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.083"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M17,19.083 L21.167,14.917" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.083"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M7.979,24.292 C5.451,19.914,6.432,14.353,10.304,11.103 C14.177,7.854,19.823,7.854,23.696,11.103 C27.568,14.353,28.549,19.914,26.021,24.292" />
+</vector>

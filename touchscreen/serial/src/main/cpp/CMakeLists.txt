@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(artisan_serial LANGUAGES CXX)
+add_library(artisan_serial SHARED serial_port.cpp serial_jni.cpp)
+target_compile_features(artisan_serial PRIVATE cxx_std_17)
+target_compile_options(artisan_serial PRIVATE -Wall -Wextra -Werror)

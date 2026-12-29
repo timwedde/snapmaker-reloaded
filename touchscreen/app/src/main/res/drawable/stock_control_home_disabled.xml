@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide v1.96.0 / house. See assets/licenses/lucide.txt. -->
+<vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="VectorRaster"
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="902dp"
+    android:height="592dp"
+    android:viewportWidth="902"
+    android:viewportHeight="592">
+    <path
+        android:fillColor="#242424"
+        android:pathData="M45,1 H857 C881.301,1,901,20.699,901,45 V547 C901,571.301,881.301,591,857,591 H45 C20.699,591,1,571.301,1,547 V45 C1,20.699,20.699,1,45,1 Z" />
+    <path
+        android:strokeColor="#434343"
+        android:strokeWidth="7.083"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M461.625,285.875 V257.542 C461.625,255.586,460.039,254,458.083,254 H443.917 C441.961,254,440.375,255.586,440.375,257.542 V285.875" />
+    <path
+        android:strokeColor="#434343"
+        android:strokeWidth="7.083"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M419.125,246.917 C419.125,244.831,420.043,242.851,421.636,241.505 L446.428,220.255 C449.068,218.024,452.932,218.024,455.572,220.255 L480.364,241.505 C481.957,242.851,482.875,244.831,482.875,246.917 V278.792 C482.875,282.704,479.704,285.875,475.792,285.875 H426.208 C422.296,285.875,419.125,282.704,419.125,278.792 Z" />
+</vector>

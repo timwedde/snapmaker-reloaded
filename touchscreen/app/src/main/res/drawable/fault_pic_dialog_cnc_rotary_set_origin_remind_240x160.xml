@@ -1,0 +1,16 @@
+<vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="VectorRaster"
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="480dp" android:height="321dp"
+    android:viewportWidth="480" android:viewportHeight="321">
+    <path android:pathData="M179 190a61 61 0 1 0 122 0a61 61 0 1 0 -122 0Z" android:strokeColor="#FFFFFF" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M226 190a14 14 0 1 0 28 0a14 14 0 1 0 -28 0Z" android:fillColor="#FFFFFF" />
+    <group android:translateX="240" android:translateY="190" android:scaleX="1" android:scaleY="1" android:rotation="0">
+    <path android:pathData="M0 -61V-128 M-22 -101L0 -129L22 -101" android:strokeColor="#FFFFFF" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="240" android:translateY="190" android:scaleX="1" android:scaleY="1" android:rotation="120">
+    <path android:pathData="M0 -61V-128 M-22 -101L0 -129L22 -101" android:strokeColor="#FFFFFF" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="240" android:translateY="190" android:scaleX="1" android:scaleY="1" android:rotation="240">
+    <path android:pathData="M0 -61V-128 M-22 -101L0 -129L22 -101" android:strokeColor="#FFFFFF" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

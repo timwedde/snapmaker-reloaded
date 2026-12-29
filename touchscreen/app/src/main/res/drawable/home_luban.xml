@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide v1.96.0 / network. See assets/licenses/lucide.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="68dp"
+    android:height="68dp"
+    android:viewportWidth="68"
+    android:viewportHeight="68">
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.667"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M43.167,41.333 H50.5 C51.513,41.333,52.333,42.154,52.333,43.167 V50.5 C52.333,51.513,51.513,52.333,50.5,52.333 H43.167 C42.154,52.333,41.333,51.513,41.333,50.5 V43.167 C41.333,42.154,42.154,41.333,43.167,41.333 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.667"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M17.5,41.333 H24.833 C25.846,41.333,26.667,42.154,26.667,43.167 V50.5 C26.667,51.513,25.846,52.333,24.833,52.333 H17.5 C16.487,52.333,15.667,51.513,15.667,50.5 V43.167 C15.667,42.154,16.487,41.333,17.5,41.333 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.667"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M30.333,15.667 H37.667 C38.679,15.667,39.5,16.487,39.5,17.5 V24.833 C39.5,25.846,38.679,26.667,37.667,26.667 H30.333 C29.321,26.667,28.5,25.846,28.5,24.833 V17.5 C28.5,16.487,29.321,15.667,30.333,15.667 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.667"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M21.167,41.333 V35.833 C21.167,34.821,21.987,34,23,34 H45 C46.013,34,46.833,34.821,46.833,35.833 V41.333" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.667"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,34 V26.667" />
+</vector>

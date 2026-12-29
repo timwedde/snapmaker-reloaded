@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide v1.96.0 / file-box. See assets/licenses/lucide.txt. -->
+<vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="VectorRaster"
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="296dp"
+    android:height="296dp"
+    android:viewportWidth="296"
+    android:viewportHeight="296">
+    <path
+        android:strokeColor="#6E6E6E"
+        android:strokeWidth="15.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M169,43 V95.5 C169,101.299,173.701,106,179.5,106 H232" />
+    <path
+        android:strokeColor="#6E6E6E"
+        android:strokeWidth="15.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M176.266,253 H211 C222.598,253,232,243.598,232,232 V106 C232.016,99.279,229.348,92.831,224.587,88.087 L186.913,50.413 C182.169,45.652,175.721,42.984,169,43 H85 C73.402,43,64,52.402,64,64 V103.942" />
+    <path
+        android:strokeColor="#6E6E6E"
+        android:strokeWidth="15.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M45.772,166.396 L95.5,195.25 L145.238,166.396" />
+    <path
+        android:strokeColor="#6E6E6E"
+        android:strokeWidth="15.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M53.448,158.647 C46.977,162.408,42.997,169.328,43,176.812 V213.73 C42.999,221.216,46.983,228.137,53.458,231.895 L84.958,250.165 C91.477,253.949,99.523,253.949,106.042,250.165 L137.542,231.895 C144.017,228.137,148.001,221.216,148,213.73 V176.802 C148.003,169.317,144.023,162.397,137.553,158.637 L106.053,140.346 C99.962,136.803,92.502,136.551,86.187,139.673 Z" />
+    <path
+        android:strokeColor="#6E6E6E"
+        android:strokeWidth="15.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M95.5,195.25 V253" />
+</vector>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide v1.96.0 / crosshair. See assets/licenses/lucide.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="68dp"
+    android:height="68dp"
+    android:viewportWidth="68"
+    android:viewportHeight="68">
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.667"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M10.667,34 C10.667,21.113,21.113,10.667,34,10.667 C46.887,10.667,57.333,21.113,57.333,34 C57.333,46.887,46.887,57.333,34,57.333 C21.113,57.333,10.667,46.887,10.667,34 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.667"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M57.333,34 L48,34" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.667"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M20,34 L10.667,34" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.667"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,20 L34,10.667" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.667"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,57.333 L34,48" />
+</vector>

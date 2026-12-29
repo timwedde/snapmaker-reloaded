@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide v1.96.0 / ellipsis-vertical. See assets/licenses/lucide.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp"
+    android:height="100dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M47,50 C47,48.343,48.343,47,50,47 C51.657,47,53,48.343,53,50 C53,51.657,51.657,53,50,53 C48.343,53,47,51.657,47,50 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M47,29 C47,27.343,48.343,26,50,26 C51.657,26,53,27.343,53,29 C53,30.657,51.657,32,50,32 C48.343,32,47,30.657,47,29 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M47,71 C47,69.343,48.343,68,50,68 C51.657,68,53,69.343,53,71 C53,72.657,51.657,74,50,74 C48.343,74,47,72.657,47,71 Z" />
+</vector>

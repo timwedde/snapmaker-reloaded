@@ -1,0 +1,193 @@
+package dev.snapmaker.reloaded.touchscreen
+
+import android.os.Bundle
+import dev.snapmaker.reloaded.jobs.WorkType
+import dev.snapmaker.reloaded.touchscreen.jobs.LocalWorkType
+import dev.snapmaker.reloaded.touchscreen.machining.*
+import dev.snapmaker.reloaded.touchscreen.remote.*
+import dev.snapmaker.reloaded.touchscreen.settings.*
+import androidx.activity.ComponentActivity
+import androidx.core.content.edit
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import dev.snapmaker.reloaded.touchscreen.jobs.JobLibraryViewModel
+import dev.snapmaker.reloaded.touchscreen.jobs.PrintWorkspace
+import dev.snapmaker.reloaded.touchscreen.jobs.EmergencyStopAlarm
+import dev.snapmaker.reloaded.touchscreen.jobs.ImportPicker
+import androidx.activity.viewModels
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.ViewModelProvider
+
+private enum class AppPage { HOME, FILES, CONTROL, CALIBRATION, SETTINGS, ASSISTANCE, MACHINE_INFORMATION, OVERVIEW, DIAGNOSTICS }
+
+class MainActivity : ComponentActivity() {
+    // Use this application's factory, not the globally cached AndroidViewModelFactory.
+    private val files: JobLibraryViewModel by viewModels { ViewModelProvider.AndroidViewModelFactory(application) }
+    private val model: DashboardViewModel by viewModels { ViewModelProvider.AndroidViewModelFactory(application) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        setContent {
+            val headId by model.state.collectProjectedWithLifecycle { it.snapshot?.modules?.activeHead()?.deviceId }
+            val workType = when (headId) {
+                in cncHeads -> WorkType.CNC
+                in laserHeads -> WorkType.LASER
+                else -> WorkType.FDM
+            }
+            CompositionLocalProvider(LocalManagedConnection provides !Connections.simulated,
+                LocalWorkType provides workType) { ArtisanTheme {
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        (application as? ArtisanApplication)?.sounds
+                    }
+                }
+                MachineStartup()
+                val settingsOwner = remember { AndroidSettingsOwner(this@MainActivity) }
+                val luban = rememberLuban()
+                var page by rememberSaveable { mutableStateOf(AppPage.HOME) }
+                val welcome = remember { getSharedPreferences("welcome", MODE_PRIVATE) }
+                var firstUse by remember { mutableStateOf(!Connections.simulated && !welcome.getBoolean("complete", false)) }
+                var guideFromWelcome by rememberSaveable { mutableStateOf(false) }
+                val pages = rememberSaveableStateHolder()
+                var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.WIFI) }
+                var assistanceRoute by rememberSaveable { mutableStateOf("hotendReplacement") }
+                var importing by rememberSaveable { mutableStateOf(false) }
+                val libraryState by files.state.collectAsStateWithLifecycle()
+                LaunchedEffect(page, libraryState.pendingPrint) {
+                    if (page != AppPage.FILES && libraryState.pendingPrint != null) files.consumePrintRequest()
+                }
+                val emergencyPresentation = (application as ArtisanApplication).emergency
+                val emergency by emergencyPresentation.state.collectAsStateWithLifecycle()
+                LaunchedEffect(emergency.request) {
+                    if (emergency.request != 0L) { importing = false; assistanceRoute = "emergency"; page = AppPage.ASSISTANCE }
+                }
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f)) {
+                            pages.SaveableStateProvider(page) {
+                                when (page) {
+                                    AppPage.HOME -> if (firstUse) {
+                                        // Restored and remote jobs take precedence over first-use guidance.
+                                        val job = rememberHomeJob()
+                                        val busy = job?.owner?.busy?.collectAsStateWithLifecycle()?.value
+                                        val retained = job?.owner?.hasRecord?.collectAsStateWithLifecycle()?.value
+                                        when {
+                                            retained == true -> LaunchedEffect(Unit) { firstUse = false }
+                                            busy == false -> ArtisanWelcome(settingsOwner) { guide ->
+                                                welcome.edit { putBoolean("complete", true) }
+                                                firstUse = false
+                                                if (guide && (headId == 13 || headId in machiningHeads)) {
+                                                    guideFromWelcome = true
+                                                    assistanceRoute = if (headId == 13) "setup" else "machiningSetup"
+                                                    page = AppPage.ASSISTANCE
+                                                }
+                                            }
+                                            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                CircularProgressIndicator()
+                                            }
+                                        }
+                                    } else HomeScreen(settingsOwner.state.collectAsStateWithLifecycle().value.machineName, luban, libraryState.jobs, headId,
+                                        control = { page = AppPage.CONTROL },
+                                        calibration = { page = AppPage.CALIBRATION }, settings = { settingsSection = SettingsSection.WIFI; page = AppPage.SETTINGS },
+                                        about = { settingsSection = SettingsSection.ABOUT; page = AppPage.SETTINGS },
+                                        start = { page = AppPage.FILES }, assistance = { settingsSection = SettingsSection.MODULES; page = AppPage.SETTINGS })
+                                    AppPage.OVERVIEW -> OverviewPage(model) { page = AppPage.SETTINGS }
+                                    AppPage.MACHINE_INFORMATION -> MachineInformationPage(model,
+                                        (application as ArtisanApplication).machineConnection.collectAsStateWithLifecycle().value) { page = AppPage.SETTINGS }
+                                    AppPage.DIAGNOSTICS -> DiagnosticsPage(model) { page = AppPage.SETTINGS }
+                                    AppPage.SETTINGS -> SettingsPanel(settingsOwner, luban,
+                                        back = { page = AppPage.HOME }, tools = { if (it == "machineInformation") page = AppPage.MACHINE_INFORMATION
+                                            else { assistanceRoute = it; page = AppPage.ASSISTANCE } },
+                                        overview = { page = AppPage.OVERVIEW }, diagnostics = { page = AppPage.DIAGNOSTICS },
+                                        section = settingsSection, selectSection = { settingsSection = it },
+                                        remote = { luban?.let { LubanPanel(it) } })
+                                    else -> PrintWorkspace(libraryState, consumePrintRequest = files::consumePrintRequest,
+                                        import = { importing = true }, beforeSimulation = model::disconnectAndWait,
+                                        remove = files::remove, cancel = files::cancel, rename = files::rename, removeAll = files::removeAll,
+                                        back = {
+                                            page = if (page == AppPage.ASSISTANCE && !guideFromWelcome) AppPage.SETTINGS else AppPage.HOME
+                                            guideFromWelcome = false
+                                        },
+                                        home = { guideFromWelcome = false; page = AppPage.HOME }, requestedRoute = if (page == AppPage.ASSISTANCE) assistanceRoute else null,
+                                        section = when (page) {
+                                            AppPage.CONTROL -> WorkspaceSection.CONTROL
+                                            AppPage.CALIBRATION -> WorkspaceSection.CALIBRATION
+                                            AppPage.ASSISTANCE -> WorkspaceSection.ASSISTANCE
+                                            else -> WorkspaceSection.FILES
+                                        }, emergencyRequest = emergency.request)
+                                }
+                            }
+                        }
+                    }
+                }
+                luban?.let { LubanDialogs(it,
+                    showDialogs = emergency.observation == null && emergency.request == 0L && !importing) }
+                EmergencyStopAlarm(emergency.observation?.pressed == true)
+                if (emergency.observation != null && emergency.request == 0L) {
+                    EmergencyNoticeDialog(emergency.observation?.pressed, emergencyPresentation::requestRecovery)
+                } else if (emergency.observation == null) {
+                    if (importing) ImportPicker(files, back = { importing = false; page = AppPage.HOME }) { importing = false }
+                    ControllerAlertsObserver(model)
+                }
+            } }
+        }
+    }
+
+    override fun onStop() {
+        // Only the diagnostic connection follows the Activity. The foreground print
+        // service retains its own connection until the workflow explicitly closes.
+        if (Connections.simulated) model.disconnect()
+        super.onStop()
+    }
+}
+
+@Composable
+private fun OverviewPage(model: DashboardViewModel, back: () -> Unit) {
+    val dashboard by model.state.collectAsStateWithLifecycle()
+    val profiles = remember { Connections.profiles.map { it.title } }
+    Column {
+        StockPageHeader(stringResource(R.string.overview), back)
+        Dashboard(dashboard, model::connect, model::disconnect,
+            simulated = Connections.simulated,
+            profiles = profiles,
+            selectedProfile = model.selectedProfile.collectAsStateWithLifecycle().value,
+            selectProfile = model::selectProfile,
+            connectionAvailable = model.connectionAvailable.collectAsStateWithLifecycle().value)
+    }
+}
+
+@Composable
+private fun MachineInformationPage(model: DashboardViewModel, connection: MachineConnection?, back: () -> Unit) {
+    val snapshot by model.state.collectProjectedWithLifecycle { it.snapshot }
+    MachineInformationScreen(snapshot, connection, back = back)
+}
+
+@Composable
+private fun DiagnosticsPage(model: DashboardViewModel, back: () -> Unit) {
+    val dashboard by model.state.collectAsStateWithLifecycle()
+    Column {
+        StockPageHeader(stringResource(R.string.diagnostics), back)
+        DiagnosticsScreen(dashboard, model.trace.collectAsStateWithLifecycle().value, model::record, model::exportTrace)
+    }
+}
+
+@Composable
+private fun ControllerAlertsObserver(model: DashboardViewModel) {
+    val faults by model.state.collectProjectedWithLifecycle { it.faults }
+    ControllerAlerts(faults)
+}

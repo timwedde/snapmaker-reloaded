@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide v1.96.0 / wrench. See assets/licenses/lucide.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="68dp"
+    android:height="68dp"
+    android:viewportWidth="68"
+    android:viewportHeight="68">
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.667"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M40.3,20.7 C39.411,21.607,39.411,23.059,40.3,23.967 L44.033,27.7 C44.941,28.589,46.393,28.589,47.3,27.7 L54.547,20.455 C55.294,19.704,56.561,19.942,56.841,20.964 C58.28,26.198,56.564,31.792,52.437,35.319 C48.309,38.845,42.516,39.668,37.57,37.43 L19.113,55.887 C17.18,57.819,14.047,57.818,12.114,55.886 C10.182,53.953,10.183,50.819,12.116,48.887 L30.572,30.43 C28.334,25.484,29.157,19.691,32.683,15.563 C36.21,11.436,41.804,9.72,47.039,11.159 C48.061,11.439,48.299,12.704,47.55,13.455 Z" />
+</vector>

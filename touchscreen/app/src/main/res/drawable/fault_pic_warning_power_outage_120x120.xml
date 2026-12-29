@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide v1.96.0 / unplug. See assets/licenses/lucide.txt. -->
+<vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="VectorRaster"
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+    <path
+        android:strokeColor="#E9E9E9"
+        android:strokeWidth="19.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M187.375,52.625 L216.25,23.75" />
+    <path
+        android:strokeColor="#E9E9E9"
+        android:strokeWidth="19.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M23.75,216.25 L52.625,187.375" />
+    <path
+        android:strokeColor="#E9E9E9"
+        android:strokeWidth="19.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M65.137,199.888 C69.472,204.237,75.36,206.682,81.5,206.682 C87.64,206.682,93.528,204.237,97.862,199.888 L120,177.75 L62.25,120 L40.113,142.138 C35.763,146.472,33.318,152.36,33.318,158.5 C33.318,164.64,35.763,170.528,40.113,174.862 Z" />
+    <path
+        android:strokeColor="#E9E9E9"
+        android:strokeWidth="19.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M76.688,134.438 L100.75,110.375" />
+    <path
+        android:strokeColor="#E9E9E9"
+        android:strokeWidth="19.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M105.563,163.313 L129.625,139.25" />
+    <path
+        android:strokeColor="#E9E9E9"
+        android:strokeWidth="19.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M120,62.25 L177.75,120 L199.888,97.862 C204.237,93.528,206.682,87.64,206.682,81.5 C206.682,75.36,204.237,69.472,199.888,65.137 L174.862,40.112 C170.528,35.763,164.64,33.318,158.5,33.318 C152.36,33.318,146.472,35.763,142.137,40.112 Z" />
+</vector>

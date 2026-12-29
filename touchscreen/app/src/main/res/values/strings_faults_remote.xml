@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a400_dialog_error_code_desc">Error code:\t</string>
+    <string name="a400_dialog_general_error_warning_title">Something went wrong.</string>
+    <string name="a400_error_add_on_air_purifier_disconnect_content">Power off the machine, reconnect the Air Purifier, and restart.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_add_on_air_purifier_disconnect_title">Air Purifier Disconnected</string>
+    <string name="a400_error_add_on_artisan_enclosure_disconnect_content">Power off the machine, reconnect the Enclosure, and restart.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_add_on_artisan_enclosure_disconnect_title">Enclosure Disconnected</string>
+    <string name="a400_error_artisan_heated_bed_abnormal_bed_self_check_content">Contact support.</string>
+    <string name="a400_error_artisan_heated_bed_abnormal_bed_self_check_title">Bed self-test failed</string>
+    <string name="a400_error_artisan_heated_bed_abnormal_inner_bed_heating_content">Power off the machine, reconnect the heated bed, and restart.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_artisan_heated_bed_abnormal_inner_bed_heating_title">Bed heating fault</string>
+    <string name="a400_error_artisan_heated_bed_heated_bed_platform_mismatched_content">Power off the machine, replace the toolhead or work platform, then restart.</string>
+    <string name="a400_error_artisan_heated_bed_heated_bed_platform_mismatched_title">Toolhead and platform mismatch</string>
+    <string name="a400_error_artisan_heated_bed_inner_abnormal_heated_bed_temp_control_title">Bed temperature control fault</string>
+    <string name="a400_error_artisan_heated_bed_inner_heated_bed_overheat_content">Contact support.</string>
+    <string name="a400_error_artisan_heated_bed_inner_heated_bed_overheat_title">Bed overheated</string>
+    <string name="a400_error_artisan_heated_bed_inner_heated_bed_underheat_content">The room may be too cold or the temperature sensor faulty. If the problem persists, contact support.</string>
+    <string name="a400_error_artisan_heated_bed_inner_heated_bed_underheat_title">Bed temperature too low</string>
+    <string name="a400_error_artisan_heated_bed_not_detected_content">Power off the machine, plug the heated bed into the Controller, and restart.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_artisan_heated_bed_not_detected_title">Heated Bed Not Detected</string>
+    <string name="a400_error_controller_failed_to_home_content">Check whether any Linear Module is prevented from moving.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_controller_failed_to_home_title">Homing failed</string>
+    <string name="a400_error_controller_mainboard_overheated_content">Power off the machine, wait a while, then restart. If the problem persists, contact support.</string>
+    <string name="a400_error_controller_mainboard_overheated_title">Controller overheated</string>
+    <string name="a400_error_controller_motion_power_supply_abnormal_content">Power off the machine and check the power supply. If the problem persists, contact support.</string>
+    <string name="a400_error_controller_motion_power_supply_abnormal_title">Motion power fault</string>
+    <string name="a400_error_controller_system_power_supply_abnormal_title">System power fault</string>
+    <string name="a400_error_controller_tool_head_not_detected_content">Power off the machine, plug the toolhead into the Controller, and restart.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_controller_tool_head_not_detected_title">Toolhead Not Detected</string>
+    <string name="a400_error_linear_module_all_not_detected_content">Power off the machine, plug all the Linear Modules into the Controller, and restart.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_linear_module_all_not_detected_title">No Linear Module Detected</string>
+    <string name="a400_error_linear_module_disconnected_content">Power off the machine, reconnect all the Linear Modules, and restart.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_linear_module_disconnected_title">Linear Module Disconnected</string>
+    <string name="a400_error_linear_module_x_axis_not_detected_content">Power off the machine, plug the X-axis Linear Module into the Controller, and restart.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_linear_module_x_axis_not_detected_title">X axis Not Detected</string>
+    <string name="a400_error_linear_module_y_axis_not_detected_content">Power off the machine, plug the Y-axis Linear Modules into the Controller, and restart.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_linear_module_y_axis_not_detected_title">Y axis Not Detected</string>
+    <string name="a400_error_linear_module_z_axis_lowest_limit_content">The toolhead has reached its lowest position.</string>
+    <string name="a400_error_linear_module_z_axis_lowest_limit_title">Unable to Lower Further</string>
+    <string name="a400_error_linear_module_z_axis_not_detected_content">Power off the machine, plug the Z-axis Linear Modules into the Controller, and restart.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_linear_module_z_axis_not_detected_title">Z axis Not Detected</string>
+    <string name="a400_error_tool_head_dual_extruder_abnormal_hot_end_content">Power off the machine and let the hotend cool. Check that it is installed correctly. If this keeps happening, contact support.</string>
+    <string name="a400_error_tool_head_dual_extruder_abnormal_hot_end_title">Hotend fault</string>
+    <string name="a400_error_tool_head_dual_extruder_abnormal_tool_head_communication_content">Power off the machine, reconnect the toolhead, and restart.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_tool_head_dual_extruder_abnormal_tool_head_communication_title">Toolhead communication fault</string>
+    <string name="a400_error_tool_head_dual_extruder_calibrate_sensor_abnormally_triggered_title">Calibration sensor triggered unexpectedly</string>
+    <string name="a400_error_tool_head_dual_extruder_calibration_failed_content">Exit and retry. If the problem persists, contact support.</string>
+    <string name="a400_error_tool_head_dual_extruder_calibration_failed_title">Calibration Failed</string>
+    <string name="a400_error_tool_head_dual_extruder_extruder_being_pull_up_constantly_content">Check for a clogged or raised nozzle and a blocked filament feed. If the problem persists, contact support.</string>
+    <string name="a400_error_tool_head_dual_extruder_extruder_being_pull_up_constantly_title">Print paused. The extruder remains pushed up.</string>
+    <string name="a400_error_tool_head_dual_extruder_left_extruder_abnormal_heating_title">Left nozzle heating fault</string>
+    <string name="a400_error_tool_head_dual_extruder_left_extruder_abnormal_temp_control_title">Left nozzle temperature control fault</string>
+    <string name="a400_error_tool_head_dual_extruder_left_extruder_high_temp_limit_title">MAXTEMP Error—Nozzle L</string>
+    <string name="a400_error_tool_head_dual_extruder_left_extruder_low_temp_limit_content">If this keeps happening, contact support.</string>
+    <string name="a400_error_tool_head_dual_extruder_left_extruder_low_temp_limit_title">MINTEMP Error—Nozzle L</string>
+    <string name="a400_error_tool_head_dual_extruder_right_extruder_abnormal_heating_title">Right nozzle heating fault</string>
+    <string name="a400_error_tool_head_dual_extruder_right_extruder_abnormal_temp_control_title">Right nozzle temperature control fault</string>
+    <string name="a400_error_tool_head_dual_extruder_right_extruder_fail_to_home_content">Check whether the right extruder is prevented from moving.\nIf the problem persists, contact support.</string>
+    <string name="a400_error_tool_head_dual_extruder_right_extruder_fail_to_home_title">Extruder R Failed to Home</string>
+    <string name="a400_error_tool_head_dual_extruder_right_extruder_high_temp_limit_title">MAXTEMP Error—Nozzle R</string>
+    <string name="a400_error_tool_head_dual_extruder_right_extruder_low_temp_limit_title">MINTEMP Error—Nozzle R</string>
+    <string name="a400_error_tool_head_dual_extruder_tool_head_disconnected_content">Power off the machine, reconnect the toolhead, then restart.</string>
+    <string name="emergency_title">Emergency Stop</string>
+    <string name="emergency_connect">Connect emergency guidance</string>
+    <string name="emergency_disconnected">Connect to check the emergency stop button. Release it manually and restart the controller separately.</string>
+    <string name="emergency_pressed">Machine stopped. Resolve the emergency before manually releasing the emergency stop button.</string>
+    <string name="emergency_released">Emergency stop button released. Review emergency recovery before requesting a mainboard restart. Restarting does not resume a job.</string>
+    <string name="emergency_unobserved">Emergency stop status not yet received.</string>
+    <string name="emergency_restart_help">Restart the mainboard after resolving the emergency and releasing the physical button. Restart does not resume a print.</string>
+    <string name="emergency_resolved">I have resolved the emergency and checked the machine</string>
+    <string name="emergency_restarting">Restarting…</string>
+    <string name="emergency_reconnect_help">Restart was requested. Open a fresh connection to verify controller identity, button release and idle state.</string>
+    <string name="emergency_reconnect">Reconnect and verify mainboard</string>
+    <string name="emergency_complete">Fresh readback confirms the same controller, a released button and idle state. Inspect any saved print before choosing recovery.</string>
+    <string name="emergency_open_recovery">Open print recovery</string>
+    <string name="emergency_unknown">Emergency recovery outcome is uncertain. Restart is never repeated automatically.</string>
+    <string name="emergency_controller">Reported controller state: %1$d</string>
+    <string name="emergency_close">Close emergency guidance</string>
+    <string name="emergency_close_help">Close disconnects only. It does not release the button, restore power, restart the controller or remove saved print records. Back keeps this session open.</string>
+    <string name="emergency_reported">An emergency stop was reported. Address the emergency before continuing to recovery.</string>
+    <string name="emergency_open_guidance">Open emergency recovery</string>
+    <string name="emergency_handoff">Closing the current controller connection…</string>
+    <string name="emergency_retry">Retry closing connection</string>
+    <string name="fr_guide">Troubleshooting</string>
+    <string name="fr_unknown">Record the module and fault numbers. Check the machine and contact support if the fault persists.</string>
+    <string name="fr_model">Machine model unknown</string>
+    <string name="fr_model_help">Check the installed linear modules and their connections with the machine powered off.</string>
+    <string name="fr_settings">Controller settings missing</string>
+    <string name="fr_settings_help">Verify the controller settings and calibration before starting a job.</string>
+    <string name="fr_replace">Toolhead change detected</string>
+    <string name="fr_replace_help">Check that the toolhead and work platform match the job. Verify the setup before continuing.</string>
+    <string name="fr_power">Power loss reported</string>
+    <string name="fr_power_help">After power returns, review the saved job on the touchscreen. Recovery requires a separate confirmation.</string>
+    <string name="fr_shaper">Input shaping error</string>
+    <string name="fr_dryer_hot">Filament dryer overheated</string>
+    <string name="fr_dryer_pause">Dryer heating paused</string>
+    <string name="fr_dryer_offline">Filament dryer disconnected</string>
+    <string name="fr_dryer_help">Check the dryer status and temperature before using it again. Contact support if the problem persists.</string>
+    <string name="fr_dry_cable">Power off the machine and check the dryer connection.</string>
+    <string name="fr_restrictions">Reported restrictions</string>
+    <string name="fr_unrecognized">Unknown restriction</string>
+    <string name="fr_result">Controller result %1$d</string>
+    <string name="fr_home">Axes not homed</string>
+    <string name="fr_home_help">Check the travel area. Use the motion controls to home the machine before starting a new job.</string>
+    <string name="fr_file">Job file unavailable or invalid</string>
+    <string name="fr_file_help">Check the original file and selected toolhead. Verify the file before starting a new job.</string>
+    <string name="fr_record">Recovery record unavailable or invalid</string>
+    <string name="fr_record_help">Review the saved job and original file before choosing recovery. Do not start a second copy.</string>
+    <string name="fr_state">Controller state does not allow this action</string>
+    <string name="fr_standby">Controller could not enter standby</string>
+    <string name="fr_offline">Toolhead offline</string>
+    <string name="fr_blocked">Controller restriction active</string>
+    <string name="fr_blocked_help">Review the reported controller faults and resolve the cause before continuing.</string>
+    <string name="fr_nozzle">Check the installed nozzles, active extruder and file settings before continuing.</string>
+    <string name="fr_interrupted">Check the job and machine before continuing. Use the job controls to review the next action.</string>
+    <string name="fr_not_started">The job did not start. Check the reported condition before trying again.</string>
+    <string name="fr_unknown_job">The final controller state is unknown. Check the machine before starting another job.</string>
+    <string name="fr_request">Controller rejected the request</string>
+    <string name="fr_busy">Controller busy</string>
+    <string name="fr_timeout">Controller timeout</string>
+    <string name="fr_hardware">Hardware error</string>
+    <string name="fr_unsupported">Unsupported operation</string>
+    <string name="fr_filament">Check the active extruder. Use the refill action on the job screen when it is available.</string>
+    <string-array name="fr_restrictions_by_index">
+        <item>Motion power</item>
+        <item>Toolhead power</item>
+        <item>Motor power</item>
+        <item>Accessory power</item>
+        <item>Bed power</item>
+        <item>Touchscreen power</item>
+        <item>Reserved</item>
+        <item>Reserved</item>
+        <item>Movement</item>
+        <item>Job execution</item>
+        <item>Hot end heating</item>
+        <item>Bed heating</item>
+        <item>Laser output</item>
+        <item>Spindle operation</item>
+        <item>Homing</item>
+    </string-array>
+    <string name="a400_error_tool_head_50w_cnc_locked_protection_trigger_title">Spindle stalled</string>
+    <string name="a400_error_tool_head_50w_cnc_locked_protection_trigger_content">Stop immediately if the bit is damaged or a collision occurs. Check the settings, work origin, material position and ER11 nut for obstruction. Contact support if this recurs.</string>
+    <string name="a400_error_tool_head_50w_cnc_head_disconnected_content">Power off the machine, reconnect the toolhead and restart. If the problem persists, contact support.</string>
+    <string name="a400_error_tool_head_200w_cnc_motor_driver_protection_triggered_title">CNC motor protection triggered</string>
+    <string name="a400_error_tool_head_200w_cnc_software_overcurrent_title">CNC motor overcurrent</string>
+    <string name="a400_error_tool_head_200w_cnc_software_overcurrent_content">Check the machining settings for excessive spindle load. Contact support if this recurs.</string>
+    <string name="a400_error_tool_head_200w_cnc_drive_board_overheat_title">CNC driver board overheated</string>
+    <string name="a400_error_tool_head_200w_cnc_spindle_overheat_title">Spindle overheated</string>
+    <string name="a400_error_tool_head_200w_cnc_spindle_overheat_content">Check the settings and ensure the ER11 nut can turn freely. Resume only when safe. Contact support if this recurs.</string>
+    <string name="a400_error_tool_head_200w_cnc_abnormal_spindle_voltage_title">Abnormal Spindle Voltage</string>
+    <string name="a400_error_tool_head_200w_cnc_abnormal_spindle_voltage_content">Check that the toolhead is in the correct controller port. Contact support if this recurs.</string>
+    <string name="a400_error_tool_head_200w_cnc_wrong_socket_plugged_content">Check that the toolhead is in the correct controller port. If the problem persists, contact support.</string>
+    <string name="a400_error_rotary_module_wrong_socket_plugged_title">Rotary Module Plugged into Wrong Socket</string>
+    <string name="a400_error_rotary_module_wrong_socket_plugged_content">Connect the rotary module to Motion 1 on the controller.</string>
+    <string name="a400_error_tool_head_laser_abnormal_orientation_detection_title">Toolhead orientation sensor fault</string>
+    <string name="a400_error_tool_head_laser_emitter_overheat_title">Laser emitter overheated</string>
+    <string name="a400_error_tool_head_laser_emitter_overheat_content">Power off the machine, wait for a while, and restart.\nIf this occurs frequently, contact support.</string>
+    <string name="a400_error_tool_head_laser_slanting_toolhead_title">Toolhead tilted</string>
+    <string name="a400_error_tool_head_laser_slanting_toolhead_content">Reinstall the toolhead without any tilt. Contact support if this recurs.</string>
+    <string name="a400_error_tool_head_laser_emitter_abnormal_title">Laser emitter fault</string>
+    <string name="a400_error_tool_head_laser_emitter_abnormal_content">Contact support.</string>
+    <string name="a400_error_tool_head_laser_abnormal_heat_dissipation_title">Laser cooling fault</string>
+    <string name="a400_error_tool_head_laser_visible_flames_detected_title">Visible Flames Detected</string>
+    <string name="a400_error_tool_head_laser_visible_flames_detected_content">Flames detected during laser operation. Act immediately!</string>
+    <string name="a400_error_tool_head_laser_low_temperature_title">Laser emitter temperature too low</string>
+    <string name="a400_error_tool_head_laser_low_temperature_content">Wait for the module to reach its operating temperature.</string>
+    <string name="a400_error_tool_head_laser_pcba_overheat_title">Laser control board overheated</string>
+    <string name="a400_error_tool_head_laser_pcba_overheat_content">Power off the machine, wait for a while, and restart.\nIf this occurs frequently, contact support.</string>
+    <string name="a400_error_tool_head_laser_wrong_socket_plugged_title">Toolhead Plugged into Wrong Socket</string>
+    <string name="a400_error_tool_head_laser_wrong_socket_plugged_content">Check that the toolhead is in the correct controller port. If the problem persists, contact support.</string>
+    <string name="a400_error_tool_head_laser_tool_head_disconnect_title">Toolhead Disconnected</string>
+    <string name="a400_error_tool_head_laser_enclosure_not_detected_title">Enclosure Not Detected</string>
+    <string name="a400_error_tool_head_laser_enclosure_not_detected_content">Power off the machine, connect the enclosure to the controller and restart.</string>
+</resources>

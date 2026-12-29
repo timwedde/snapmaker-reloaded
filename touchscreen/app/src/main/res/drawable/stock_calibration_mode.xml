@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide v1.96.0 / clipboard-list. See assets/licenses/lucide.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="68dp"
+    android:height="68dp"
+    android:viewportWidth="68"
+    android:viewportHeight="68">
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.583"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M28.625,16.083 H39.375 C40.365,16.083,41.167,16.885,41.167,17.875 V21.458 C41.167,22.448,40.365,23.25,39.375,23.25 H28.625 C27.635,23.25,26.833,22.448,26.833,21.458 V17.875 C26.833,16.885,27.635,16.083,28.625,16.083 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.583"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M41.167,19.667 H44.75 C46.729,19.667,48.333,21.271,48.333,23.25 V48.333 C48.333,50.312,46.729,51.917,44.75,51.917 H23.25 C21.271,51.917,19.667,50.312,19.667,48.333 V23.25 C19.667,21.271,21.271,19.667,23.25,19.667 H26.833" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.583"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,32.208 H41.167" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.583"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,41.167 H41.167" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.583"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M26.833,32.208 H26.851" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.583"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M26.833,41.167 H26.851" />
+</vector>

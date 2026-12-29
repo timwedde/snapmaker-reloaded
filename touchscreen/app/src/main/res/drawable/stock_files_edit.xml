@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide v1.96.0 / ellipsis-vertical. See assets/licenses/lucide.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="136dp"
+    android:height="136dp"
+    android:viewportWidth="136"
+    android:viewportHeight="136">
+    <path
+        android:strokeColor="#E0E0E0"
+        android:strokeWidth="7.083"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M64.458,68 C64.458,66.044,66.044,64.458,68,64.458 C69.956,64.458,71.542,66.044,71.542,68 C71.542,69.956,69.956,71.542,68,71.542 C66.044,71.542,64.458,69.956,64.458,68 Z" />
+    <path
+        android:strokeColor="#E0E0E0"
+        android:strokeWidth="7.083"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M64.458,43.208 C64.458,41.252,66.044,39.667,68,39.667 C69.956,39.667,71.542,41.252,71.542,43.208 C71.542,45.164,69.956,46.75,68,46.75 C66.044,46.75,64.458,45.164,64.458,43.208 Z" />
+    <path
+        android:strokeColor="#E0E0E0"
+        android:strokeWidth="7.083"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M64.458,92.792 C64.458,90.836,66.044,89.25,68,89.25 C69.956,89.25,71.542,90.836,71.542,92.792 C71.542,94.748,69.956,96.333,68,96.333 C66.044,96.333,64.458,94.748,64.458,92.792 Z" />
+</vector>

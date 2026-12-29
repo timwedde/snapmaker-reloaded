@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="VectorRaster"
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="282dp"
+    android:height="282dp"
+    android:viewportWidth="282"
+    android:viewportHeight="282">
+    <path
+        android:fillColor="#0B0D10"
+        android:pathData="M0,141a141,141 0,1 0,282,0a141,141 0,1 0,-282,0Z"/>
+    <path
+        android:fillColor="#202226"
+        android:strokeColor="#303337"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M6,141a135,135 0,1 0,270,0a135,135 0,1 0,-270,0Z"/>
+    <path
+        android:strokeColor="#141618"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M46,46L106,106M236,46L176,106M46,236L106,176M236,236L176,176"/>
+    <path
+        android:fillColor="#17191C"
+        android:strokeColor="#303337"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M88,141a53,53 0,1 0,106,0a53,53 0,1 0,-106,0Z"/>
+    <!-- Lucide chevron-left -->
+    <group android:translateX="15.0" android:translateY="114.0" android:scaleX="2.25" android:scaleY="2.25">
+    <path
+        android:strokeColor="#595E65"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="m15 18-6-6 6-6"/>
+    </group>
+    <!-- Lucide chevron-up -->
+    <group android:translateX="114.0" android:translateY="15.0" android:scaleX="2.25" android:scaleY="2.25">
+    <path
+        android:strokeColor="#595E65"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="m18 15-6-6-6 6"/>
+    </group>
+    <!-- Lucide chevron-right -->
+    <group android:translateX="213.0" android:translateY="114.0" android:scaleX="2.25" android:scaleY="2.25">
+    <path
+        android:strokeColor="#595E65"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="m9 18 6-6-6-6"/>
+    </group>
+    <!-- Lucide chevron-down -->
+    <group android:translateX="114.0" android:translateY="213.0" android:scaleX="2.25" android:scaleY="2.25">
+    <path
+        android:strokeColor="#595E65"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="m6 9 6 6 6-6"/>
+    </group>
+</vector>
