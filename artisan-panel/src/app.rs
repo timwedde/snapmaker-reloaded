@@ -73,6 +73,7 @@ pub struct State {
     pub draft: u16,
     pub fresh: bool,
     pub usb: bool,
+    pub waiting_for_storage: bool,
     pub dir: PathBuf,
     pub files: Vec<Entry>,
     pub selected: Option<usize>,
@@ -88,6 +89,12 @@ pub struct State {
     updates: Arc<Mutex<Status>>,
     #[cfg(not(feature = "machine"))]
     sim: crate::simulator::Simulation,
+}
+
+// During Direct Boot the user storage mount can lag behind the launcher.
+fn local_storage_ready() -> bool {
+    !cfg!(all(target_os = "android", feature = "machine"))
+        || std::path::Path::new("/sdcard/Android/data").is_dir()
 }
 
 fn library(usb: bool) -> PathBuf {
@@ -155,6 +162,7 @@ impl State {
             draft: 0,
             fresh: true,
             usb: false,
+            waiting_for_storage: false,
             dir: Default::default(),
             files: vec![],
             selected: None,
@@ -190,6 +198,11 @@ impl State {
         self.info = None;
         self.error = None;
         self.ratio = None;
+        self.waiting_for_storage = !usb && !local_storage_ready();
+        if self.waiting_for_storage {
+            self.files.clear();
+            return;
+        }
         let root = library(usb);
         #[cfg(not(feature = "machine"))]
         if !usb && !root.exists() {
@@ -309,6 +322,19 @@ impl State {
     }
     pub(crate) fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
         let mut dirty = false;
+        if self.waiting_for_storage {
+            if !self.status.busy && local_storage_ready() {
+                self.browse(false, PathBuf::new());
+                #[cfg(target_os = "android")]
+                crate::gles::log(format!(
+                    "Local storage mounted, {} entries",
+                    self.files.len()
+                ));
+                dirty = true;
+            } else {
+                tx.wake_after(std::time::Duration::from_millis(250));
+            }
+        }
         if let Some(rx) = &self.loading {
             match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => {

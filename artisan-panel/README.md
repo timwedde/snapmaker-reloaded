@@ -60,3 +60,18 @@ adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c 
 ```
 
 If Android shows a Home chooser, select Artisan Panel and tap **Always**. To restore Reloaded as Home, use `dev.snapmaker.reloaded/.touchscreen.MainActivity` in the same command, then return to Reloaded as above.
+
+## Faster startup
+
+The machine build supports Direct Boot. Controls can connect before Android unlocks local storage. The file list refreshes when storage mounts.
+
+On the Artisan Android 10 image, the optional silent frame replaces the startup video without changing the system partition. Check `adb shell getprop persist.sys.customanim.boot` first and keep any previous value for rollback. Run these commands from `artisan-panel` with the printer idle.
+
+```sh
+(cd android/boot && zip -0 -X ../../target/artisan-static-boot.zip desc.txt part0/0000.png)
+adb push target/artisan-static-boot.zip /data/local/tmp/artisan-static-boot.zip
+adb shell chmod 644 /data/local/tmp/artisan-static-boot.zip
+adb shell setprop persist.sys.customanim.boot /data/local/tmp/artisan-static-boot.zip
+```
+
+The change applies on the next boot. To restore the stock animation when the previous value was empty, run `adb shell 'setprop persist.sys.customanim.boot ""'` and remove the custom ZIP from the device.

@@ -136,7 +136,9 @@ pub(super) fn files(s: &State) -> El {
             ));
         list = list.child(tap(item, format!("file-{i}"), move |s| s.select(i)));
     }
-    if s.files.is_empty() {
+    if s.waiting_for_storage {
+        list = list.child(label("Waiting for local storage…", 21., 500., MUTED))
+    } else if s.files.is_empty() {
         list = list.child(label("No G-code files found", 21., 500., MUTED))
     }
     let left = card(554., 768.).child(header).child(path).child(list);

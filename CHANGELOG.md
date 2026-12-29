@@ -31,6 +31,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Start Artisan Panel during Android Direct Boot and load local G-code as soon as storage mounts.
 - Prepare prints faster with parallel G-code validation. Skip comments and blank lines when sending commands and calculating print progress.
 - Remove the experimental rendering benchmarks from Artisan Panel.
 - Use OpenGL ES 3.0 for Artisan Panel’s interactive controls on the touchscreen.
