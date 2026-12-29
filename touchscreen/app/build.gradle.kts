@@ -63,7 +63,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
-    implementation(libs.compose.preview)
     implementation(libs.activity.compose)
     implementation(libs.androidx.core)
     implementation(libs.lifecycle.runtime.compose)
@@ -79,8 +78,10 @@ dependencies {
 }
 
 composeCompiler {
-    reportsDestination = layout.buildDirectory.dir("reports/compose")
-    metricsDestination = layout.buildDirectory.dir("reports/compose")
+    if (providers.gradleProperty("composeReports").orNull == "true") {
+        reportsDestination = layout.buildDirectory.dir("reports/compose")
+        metricsDestination = layout.buildDirectory.dir("reports/compose")
+    }
     stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
 }
 

@@ -52,13 +52,13 @@ Pinned host requirements (`gradle/libs.versions.toml`, SHA-256 verified wrapper)
 
 | Component | Pinned Version |
 |---|---|
-| Gradle / AGP | `9.8.0` / `9.4.1` (built-in Kotlin) |
-| Kotlin & Compose compiler | `2.4.20` (Kotlin 2.4.20 ceiling note: Gradle/AGP 9.8/9.4 validated) |
+| Gradle / AGP | `9.9.4` / `9.5.3` (built-in Kotlin) |
+| Kotlin & Compose compiler | `2.5.0` |
 | Build JDK / JVM target | JDK `27` / JVM `17` target |
 | Compile / Target / Min SDK | `37.2` / `37` / `29` (`armeabi-v7a`) |
 | Build Tools / NDK / CMake | `37.0.0` / `r30` (`30.0.16248370`, Clang 21) / `4.1.2` |
-| Compose BOM / Activity / Lifecycle / Core | `2026.09.00` (UI 1.12.1, M3 1.4.0) / `1.13.0` / `2.11.0` / `1.19.1` |
-| Coroutines / Robolectric / JUnit 4 | `1.11.0` / `4.17` / `4.13.2` |
+| Compose BOM / Activity / Lifecycle / Core | `2026.12.00` / `1.13.1` / `2.11.1` / `1.20.0` |
+| Coroutines / Robolectric / JUnit 4 | `1.11.0` / `4.18.1` / `4.13.2` |
 
 `ANDROID_HOME` (or `local.properties` `sdk.dir`) and a host C++17 compiler (`c++`) are required. Lint uses `warningsAsErrors = true` (disabling only `ChromeOsAbiSupport`, `AndroidGradlePluginVersion`, `GradleDependency`, `NewerVersionAvailable`).
 

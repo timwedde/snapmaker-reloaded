@@ -183,7 +183,9 @@ class ControllerFlasherTest {
                     finished = true
                 }
             }
-            assertThrows(if (error == "gap") IllegalArgumentException::class.java else IllegalStateException::class.java) {
+            val expected: Class<out RuntimeException> =
+                if (error == "gap") IllegalArgumentException::class.java else IllegalStateException::class.java
+            assertThrows(expected) {
                 ControllerFlasher.flash(peer, prepared, running)
             }
             assertEquals(error == "checksum", peer.finished)

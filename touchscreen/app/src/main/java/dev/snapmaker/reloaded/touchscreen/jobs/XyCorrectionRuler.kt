@@ -87,12 +87,15 @@ internal fun XyCorrectionRuler(state: XyCalibrationState, enabled: Boolean, acti
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Ruler(axis: String, index: Int, enabled: Boolean, select: (Int) -> Unit) {
-    var draft by remember(axis, index, enabled) { mutableIntStateOf(index) }
+    val sliderState = remember(axis, index, enabled) {
+        SliderState(value = index.toFloat(), steps = 19, trackRange = -10f..10f)
+    }
+    val draft = sliderState.value.roundToInt()
     Box(Modifier.widthIn(max = 1184.dp).fillMaxWidth().height(327.dp)
         .background(Color(0xFF212121), RoundedCornerShape(12.dp)), contentAlignment = Alignment.TopCenter) {
-        Slider(value = draft.toFloat(), onValueChange = { draft = it.roundToInt() },
-            onValueChangeFinished = { if (draft != index) select(draft) }, enabled = enabled, steps = 19,
-            valueRange = -10f..10f, modifier = Modifier.widthIn(max = 1068.dp).fillMaxWidth().padding(top = 24.dp),
+        Slider(state = sliderState, onValueChange = { sliderState.value = it.roundToInt().toFloat() },
+            onValueChangeFinished = { val chosen = sliderState.value.roundToInt(); if (chosen != index) select(chosen) },
+            enabled = enabled, modifier = Modifier.widthIn(max = 1068.dp).fillMaxWidth().padding(top = 24.dp),
             thumb = { Image(painterResource(R.drawable.ic_a400_xy_calibration_traveling_scale), null, Modifier.width(128.dp).height(317.dp)) },
             track = {
                 Canvas(Modifier.fillMaxWidth().height(300.dp)) {
