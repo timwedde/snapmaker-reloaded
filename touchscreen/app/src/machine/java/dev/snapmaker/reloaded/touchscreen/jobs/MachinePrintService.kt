@@ -101,6 +101,7 @@ open class MachinePrintService : BasePrintService() {
         )
         initWorkflowOwners(
             leaseFactory = { connection::borrow },
+            onCooldownError = ::reportError,
             foregroundFor = { route, active -> foreground(leaseByRoute.getValue(route), active) },
         )
         moduleReplacement = ModuleReplacementSession(scope, connection::borrow) { foreground(Lease.MODULE_REPLACEMENT, it) }
@@ -117,7 +118,7 @@ open class MachinePrintService : BasePrintService() {
                 "setup".takeIf { setup.hasSession.value || setup.busy.value },
                 "emergency".takeIf { emergencyStop.hasSession.value || emergencyStop.state.value.busy },
             ),
-            canChangeWorkflow = canChangeWorkflow,
+            canChangeWorkflow = maintenance.exiting.value || canChangeWorkflow,
             printBusy = owner.busy.value,
             printHasRecord = owner.hasRecord.value,
             printConnected = owner.state.value.connected,
@@ -131,6 +132,7 @@ open class MachinePrintService : BasePrintService() {
                 owner.hasRecord,
                 owner.recoveryMode,
                 owner.state.map { Triple(it.phase, it.connected, it.identity == null) }.distinctUntilChanged(),
+                maintenance.exiting,
                 maintenance.hasSession,
                 maintenance.state.map { it.busy }.distinctUntilChanged(),
                 dryer.hasSession,
@@ -310,6 +312,7 @@ open class MachinePrintService : BasePrintService() {
 
     suspend fun activate(route: String) = withContext(Dispatchers.Main.immediate) { routing.withLock {
         mutableRouteError.value = null
+        maintenance.awaitExit()
         val next = when (route) {
             "machining" -> Lease.MACHINING
             "maintenance" -> Lease.MAINTENANCE

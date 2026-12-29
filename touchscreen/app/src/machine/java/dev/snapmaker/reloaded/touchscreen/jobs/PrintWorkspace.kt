@@ -121,7 +121,7 @@ fun PrintWorkspace(
         home = home,
         customRouteContent = {
             if (printHasRecord) false else when (route) {
-                "maintenance" -> { MaintenancePanel(bound.maintenance, connect, back = ::leave, connectionsAllowed = canOpen("maintenance"), initialTab = 2, openDryer = { if (canOpen("dryer")) route = "dryer" }); true }
+                "maintenance" -> { MaintenancePanel(bound.maintenance, connect, back = ::leave, connectionsAllowed = canOpen("maintenance"), initialTab = 2, openDryer = { route = "dryer" }); true }
                 "dryer" -> { DryerPanel(bound.dryer, connect, back = { route = "maintenance" }, connectionsAllowed = canOpen("dryer")); true }
                 "zCalibration" -> { ZCalibrationPanel(bound.zCalibration, connect, back = ::leave, home = home, connectionsAllowed = canOpen("zCalibration"), initialProcedure = prefs.zProcedure); true }
                 "automatic" -> { AutomaticCalibrationPanel(bound.autoCalibration, connect, back = ::leave, home = home, connectionsAllowed = canOpen("automatic"), initialGrid = prefs.bedSettings.grid, initialBedTemperature = prefs.bedSettings.temperature); true }

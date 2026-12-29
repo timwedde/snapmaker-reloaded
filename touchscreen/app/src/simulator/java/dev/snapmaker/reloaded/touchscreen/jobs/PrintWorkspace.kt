@@ -55,7 +55,13 @@ fun PrintWorkspace(
     val hasRecord by model.hasRecord.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val job by model.state.collectProjectedWithLifecycle { it.copy(servedThroughLine = null) }
-    val activeRoutes by service.activeRoutes.collectAsStateWithLifecycle()
+    val routes by service.activeRoutes.collectAsStateWithLifecycle()
+    val exiting by service.maintenance.exiting.collectAsStateWithLifecycle()
+    val activeRoutes = if (exiting) routes - "maintenance" else routes
+    val prepareConnection: suspend () -> Unit = {
+        service.maintenance.awaitExit()
+        beforeSimulation()
+    }
     fun canOpen(target: String) = !job.connected && !hasRecord && !busy && activeRoutes.all { it == target }
     var route by rememberSaveable(section, requestedRoute) {
         mutableStateOf(
@@ -72,7 +78,7 @@ fun PrintWorkspace(
     val machiningMode = LocalWorkType.current != WorkType.FDM
     val machiningPage = !hasRecord && route in setOf("maintenance", "menu", "laserParameters", "machiningSetup") &&
         (machiningMode || route == "machiningSetup" || route == "laserParameters")
-    val simConnect: (() -> Unit) -> Unit = { action -> uiScope.launch { beforeSimulation(); action() } }
+    val simConnect: (() -> Unit) -> Unit = { action -> uiScope.launch { prepareConnection(); action() } }
     PrintWorkspaceHost(
         service = service,
         prefs = prefs,
@@ -109,11 +115,11 @@ fun PrintWorkspace(
         },
         customRouteContent = {
             when {
-                route == "manual" && canOpen("manual") -> { SimulatedManualCalibrationPanel(service.calibration, beforeSimulation, home = home, initialGrid = prefs.bedSettings.grid) { leave() }; true }
-                route == "maintenance" && !hasRecord && !machiningMode -> { SimulatedMaintenancePanel(service.maintenance, service.maintenanceSimulation, beforeSimulation, connectionsAllowed = canOpen("maintenance"), openDryer = { route = "dryer" }) { leave() }; true }
-                route == "automatic" && canOpen("automatic") -> { SimulatedAutomaticCalibrationPanel(service.autoCalibration, service.autoCalibrationSimulation, beforeSimulation, home = home, initialGrid = prefs.bedSettings.grid, initialBedTemperature = prefs.bedSettings.temperature) { leave() }; true }
-                route == "zCalibration" && canOpen("zCalibration") -> { SimulatedZCalibrationPanel(service.zCalibration, beforeSimulation, home = home, initialProcedure = prefs.zProcedure) { leave() }; true }
-                route == "dryer" && canOpen("dryer") -> { SimulatedDryerPanel(service.dryer, service.dryerSimulation, beforeSimulation) { route = "maintenance" }; true }
+                route == "manual" && canOpen("manual") -> { SimulatedManualCalibrationPanel(service.calibration, prepareConnection, home = home, initialGrid = prefs.bedSettings.grid) { leave() }; true }
+                route == "maintenance" && !hasRecord && !machiningMode -> { SimulatedMaintenancePanel(service.maintenance, service.maintenanceSimulation, prepareConnection, connectionsAllowed = canOpen("maintenance"), openDryer = { route = "dryer" }) { leave() }; true }
+                route == "automatic" && canOpen("automatic") -> { SimulatedAutomaticCalibrationPanel(service.autoCalibration, service.autoCalibrationSimulation, prepareConnection, home = home, initialGrid = prefs.bedSettings.grid, initialBedTemperature = prefs.bedSettings.temperature) { leave() }; true }
+                route == "zCalibration" && canOpen("zCalibration") -> { SimulatedZCalibrationPanel(service.zCalibration, prepareConnection, home = home, initialProcedure = prefs.zProcedure) { leave() }; true }
+                route == "dryer" && canOpen("dryer") -> { SimulatedDryerPanel(service.dryer, service.dryerSimulation, prepareConnection) { route = "maintenance" }; true }
                 else -> false
             }
         },

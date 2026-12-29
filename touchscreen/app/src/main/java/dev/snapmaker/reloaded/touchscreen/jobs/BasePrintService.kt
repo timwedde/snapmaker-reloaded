@@ -87,9 +87,10 @@ abstract class BasePrintService : Service() {
     protected fun initWorkflowOwners(
         leaseFactory: (String) -> () -> ControllerLease,
         foregroundFor: (String, Boolean) -> Unit,
+        onCooldownError: (String) -> Unit = {},
     ) {
         val app = application as ArtisanApplication
-        maintenance = MaintenanceOwner(scope, leaseFactory("maintenance"), { foregroundFor("maintenance", it) })
+        maintenance = MaintenanceOwner(scope, leaseFactory("maintenance"), { foregroundFor("maintenance", it) }, onCooldownError)
         dryer = DryerOwner(scope, leaseFactory("dryer"), { foregroundFor("dryer", it) })
         zCalibration = ZCalibrationOwner(scope, leaseFactory("zCalibration"), { foregroundFor("zCalibration", it) })
         autoCalibration = AutoCalibrationOwner(scope, leaseFactory("automatic"), { foregroundFor("automatic", it) })

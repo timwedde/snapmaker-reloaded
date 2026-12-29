@@ -7,7 +7,6 @@ import dev.snapmaker.reloaded.touchscreen.StockJogPad
 import dev.snapmaker.reloaded.touchscreen.stockClick
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import kotlinx.coroutines.isActive
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.input.pointer.pointerInput
@@ -78,8 +77,11 @@ fun MaintenancePanel(owner: MaintenanceOwner, connect: (action: () -> Unit) -> U
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
     var jogStep by rememberSaveable { mutableIntStateOf(1000) }
     val managed = LocalManagedConnection.current
-    val panel = rememberCoroutineScope()
-    fun exit(destination: () -> Unit) = owner.exitControl { if (panel.isActive) destination() }
+    val exiting by owner.exiting.collectAsStateWithLifecycle()
+    fun exit(destination: () -> Unit) {
+        owner.exitControl()
+        destination()
+    }
     BackHandler { exit(back) }
     val online = state.modules.filter { it.status == 2 }
     val sections = ControlSection.entries.filter { section ->
@@ -130,10 +132,10 @@ fun MaintenancePanel(owner: MaintenanceOwner, connect: (action: () -> Unit) -> U
                 Text(stringResource(R.string.maintenance_connect))
             }
             else if (hasSession) {
-                if (!LocalManagedConnection.current) StockSecondaryButton({ exit {} }) { Text(stringResource(R.string.maintenance_close)) }
+                if (!LocalManagedConnection.current) StockSecondaryButton({ exit(back) }) { Text(stringResource(R.string.maintenance_close)) }
             }
         }
-        if (state.busy && !managed) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (!exiting && state.busy && !managed) LinearProgressIndicator(Modifier.fillMaxWidth())
         ControllerFaults(state.faults)
         StockSectionLayout(sections.map { stringResource(it.title) }, sections.indexOf(current), { index ->
             val next = sections[index]
@@ -147,7 +149,7 @@ fun MaintenancePanel(owner: MaintenanceOwner, connect: (action: () -> Unit) -> U
         else if (current == ControlSection.MOVE) JogControls(owner, state.coordinates, idle, jogStep) { jogStep = it }
         else if (current == ControlSection.BED) BedMaintenanceControls(owner, state.bed, idle, bedTemperature, bedTemperatureFixture)
         else FilamentMaintenanceControls(owner, state, selected, active, dual, maximum, recognized, canExtrude, idle, filamentTemperature, nozzleTemperatureFixture)
-        if (managed && state.busy) Box(Modifier.fillMaxSize().background(Color(0x66000000)),
+        if (!exiting && managed && state.busy) Box(Modifier.fillMaxSize().background(Color(0x66000000)),
             contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(80.dp)) }
         Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
         if (!LocalManagedConnection.current) Text(stringResource(R.string.maintenance_close_help))

@@ -10,6 +10,9 @@ import dev.snapmaker.reloaded.controller.FixedPoint
 import dev.snapmaker.reloaded.controller.MotionAxis
 import dev.snapmaker.reloaded.controller.PurifierGear
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 
 interface AccessoryControls {
     fun setEnclosureLight(enabled: Boolean)
@@ -26,6 +29,7 @@ class MaintenanceOwner(
     scope: CoroutineScope,
     private val controllerFactory: () -> ControllerLease,
     foreground: (Boolean) -> Unit,
+    private val onCooldownError: (String) -> Unit = {},
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : StateSessionOwner<MaintenanceSession, MaintenanceState>(
     scope = scope,
@@ -40,7 +44,21 @@ class MaintenanceOwner(
 ), AccessoryControls {
     private var poll: Job? = null
 
-    fun connect() = connectSession(
+    private val mutableExiting = MutableStateFlow(false)
+    val exiting = mutableExiting.asStateFlow()
+    private var reconnect = false
+
+    suspend fun awaitExit() { exiting.first { !it } }
+
+    fun connect() {
+        if (exiting.value) {
+            reconnect = true
+            return
+        }
+        openSession()
+    }
+
+    private fun openSession() = connectSession(
         alreadyOpenMessage = "Close maintenance before connecting again",
         createSession = { MaintenanceSession(scope, controllerFactory()) },
         startSession = {
@@ -49,11 +67,35 @@ class MaintenanceOwner(
         },
     )
 
-    fun exitControl(onClosed: () -> Unit) = runAction {
-        if (state.value.connected) core().coolIdleHeaters()
-        withContext(NonCancellable) { cleanup(cancelPending = false) }
-        currentCoroutineContext().ensureActive()
-        onClosed()
+    fun exitControl() {
+        reconnect = false
+        if (closing || action == null && !hasSession.value) return
+        closing = true
+        mutableExiting.value = true
+        onCloseStart()
+        scope.launch {
+            var cooldownError: String? = null
+            try {
+                // Return to navigation even on Main.immediate. Let any accepted action finish first.
+                yield()
+                action?.join()
+                poll?.join()
+                currentSession?.takeIf { it.state.value.connected }?.coolIdleHeaters()
+            } catch (failure: Exception) {
+                ensureActive()
+                cooldownError = failure.message ?: "Heater cooldown failed"
+            } finally {
+                withContext(NonCancellable) { cleanup(cancelPending = false) }
+                closing = false
+                onCloseFinished()
+                cooldownError?.let {
+                    publishForegroundError(it)
+                    onCooldownError(it)
+                }
+                if (reconnect && isActive) openSession()
+                mutableExiting.value = false
+            }
+        }
     }
 
     fun pollControl(accessoryId: Int?) {

@@ -110,18 +110,19 @@ class WorkflowSessionOwnerTest {
             assertTrue(IdleFilamentControls.canExtrude(current.state.value.fdm!!, Extruder.RIGHT))
             withContext(dispatcher) { current.load(Extruder.RIGHT) }; settled()
             assertNull(current.state.value.error)
-            val exits = CopyOnWriteArrayList<Boolean>()
             withContext(dispatcher) {
-                current.exitControl { exits += current.hasSession.value }
-                current.exitControl { exits += current.hasSession.value }
+                current.exitControl()
+                current.exitControl()
                 current.setTemperature(Extruder.LEFT, 220)
+                assertTrue(current.hasSession.value)
+                assertEquals(0, closes.get())
+                simulation.configureConnection(true)
+                current.connect()
+                withTimeout(5000) { current.awaitExit() }
+                assertEquals(1, closes.get())
             }
             settled()
-            withContext(dispatcher) { assertEquals(listOf(false), exits) }
-            assertFalse(current.hasSession.value)
-            assertFalse(current.state.value.connected)
-            assertEquals(1, closes.get())
-            withContext(dispatcher) { simulation.configureConnection(true); current.connect() }; settled()
+            assertTrue(current.state.value.error, current.state.value.connected)
             assertFalse(current.state.value.coordinates!!.homed)
             assertNotNull(current.state.value.accessories!!.enclosure)
             assertNotNull(current.state.value.accessories!!.purifier)

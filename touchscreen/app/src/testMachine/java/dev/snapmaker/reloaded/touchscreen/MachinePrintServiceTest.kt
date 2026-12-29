@@ -231,6 +231,28 @@ class MachinePrintServiceTest {
         assertEquals(1, service.opens.get())
     }
 
+    @Test fun controlExitSerializesReentryAndDryerHandoff() {
+        service.withDryer = true
+        connect()
+        val control = service.maintenance
+        activate("maintenance")
+        await { !control.state.value.busy }
+        assertTrue(control.state.value.error, control.state.value.connected)
+        control.setTemperature(dev.snapmaker.reloaded.controller.Extruder.LEFT, 200)
+        control.exitControl()
+        assertTrue(control.exiting.value)
+        activate("maintenance")
+        await { !control.state.value.busy }
+        assertTrue(control.state.value.error, control.state.value.connected)
+        assertTrue(control.state.value.fdm!!.extruders.all { it.targetTemperature == 0.0 })
+        control.exitControl()
+        activate("dryer")
+        await { !service.dryer.state.value.busy }
+        assertFalse(service.maintenance.hasSession.value)
+        assertTrue(service.dryer.state.value.error, service.dryer.state.value.connected)
+        assertEquals(1, service.opens.get())
+    }
+
     @Test fun oneConnectionSurvivesMaintenanceCalibrationAndPrintWorkspaceHandoffs() {
         connect()
         val wake = requireNotNull(ShadowPowerManager.getLatestWakeLock())
