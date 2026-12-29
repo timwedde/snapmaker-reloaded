@@ -9,11 +9,16 @@ data class EmergencyObservation(val pressed: Boolean? = null)
 data class FaultObservation(val faults: List<MachineFault>, val restrictions: List<Int>,
     val emergency: EmergencyObservation? = null)
 
+enum class InventoryFormat { UNKNOWN, STOCK, VERSIONED }
+
 /** Reader-owned receipt handling. Serial progress comes from controller requests and reports,
  * never app responses. Older events are acknowledged without restoring older restrictions or
  * resurrecting cleared faults; consequently delayed distinct faults can remain unobserved.
  */
 class FaultReceiver {
+    @Volatile var inventoryFormat = InventoryFormat.UNKNOWN
+        private set
+
     var observation: FaultObservation? = null
         private set
     private var controllerSequence: Int? = null
@@ -38,12 +43,17 @@ class FaultReceiver {
     internal fun mergeInventory(payload: ByteArray) {
         val changed = checkNotNull(touched)
         touched = null
+        if (FaultNotifications.hasStockLayout(payload)) {
+            inventoryFormat = InventoryFormat.STOCK
+            return
+        }
         val inventory = try {
             FaultNotifications.inventory().decodeResponse(payload)
         } catch (_: ProtocolException) {
-            // Stock can return a plausible but corrupt list, even for an idle machine.
+            // An invalid versioned reply cannot negotiate stock mode.
             return
         }
+        inventoryFormat = InventoryFormat.VERSIONED
         val current = observation
         val additions = inventory.faults.filterNot { (it.owner to it.code) in changed }
         val restrictions = if (changed.isEmpty()) inventory.restrictions else current?.restrictions.orEmpty()

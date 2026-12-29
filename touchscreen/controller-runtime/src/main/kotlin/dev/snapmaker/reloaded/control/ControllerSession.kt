@@ -5,6 +5,7 @@ import dev.snapmaker.reloaded.machine.ByteTransport
 import dev.snapmaker.reloaded.machine.SacpConnection
 import dev.snapmaker.reloaded.machine.FaultObservation
 import dev.snapmaker.reloaded.machine.FaultReceiver
+import dev.snapmaker.reloaded.machine.InventoryFormat
 import dev.snapmaker.reloaded.machine.EmergencyObserver
 import dev.snapmaker.reloaded.machine.EmergencyObservation
 import dev.snapmaker.reloaded.protocol.*
@@ -196,6 +197,23 @@ class ControllerSession(
     private val mutableLaserCameraReports = MutableStateFlow<TelemetryReport<LaserCameraAddress>?>(null)
     val laserCameraReports = mutableLaserCameraReports.asStateFlow()
     private val faultReceiver = FaultReceiver()
+    val hasVersionedInventory get() = faultReceiver.inventoryFormat == InventoryFormat.VERSIONED
+
+    /** Stock can omit faults after a hole. Its empty response is only a veto check,
+     * used alongside live reports, hardware readbacks and the controller's command guards. */
+    suspend fun requireNoReportedFaults() {
+        val clear = when (faultReceiver.inventoryFormat) {
+            InventoryFormat.VERSIONED -> query(FaultNotifications.inventory()).let {
+                it.faults.isEmpty() && it.restrictions.isEmpty()
+            }
+            InventoryFormat.STOCK -> request(4, 2, byteArrayOf()).contentEquals(byteArrayOf(0, 0, 0))
+            InventoryFormat.UNKNOWN -> false
+        }
+        check(clear && faults.value?.let {
+            it.emergency == null && it.faults.isEmpty() && it.restrictions.isEmpty()
+        } != false) { "Check controller faults and safety restrictions before continuing" }
+    }
+
     private val mutableFaults = MutableStateFlow<FaultObservation?>(null)
     val faults: StateFlow<FaultObservation?> = mutableFaults.asStateFlow()
     private class PendingCompletion {

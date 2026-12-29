@@ -15,7 +15,7 @@ class ManualMachiningAdmissionTest {
         block: suspend (JobSession) -> Unit) = withTimeout(15000) {
         val root = Files.createTempDirectory("manual-machining")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val peer = SimulatedJobController(toolheadId = 2, rotary = rotary, laserLocked = locked,
+        val peer = SimulatedJobController(toolheadId = 2, stockInventory = true, rotary = rotary, laserLocked = locked,
             subscriptionScope = scope.reportScope())
         val job = JobSession.create(scope, { peer })
         try {
@@ -32,6 +32,7 @@ class ManualMachiningAdmissionTest {
     @Test fun headerlessLaserUsesRealPowerFeedbackWithoutSensorSubscription() = runBlocking {
         withFile("G1 X1 ; B is only a comment\n".repeat(500)) { job ->
             val review = job.reviewMachining()
+            assertFalse(job.controllerSession.hasVersionedInventory)
             assertTrue(review.requiresManualReview)
             assertEquals(0.0, checkNotNull(review.laserStatus).targetPower, 0.0)
             job.confirmMachining(review)

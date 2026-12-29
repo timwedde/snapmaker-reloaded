@@ -62,6 +62,7 @@ internal class MachiningMachine(
     private var shutdown by mutableStateOf<(suspend (ControllerSession) -> Unit)?>(null)
     val spindleArmed get() = shutdown != null && head.deviceId in cncHeads
     private var aiming by mutableStateOf<AtomicBoolean?>(null)
+    val guardedLaserOutput get() = wire.hasVersionedInventory
     val laserArmed get() = aiming != null
     private var pendingStop: (suspend (ControllerSession) -> Unit)? = null
     private var closing = false

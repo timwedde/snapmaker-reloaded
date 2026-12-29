@@ -9,4 +9,5 @@
     <string name="lsr_aim_warning">This turns on the laser at indicator power for up to 10 seconds. Everyone nearby must wear suitable laser safety goggles. Close the enclosure and stay at the touchscreen. Tap “Turn laser off” to end aiming early.</string>
     <string name="lsr_level_invalid">Cannot verify laser indicator power.</string>
     <string name="lsr_safety_missing">Cannot verify the laser safety report.</string>
+    <string name="lsr_aim_controller">Timed aiming requires the automatic beam shutoff in Reloaded controller firmware.</string>
 </resources>

@@ -94,6 +94,7 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
     private val rotary: Boolean = false,
     machiningDeviceId: Int? = when (scenario) { Scenario.CNC -> 15; Scenario.LASER -> 20; else -> null },
     laserLocked: Boolean = true,
+    private val stockInventory: Boolean = false,
 ) : ByteTransport {
     internal val machining = machiningDeviceId?.let { SimulatedMachining(it, laserLocked) }
     init {
@@ -364,6 +365,8 @@ class SimulatedController(private val scenario: Scenario, private val fdmDeviceI
 
     private fun response(request: SacpFrame): ByteArray {
         if (request.commandSet == 4 && request.commandId == 2) {
+            // Stock ignores the selector and returns an unmarked, counted response.
+            if (stockInventory) return byteArrayOf(0, 0, 0)
             val version = FaultNotifications.INVENTORY_VERSION.toByte()
             require(request.payload.contentEquals(byteArrayOf(version)))
             return byteArrayOf(0, version, 0, 0)

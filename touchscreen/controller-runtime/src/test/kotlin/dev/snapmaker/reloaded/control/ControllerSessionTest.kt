@@ -27,6 +27,26 @@ class ControllerSessionTest {
         } finally { session.close() }
     }
 
+    @Test fun preflightPinsTheStartupFormatAndNeverTreatsCorruptionAsClear() = runBlocking {
+        val stock = byteArrayOf(0, 0, 0)
+        val versioned = byteArrayOf(0, 0xf1.toByte(), 0, 0)
+        val corrupt = byteArrayOf(0, 0xf1.toByte(), 0)
+        for (initial in listOf(stock, versioned, corrupt)) {
+            val stream = FakeTransport().apply { inventory = initial }
+            val session = ControllerSession(this, { stream })
+            try {
+                session.connect()
+                assertEquals(initial === versioned, session.hasVersionedInventory)
+                if (initial !== corrupt) session.requireNoReportedFaults()
+                for (bad in listOf(byteArrayOf(0, 0, 1, 0), byteArrayOf(0, 1, 0, 5, 2, 1, 0),
+                    corrupt, if (initial === stock) versioned else stock)) {
+                    stream.inventory = bad
+                    assertTrue(runCatching { session.requireNoReportedFaults() }.isFailure)
+                }
+            } finally { session.close() }
+        }
+    }
+
     private class FakeTransport : ByteTransport {
         private val incoming = LinkedBlockingQueue<ByteArray>()
         private val closed = AtomicBoolean()

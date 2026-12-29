@@ -27,8 +27,16 @@ class LaserSafetyTest {
     }
 
     @Test fun unlockRequiresProductSuffixAndAimingStopsOnSafetyReportOrOperatorLoss() = runBlocking {
+        exerciseLaser(stock = false)
+    }
+
+    @Test fun stockUnlockChecksPasswordButDoesNotOfferUnprotectedTimedOutput() = runBlocking {
+        exerciseLaser(stock = true)
+    }
+
+    private suspend fun CoroutineScope.exerciseLaser(stock: Boolean) {
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
-        val peer = SimulatedJobController(toolheadId = 20, laserLocked = true, subscriptionScope = scope.reportScope())
+        val peer = SimulatedJobController(toolheadId = 20, laserLocked = true, stockInventory = stock, subscriptionScope = scope.reportScope())
         val wire = ControllerSession(scope, { peer })
         try {
             withTimeout(20_000) {
@@ -54,6 +62,13 @@ class LaserSafetyTest {
                 assertTrue(wire.query(output).outputZero())
                 machine.unlockAtStartup(password, visible)
                 assertFalse(wire.query(lock).enabled)
+                if (stock) {
+                    assertFalse(machine.guardedLaserOutput)
+                    assertTrue(runCatching { machine.aimLaser(wire, visible) }.isFailure)
+                    assertTrue(wire.query(output).outputZero())
+                    machine.close()
+                    return@withTimeout
+                }
                 suspend fun aim() {
                     machine.perform { machine.aimLaser(it, visible) }
                     while (machine.busy) delay(20)

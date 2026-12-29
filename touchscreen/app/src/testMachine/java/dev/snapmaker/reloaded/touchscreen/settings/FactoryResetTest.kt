@@ -49,7 +49,7 @@ class FactoryResetTest {
 
     @Test fun idleLaserAndCncUseTheSameSingleRequestWithoutAnFdmBed() {
         for (scenario in listOf(Scenario.LASER, Scenario.CNC)) {
-            val peer = ResetPeer(scenario = scenario)
+            val peer = ResetPeer(scenario = scenario, stockInventory = true)
             assertEquals(R.string.reset_ack, runReset(peer))
             assertArrayEquals(byteArrayOf(0), peer.resets.single().payload)
         }
@@ -92,8 +92,8 @@ class FactoryResetTest {
     /** Real SACP correlation, synthetic periodic state reports and scripted recovery/reset ACKs. */
     private class ResetPeer(val ack: ByteArray = byteArrayOf(0), scenario: Scenario = Scenario.DUAL_EXTRUDER,
         hot: Boolean = false, val active: Boolean = false, val recovery: ByteArray = byteArrayOf(208.toByte()), val occupied: Boolean = false,
-        val dropReply: Boolean = false, val motionAfterProbe: Boolean = false, val revokeAfterProbe: Boolean = false) : ByteTransport {
-        private val queries = SimulatedController(scenario, coldBootAmbientCelsius = if (hot) null else 22.0)
+        stockInventory: Boolean = false, val dropReply: Boolean = false, val motionAfterProbe: Boolean = false, val revokeAfterProbe: Boolean = false) : ByteTransport {
+        private val queries = SimulatedController(scenario, stockInventory = stockInventory, coldBootAmbientCelsius = if (hot) null else 22.0)
         private val input = LinkedBlockingQueue<ByteArray>()
         private var sequence = 100
         @Volatile private var probed = false

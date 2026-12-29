@@ -13,7 +13,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MachiningRecoveryTest {
-    private suspend fun fixture(head: Int, line: Long, block: suspend (PrintOwner, SimulatedJobController, RecoveryIntentStore) -> Unit) =
+    private suspend fun fixture(head: Int, line: Long, stock: Boolean = false, block: suspend (PrintOwner, SimulatedJobController, RecoveryIntentStore) -> Unit) =
         withTimeout(25000) {
             val root = Files.createTempDirectory("machining-recovery")
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -28,7 +28,7 @@ class MachiningRecoveryTest {
                 journal.write(JobRunRecord("file", identity, JobPhase.UNKNOWN, JobAction.START))
                 val intent = RecoveryIntentStore(root.resolve("intent"))
                 val saved = SimulatedRecoveryRecord(JobWire.decodeStart(JobWire.start(identity).payload), line, head, listOf(100))
-                val peer = SimulatedJobController(recovery = saved, toolheadId = head, subscriptionScope = reports)
+                val peer = SimulatedJobController(recovery = saved, toolheadId = head, stockInventory = stock, subscriptionScope = reports)
                 peer.simulateHomed(false)
                 val owner = PrintOwner(reports, journal, intent, { ControllerLease.owned(scope, { peer }) }, root, foreground = {})
                 owner.settle()
@@ -83,7 +83,8 @@ class MachiningRecoveryTest {
     }
 
     @Test fun invalidCheckpointAllowsDiscardOnly() = runBlocking {
-        for (line in listOf(0L, 500L)) fixture(15, line) { owner, peer, intent ->
+        // The stock controller can report a matching file and cursor but cannot attest its saved origin.
+        for ((line, stock) in listOf(0L to false, 500L to false, 17L to true)) fixture(15, line, stock) { owner, peer, intent ->
             owner.reviewMachining()
             owner.settle()
             assertNotNull(owner.error.value)

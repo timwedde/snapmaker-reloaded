@@ -39,8 +39,7 @@ internal suspend fun MachiningMachine.checkLaser(wire: ControllerSession, visibl
     val enclosure = modules.single { it.deviceId == 5 || it.deviceId == 16 }
     machiningCheck(wire.query(ReadOnlyCommands.enclosureStatus(enclosure.key)).permitsLaser(enclosure.key),
         R.string.lsr_door_required)
-    val inventory = wire.query(FaultNotifications.inventory())
-    machiningCheck(inventory.faults.isEmpty() && inventory.restrictions.isEmpty(), R.string.mc_faults)
+    wire.requireNoReportedFaults()
     wire.laserOffStatus(head.key)
     machiningCheck(wire.query(ReadOnlyCommands.laserSafetyLock(head.key)).enabled == locked, R.string.lsr_lock_unverified)
 }
@@ -59,6 +58,7 @@ internal suspend fun MachiningMachine.stopLaser(wire: ControllerSession) {
 }
 
 internal suspend fun MachiningMachine.aimLaser(wire: ControllerSession, visible: AtomicBoolean) {
+    check(guardedLaserOutput)
     // The original 1.6 W module has no configurable weak-power CAN function.
     val level = if (head.deviceId == 2) FixedPoint(500) else LaserField.INDICATOR.read(wire, head.key).single()
     machiningCheck(level.milliunits in LaserField.INDICATOR.range(head.deviceId), R.string.lsr_level_invalid)

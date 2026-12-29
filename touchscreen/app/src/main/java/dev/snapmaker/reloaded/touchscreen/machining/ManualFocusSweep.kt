@@ -40,7 +40,7 @@ internal fun sweepFits(center: CoordinateInfo, dimensions: MachineDimensions): B
 private data class Sweep(val center: CoordinateInfo, val focus: Int)
 
 private suspend fun MachiningMachine.runSweep(wire: ControllerSession, sweep: Sweep, operator: AtomicBoolean) {
-    check(head.deviceId == 2 && modules.none { it.deviceId == 6 })
+    check(guardedLaserOutput && head.deviceId == 2 && modules.none { it.deviceId == 6 })
     machiningCheck(sweepFits(sweep.center, wire.query(ReadOnlyCommands.machineDimensions())), R.string.lsr_out_of_range)
     val checked = System.nanoTime()
     checkLaser(wire, operator, locked = false)

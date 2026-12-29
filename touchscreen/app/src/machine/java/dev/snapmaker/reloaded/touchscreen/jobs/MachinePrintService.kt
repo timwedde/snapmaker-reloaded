@@ -18,7 +18,6 @@ import dev.snapmaker.reloaded.job.XyCalibrationPhase
 import dev.snapmaker.reloaded.jobs.WorkType
 import dev.snapmaker.reloaded.machine.ByteTransport
 import dev.snapmaker.reloaded.protocol.ControllerMode
-import dev.snapmaker.reloaded.protocol.FaultNotifications
 import dev.snapmaker.reloaded.protocol.ProductInfo
 import dev.snapmaker.reloaded.touchscreen.updates.*
 import dev.snapmaker.reloaded.touchscreen.ArtisanApplication
@@ -191,23 +190,19 @@ open class MachinePrintService : BasePrintService() {
                 check(connection.state.value.error == null && unclaimed())
                 // Allow the controller to leave its reset handler before opening the new link.
                 withContext(Dispatchers.Default) { delay(2_000) }
-                withTimeout(15_000) {
+                val result = withTimeout(15_000) {
                     check(unclaimed())
                     connection.connectAndAwait()
                     val fresh = connection.borrow().controller
                     check(fresh !== wire)
                     fresh.requireIdleHardware(product, flame.owner)
-                    // An empty startup observation can also mean the inventory was unreadable.
-                    val inventory = fresh.query(FaultNotifications.inventory())
-                    check(inventory.faults.isEmpty() && inventory.restrictions.isEmpty())
-                    fresh.faults.value?.let {
-                        check(it.emergency == null && it.faults.isEmpty() && it.restrictions.isEmpty())
-                    }
+                    fresh.requireNoReportedFaults()
                     val report = checkNotNull(fresh.controllerReports.value).records.single()
                     check(report.mode == ControllerMode.IDLE && !report.motionQueued)
                     check(unclaimed() && connection.borrow().controller === fresh)
+                    if (fresh.hasVersionedInventory) FlameRestart.VERIFIED else FlameRestart.RECONNECTED
                 }
-                mutableFlameRestart.value = FlameRestart.VERIFIED
+                mutableFlameRestart.value = result
             } catch (failure: Exception) {
                 currentCoroutineContext().ensureActive()
                 mutableFlameRestart.value = if (dispatched) FlameRestart.UNVERIFIED else FlameRestart.BLOCKED

@@ -22,13 +22,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 class MachiningJobTest {
     private suspend fun fixture(head: Int, rotary: Boolean = false, declaredRotary: Boolean = rotary,
         laser: Boolean = head == 20, guard: (MachiningReview) -> Unit = {},
-        cncHead: String = "levelTwoCNCToolheadForSM2", limits: String = "",
+        cncHead: String = "levelTwoCNCToolheadForSM2", limits: String = "", stockInventory: Boolean = false,
         block: suspend (PrintOwner, SimulatedJobController, JobArtifact) -> Unit) =
         withTimeout(25000) {
             val root = Files.createTempDirectory("machining")
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val reports = scope.reportScope()
-            val peer = SimulatedJobController(toolheadId = head, rotary = rotary, subscriptionScope = reports)
+            val peer = SimulatedJobController(toolheadId = head, stockInventory = stockInventory, rotary = rotary, subscriptionScope = reports)
             val owner = PrintOwner(reports, JobRunJournal(root.resolve("journal")), RecoveryIntentStore(root.resolve("intent")),
                 { ControllerLease.owned(scope, { peer }) }, root, foreground = {}, guardMachining = guard)
             try {
@@ -61,7 +61,7 @@ class MachiningJobTest {
         for (rotary in listOf(false, true)) {
             val axis = if (rotary) "b" else "x"
             val limits = ";min_${axis}(mm): -5\n;max_${axis}(mm): 5\n;min_y(mm): -1\n;max_y(mm): 2\n"
-            fixture(if (rotary) 20 else 15, rotary, limits = limits) { owner, peer, _ ->
+            fixture(if (rotary) 20 else 15, rotary, limits = limits, stockInventory = !rotary) { owner, peer, _ ->
                 var review = owner.review()
                 // The first corner is outside travel until the work origin shifts.
                 val before = review.coordinates

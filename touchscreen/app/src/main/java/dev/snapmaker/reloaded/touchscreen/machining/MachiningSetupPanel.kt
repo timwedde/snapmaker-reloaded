@@ -172,7 +172,7 @@ private fun LaserSetupStep(machine: MachiningMachine, step: SetupStep, verified:
             when (step) {
                 CAMERA -> LaserCamera(machine, onSaved = verified)
                 THICKNESS -> ThicknessCalibration(machine, verified)
-                MANUAL_FOCUS -> if (machine.rotary == null) ManualFocusSweep(machine, verified) else {
+                MANUAL_FOCUS -> if (machine.rotary == null && machine.guardedLaserOutput) ManualFocusSweep(machine, verified) else {
                     val initial = machine.snapshot.coordinates
                     Text(stringResource(R.string.lsr_manual))
                     LaserAction(machine, stringResource(R.string.stock_continue), stringResource(R.string.machining_setup_focus),

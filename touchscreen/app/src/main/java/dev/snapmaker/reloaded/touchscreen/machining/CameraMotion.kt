@@ -38,8 +38,7 @@ internal class CameraMotion(val wire: ControllerSession, val head: ModuleInfo, p
         enclosure = modules.single { it.deviceId in setOf(5, 16) }.also { check(it.status == 2) }
         if (modules.any { it.deviceId == 517 }) check(modules.single { it.deviceId == 517 }.status == 2 &&
             !wire.query(ReadOnlyCommands.emergencyStopPressed()))
-        val faults = wire.query(FaultNotifications.inventory())
-        check(faults.faults.isEmpty() && faults.restrictions.isEmpty())
+        wire.requireNoReportedFaults()
         wire.requireNoRecovery()
         wire.laserOffStatus(head.key)
         dimensions = wire.query(ReadOnlyCommands.machineDimensions())

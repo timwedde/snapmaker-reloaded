@@ -66,6 +66,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
     emergencyButtonPressed: Boolean? = null,
     rotary: Boolean = false,
     laserLocked: Boolean = false,
+    stockInventory: Boolean = false,
     private val onRecoveryCleared: () -> Unit = {},
 ) : ByteTransport {
     private val queue = ChunkedFrameQueue()
@@ -79,7 +80,7 @@ class SimulatedJobController(val scenario: JobScenario = JobScenario.NORMAL,
         else -> Scenario.DUAL_EXTRUDER
     }, fdmDeviceId = if (fdm) toolheadId else 13, machiningDeviceId = toolheadId.takeUnless { fdm },
         rotary = rotary, laserLocked = laserLocked, hotendIds = hotendIds, coldBootAmbientCelsius = coldBootAmbientCelsius,
-        dryer = dryer, emergencyButtonPressed = emergencyButtonPressed)
+        dryer = dryer, emergencyButtonPressed = emergencyButtonPressed, stockInventory = stockInventory)
     private var cncCalibrating = false
     private val manualBedCalibration = SimulatedManualBedCalibration(telemetry, toolheadId)
     private val autoBedCalibration = SimulatedAutoBedCalibration(telemetry)

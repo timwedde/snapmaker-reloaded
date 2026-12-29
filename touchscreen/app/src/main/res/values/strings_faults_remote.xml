@@ -180,4 +180,5 @@
     <string name="a400_error_tool_head_laser_tool_head_disconnect_title">Toolhead Disconnected</string>
     <string name="a400_error_tool_head_laser_enclosure_not_detected_title">Enclosure Not Detected</string>
     <string name="a400_error_tool_head_laser_enclosure_not_detected_content">Power off the machine, connect the enclosure to the controller and restart.</string>
+    <string name="flame_reconnected">Controller reconnected and output is off. Stock firmware cannot verify all faults. Keep the laser off and inspect the machine before use.</string>
 </resources>

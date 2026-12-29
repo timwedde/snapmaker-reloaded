@@ -26,7 +26,7 @@ private val BLOCKED_FDM_CODES = setOf(12, 17, 18)
 
 internal fun MachineFault.isFlame() = owner in FIRE_OWNERS && code == 6
 
-internal enum class FlameRestart { READY, RUNNING, BLOCKED, UNVERIFIED, VERIFIED }
+internal enum class FlameRestart { READY, RUNNING, BLOCKED, UNVERIFIED, RECONNECTED, VERIFIED }
 internal class FlameRecovery(val phase: FlameRestart, val restart: (FaultObservation) -> Unit, val dismiss: () -> Unit)
 
 @Composable
@@ -43,6 +43,7 @@ internal fun ControllerAlerts(observation: FaultObservation?, recovery: FlameRec
             Text(stringResource(when (recovery.phase) {
                 FlameRestart.BLOCKED -> R.string.flame_blocked
                 FlameRestart.UNVERIFIED -> R.string.flame_unverified
+                FlameRestart.RECONNECTED -> R.string.flame_reconnected
                 FlameRestart.VERIFIED -> R.string.flame_verified
                 else -> R.string.flame_running
             }))

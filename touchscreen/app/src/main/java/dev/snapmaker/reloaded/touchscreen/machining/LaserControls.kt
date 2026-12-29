@@ -118,13 +118,14 @@ internal fun LaserControls(machine: MachiningMachine) {
                     Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 if (visible != null) key(visible) {
                     LaserAction(machine, stringResource(R.string.lsr_aim_start), stringResource(R.string.lsr_aim_warning),
-                        closed && lock == false && machine.canAdjustLaser()) { wire ->
+                        machine.guardedLaserOutput && closed && lock == false && machine.canAdjustLaser()) { wire ->
                         result = 0
                         machine.aimLaser(wire, visible)
                     }
                 }
             }
-            if (!closed) Text(stringResource(R.string.lsr_door_required))
+            if (!machine.guardedLaserOutput) Text(stringResource(R.string.lsr_aim_controller))
+            else if (!closed) Text(stringResource(R.string.lsr_door_required))
             if (cross || head.deviceId == 14) {
                 HorizontalDivider()
                 Text(stringResource(if (cross) R.string.lsr_cross else R.string.lsr_light),

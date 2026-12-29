@@ -50,8 +50,7 @@ class MachiningReview internal constructor(
         check(head == current.head && enclosure == current.enclosure && rotary == current.rotary &&
             current.coordinates == expected) { "Machine setup or position changed. Review again" }
         controller.requireNoRecovery()
-        val inventory = controller.query(FaultNotifications.inventory())
-        check(inventory.faults.isEmpty() && inventory.restrictions.isEmpty()) { "Resolve machine faults before positioning" }
+        controller.requireNoReportedFaults()
         check((current.laserStatus?.targetPower ?: 0.0) == 0.0) { "Turn off laser power first" }
         return current
     }
@@ -169,8 +168,7 @@ internal suspend fun ControllerSession.inspectMachining(identity: JobIdentity, m
         }
     } else {
         if (head.deviceId == 2) {
-            val inventory = query(FaultNotifications.inventory())
-            check(inventory.faults.isEmpty() && inventory.restrictions.isEmpty()) { "Resolve machine faults before continuing" }
+            requireNoReportedFaults()
         }
         val output = query(MachineInformationCommands.laserStatus(head.key))
         laserStatus = output

@@ -64,8 +64,7 @@ internal suspend fun resetController(wire: ControllerSession, inventory: List<Mo
             val recovery = JobWire.recoveryInfo()
             check(JobWire.decodeRecoveryInfo(wire.request(recovery.commandSet, recovery.commandId, recovery.payload)).result == 208)
             wire.requireOutputsOff(inventory)
-            val faults = wire.query(FaultNotifications.inventory())
-            check(faults.faults.isEmpty() && faults.restrictions.isEmpty())
+            wire.requireNoReportedFaults()
             check(withTimeoutOrNull(2000) { wire.nextControllerState() }?.idle() == true)
             check(wire.query(ReadOnlyCommands.modules()) == inventory)
             // A400 SettingsMaintenanceViewModel -> requestMachineFactoryReset(0).

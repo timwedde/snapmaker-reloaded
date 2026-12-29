@@ -12,6 +12,15 @@ sealed interface FaultNotification {
 object FaultNotifications {
     // Stock ignores the selector and cannot echo it (at most 128 faults).
     const val INVENTORY_VERSION = 0xf1
+    // Stock reserves the correct number of bytes, but overwrites the first ban
+    // and may leave the last byte uninitialized. Identify framing only, never decode bans.
+    fun hasStockLayout(payload: ByteArray): Boolean {
+        if (payload.size < 3 || payload[0] != 0.toByte()) return false
+        val count = payload[1].toInt() and 0xff
+        val bans = 2 + count * 4
+        return count <= 128 && bans < payload.size && (payload[bans].toInt() and 0xff) == payload.size - bans - 1
+    }
+
     fun inventory() = ReadOnlyRequest(4, 2, byteArrayOf(INVENTORY_VERSION.toByte())) { reader ->
         if (reader.u8() != INVENTORY_VERSION) throw ProtocolException("Unversioned fault inventory")
         val faults = reader.array { MachineFault(reader.u8(), reader.u16(), reader.u8()) }
