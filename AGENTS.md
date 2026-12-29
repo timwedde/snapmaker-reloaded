@@ -7,6 +7,11 @@
 - Keep code concise, readable and modular, clean up duplication and inefficiencies in systems you touch when you come across them.
 - Keep any databasse intact. We should never lose data when making schema changes. You are free to add non-destructive migrations without asking the user first.
 
+## Artisan development
+
+- Start with [feature coverage and open device checks](touchscreen/docs/ACCEPTANCE_AND_STATUS.md) and the [touchscreen documentation index](touchscreen/README.md). Historical stock class names record provenance. Use this checkout's controller sources, protocol notes, tests and simulator for development.
+- Run `scc` at the repository root for the A400 workspace count, including tests and shared Marlin code. The [.sccignore](.sccignore) rules exclude unrelated platforms, bundled dependencies, build output and artwork. Use `scc --no-scc-ignore` to include the wider import. Both commands honor Git ignore rules.
+
 ## Cutting a release
 
 For the first official release, use the prepared `v1.0.0` tag name, Android version code `62` and controller `V3.0.0`. Keep these values when cutting that release. For subsequent releases, default to the next patch version unless the user specifies another version.
