@@ -38,10 +38,12 @@
 #define SINGLE_EXTRUDER_Y_BILINEAR_START_POINT            41
 #define SINGLE_EXTRUDER_Y_BILINEAR_END_POINT              342.6
 
-#define DOUBLE_EXTRUDER_X_BILINEAR_START_POINT            49.497
-#define DOUBLE_EXTRUDER_X_BILINEAR_END_POINT              349.091
-#define DOUBLE_EXTRUDER_Y_BILINEAR_START_POINT            49.406
-#define DOUBLE_EXTRUDER_Y_BILINEAR_END_POINT              350.305
+// Logical bed coordinates. The left probe reaches X407 - 31.601 = 375.399.
+// Leave 3 mm at the front and left, and stop at the verified rear row Y390.
+#define DOUBLE_EXTRUDER_X_BILINEAR_START_POINT            3.0f
+#define DOUBLE_EXTRUDER_X_BILINEAR_END_POINT              372.0f
+#define DOUBLE_EXTRUDER_Y_BILINEAR_START_POINT            3.0f
+#define DOUBLE_EXTRUDER_Y_BILINEAR_END_POINT              390.0f
 
 extern uint8_t GRID_MAX_POINTS_X;
 extern uint8_t GRID_MAX_POINTS_Y;

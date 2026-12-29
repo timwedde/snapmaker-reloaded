@@ -34,10 +34,10 @@ class BedCalibrationGrid(val grid: Int) {
     fun nominalPosition(point: Int, toolheadId: Int): Pair<Double, Double> {
         require(toolheadId in setOf(0, 13)) { "Manual calibration requires a supported FDM toolhead" }
         val location = location(point)
-        val startX = if (toolheadId == 13) 49.497 else 49.7
-        val endX = if (toolheadId == 13) 349.091 else 349.6
-        val startY = if (toolheadId == 13) 49.406 else 41.0
-        val endY = if (toolheadId == 13) 350.305 else 342.6
+        val startX = if (toolheadId == 13) 3.0 else 49.7
+        val endX = if (toolheadId == 13) 372.0 else 349.6
+        val startY = if (toolheadId == 13) 3.0 else 41.0
+        val endY = if (toolheadId == 13) 390.0 else 342.6
         return startX + location.column * (endX - startX) / (grid - 1) to
             startY + location.row * (endY - startY) / (grid - 1)
     }

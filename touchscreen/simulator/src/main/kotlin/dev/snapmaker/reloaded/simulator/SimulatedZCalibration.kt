@@ -1,5 +1,6 @@
 package dev.snapmaker.reloaded.simulator
 
+import dev.snapmaker.reloaded.controller.BedCalibrationGrid
 import dev.snapmaker.reloaded.protocol.AxisValue
 
 /** Requested synthetic settings, not flash persistence or calibration-quality evidence. */
@@ -49,7 +50,10 @@ internal class SimulatedZCalibration(private val telemetry: SimulatedController,
     private fun clearLiveZ() = telemetry.clearLiveZ()
     private fun z() = telemetry.position(2).toFloat()
     private fun raiseTo(z: Double) = telemetry.moveXYZ(listOf(AxisValue(2, z)))
-    private fun center() = telemetry.moveXYZ(listOf(AxisValue(0, 199.294), AxisValue(1, 199.8555), AxisValue(2, 20.0)))
+    private fun center() {
+        val (x, y) = BedCalibrationGrid.forSize(3).nominalPosition(5, toolheadId)
+        telemetry.moveXYZ(listOf(AxisValue(0, x), AxisValue(1, y), AxisValue(2, 20.0)))
+    }
     private fun select(extruder: Int) {
         if (telemetry.isHomed()) telemetry.simulateActiveNozzle(extruder) // Native ignores an unhomed tool-change failure.
     }

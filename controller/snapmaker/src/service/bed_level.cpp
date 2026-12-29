@@ -603,18 +603,28 @@ static err_code_t hmi_req_callback_get_level_state(void *obj, sacp_hmi_message_t
   return E_SUCCESS;
 }
 
+// Save computes compensation against this exact sample of the active mesh.
+static bool calibration_point(float &x, float &y) {
+  if (!WITHIN(GRID_MAX_POINTS_X, 2, GRID_MAX_NUM) || !WITHIN(GRID_MAX_POINTS_Y, 2, GRID_MAX_NUM)
+      || bilinear_grid_spacing.x <= 0 || bilinear_grid_spacing.y <= 0)
+    return false;
+  x = _GET_MESH_X(GRID_MAX_POINTS_X / 2);
+  y = _GET_MESH_Y(GRID_MAX_POINTS_Y / 2);
+  return isfinite(x) && isfinite(y) && WITHIN(x, X_MIN_POS, X_MAX_POS) && WITHIN(y, Y_MIN_POS, Y_MAX_POS);
+}
+
 static err_code_t hmi_req_callback_bed_position_detection(void *obj, sacp_hmi_message_t *msg) {
   BedLevelService &bedlevel = *(BedLevelService *)obj;
   err_code_t ret = E_SUCCESS;
   if (msg->length != 1 || msg->data[0] > 1) return host_hmi.send_ack(msg, E_PARAM);
   const uint8_t extruder_index = msg->data[0];
   float x, y;
-  uint8_t x_index, y_index;
-  x_index = GRID_MAX_POINTS_X / 2;
-  y_index = GRID_MAX_POINTS_Y / 2;
   uint16_t index = 0;
   uint8_t  recv_buffer[4];
   uint16_t recv_len = 4;
+
+  if (!calibration_point(x, y))
+    return host_hmi.send_ack(msg, E_INVALID_STATE);
 
   LOG_I("hmi request bed position detection\n");
 
@@ -623,15 +633,6 @@ static err_code_t hmi_req_callback_bed_position_detection(void *obj, sacp_hmi_me
   msg->data[index++] = E_SUCCESS;
   msg->length = index;
   host_hmi.send_ack(msg);
-
-  // It is currently not supported to call this function with a single nozzle
-  // Only dual nozzles will use this function
-  // If the number of leveling points is even, you cannot assign this value directly here
-  x = RAW_X_POSITION(DOUBLE_EXTRUDER_X_BILINEAR_START_POINT + (DOUBLE_EXTRUDER_X_BILINEAR_END_POINT - DOUBLE_EXTRUDER_X_BILINEAR_START_POINT)/2);
-  y = RAW_Y_POSITION(DOUBLE_EXTRUDER_Y_BILINEAR_START_POINT + (DOUBLE_EXTRUDER_Y_BILINEAR_END_POINT - DOUBLE_EXTRUDER_Y_BILINEAR_START_POINT)/2);
-
-  LOG_I("x_index: %d, y_index: %d, x: %f, y: %f, start.x: %f, start.y: %f, spacing.x: %f, spacing.y: %f\n", \
-      x_index, y_index, x, y, bilinear_start.x, bilinear_start.y, bilinear_grid_spacing.x, bilinear_grid_spacing.y);
 
   if ((bedlevel.get_bedlevel_mode() != BEDLEVEL_MODE_AUTO_BED_DETECTION) && (bedlevel.get_bedlevel_mode() != BEDLEVEL_MODE_MANUAL_BED_DETECTION)) {
     ret = E_FAILURE;
@@ -725,7 +726,6 @@ static err_code_t hmi_req_callback_probe_sensor_calibration(void *obj, sacp_hmi_
   err_code_t ret = E_SUCCESS;
   uint8_t action = msg->data[0];
   float x, y;
-  uint8_t x_index, y_index;
   uint16_t index = 0;
   uint8_t  recv_buffer[4];
   uint16_t recv_len = 4;
@@ -739,18 +739,13 @@ static err_code_t hmi_req_callback_probe_sensor_calibration(void *obj, sacp_hmi_
   if (GRID_MAX_POINTS_X == 0 || GRID_MAX_POINTS_Y == 0 || bilinear_grid_spacing.x == 0 || bilinear_grid_spacing.y == 0) {
     motion_platform_svc.set_leveling_grids(3);
   }
-  x_index = GRID_MAX_POINTS_X / 2;
-  y_index = GRID_MAX_POINTS_Y / 2;
 
   LOG_I("hmi request probe sensor calibration\n");
 
-  // It is currently not supported to call this function with a single nozzle
-  // Only dual nozzles will use this function
-  // If the number of leveling points is even, you cannot assign this value directly here
-  x = RAW_X_POSITION(DOUBLE_EXTRUDER_X_BILINEAR_START_POINT + (DOUBLE_EXTRUDER_X_BILINEAR_END_POINT - DOUBLE_EXTRUDER_X_BILINEAR_START_POINT)/2);
-  y = RAW_Y_POSITION(DOUBLE_EXTRUDER_Y_BILINEAR_START_POINT + (DOUBLE_EXTRUDER_Y_BILINEAR_END_POINT - DOUBLE_EXTRUDER_Y_BILINEAR_START_POINT)/2);
-  LOG_I("x_index: %d, y_index: %d, x: %f, y: %f, start.x: %f, start.y: %f, spacing.x: %f, spacing.y: %f\n", \
-        x_index, y_index, x, y, bilinear_start.x, bilinear_start.y, bilinear_grid_spacing.x, bilinear_grid_spacing.y);
+  if (!calibration_point(x, y)) {
+    ret = E_INVALID_STATE;
+    goto EXIT;
+  }
 
   if (bedlevel.get_bedlevel_mode() != BEDLEVEL_MODE_PROBE_SENSOR_CALIBRATE) {
     ret = E_FAILURE;
