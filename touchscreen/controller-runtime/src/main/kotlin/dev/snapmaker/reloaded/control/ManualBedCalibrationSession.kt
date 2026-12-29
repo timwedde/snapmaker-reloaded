@@ -7,6 +7,14 @@ import dev.snapmaker.reloaded.protocol.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
+private val MANUAL_IDLE_MODES = setOf(ControllerMode.IDLE)
+private val MANUAL_ACTIVE_MODES = setOf(ControllerMode.MANUAL_BED_LEVELING)
+private val MANUAL_TRANSITION_MODES = setOf(ControllerMode.IDLE, ControllerMode.MANUAL_BED_LEVELING)
+private val MANUAL_HOME_RESTRICTIONS = setOf(0, 2, 8, 14)
+private val MANUAL_Z_STEPS = setOf(-5000, -1000, -100, -20, 20, 100, 1000, 5000)
+private val MANUAL_CANCELLABLE_PHASES = setOf(ManualBedCalibrationPhase.ACTIVE, ManualBedCalibrationPhase.UNKNOWN, ManualBedCalibrationPhase.FAILED)
+private val MANUAL_TERMINAL_PHASES = setOf(ManualBedCalibrationPhase.SAVED, ManualBedCalibrationPhase.CANCELLED, ManualBedCalibrationPhase.FAILED)
+
 enum class ManualBedCalibrationPhase { READY, ACTIVE, SAVED, CANCELLED, FAILED, UNKNOWN }
 
 data class ManualBedCalibrationState(
@@ -40,7 +48,7 @@ class ManualBedCalibrationSession(
     private var entered = false
     private var interrupted = false
     private var coordinateFrame: CoordinateInfo? = null
-    private var allowedModes = setOf(ControllerMode.IDLE)
+    private var allowedModes = MANUAL_IDLE_MODES
     private var sentRestrictions = emptySet<Int>()
     private var route: BedCalibrationGrid? = null
     private var head: ModuleInfo? = null
@@ -88,16 +96,16 @@ class ManualBedCalibrationSession(
         freshMode(ControllerMode.IDLE)
         session.requireNoRecovery()
         if (!coordinates.homed) {
-            completed(MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE, setOf(0, 2, 8, 14))
+            completed(MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE, MANUAL_HOME_RESTRICTIONS)
             readCoordinates()
         }
         freshMode(ControllerMode.IDLE)
-        update { allowedModes = setOf(ControllerMode.IDLE, ControllerMode.MANUAL_BED_LEVELING); this }
+        update { allowedModes = MANUAL_TRANSITION_MODES; this }
         immediate(CalibrationCommands.enter(CalibrationMode.MANUAL_BED), ControllerMode.IDLE)
         synchronized(session) { entered = true; route = planned; coordinateFrame = state.value.coordinates }
         update { copy(grid = grid) }
         freshMode(ControllerMode.MANUAL_BED_LEVELING)
-        update { allowedModes = setOf(ControllerMode.MANUAL_BED_LEVELING); this }
+        update { allowedModes = MANUAL_ACTIVE_MODES; this }
         immediate(CalibrationCommands.startBed(grid), ControllerMode.MANUAL_BED_LEVELING)
         visit(0)
     }
@@ -126,7 +134,7 @@ class ManualBedCalibrationSession(
 
     suspend fun adjustZ(delta: FixedPoint) = action {
         requireActive()
-        require(delta.milliunits in setOf(-5000, -1000, -100, -20, 20, 100, 1000, 5000)) {
+        require(delta.milliunits in MANUAL_Z_STEPS) {
             "Manual Z step must be signed 0.02, 0.1, 1 or 5 mm"
         }
         verifyHead(requireLeft = true)
@@ -150,17 +158,16 @@ class ManualBedCalibrationSession(
     }
 
     suspend fun cancel() = action {
-        check(entered && state.value.phase in setOf(ManualBedCalibrationPhase.ACTIVE,
-            ManualBedCalibrationPhase.UNKNOWN, ManualBedCalibrationPhase.FAILED)) { "No owned calibration to cancel" }
+        check(entered && state.value.phase in MANUAL_CANCELLABLE_PHASES) { "No owned calibration to cancel" }
         exit(save = false)
     }
 
     private suspend fun exit(save: Boolean) {
         verifyHead(requireLeft = save)
         readCoordinates(requireFrame = save)
-        val exitRestrictions = if (save) levelingRestrictions else setOf(0, 2, 8)
+        val exitRestrictions = if (save) levelingRestrictions else movementRestrictions
         freshMode(ControllerMode.MANUAL_BED_LEVELING, exitRestrictions, allowUncertain = !save)
-        update { allowedModes = setOf(ControllerMode.MANUAL_BED_LEVELING, ControllerMode.IDLE); this }
+        update { allowedModes = MANUAL_TRANSITION_MODES; this }
         try {
             completed(CalibrationCommands.exit(save), ControllerMode.MANUAL_BED_LEVELING,
                 exitRestrictions, allowUncertain = !save)
@@ -169,7 +176,7 @@ class ManualBedCalibrationSession(
             // Native failed save may still perform cleanup. Never keep an ACTIVE route then.
             if (session.connected && session.nextControllerState().mode == ControllerMode.IDLE) {
                 entered = false
-                allowedModes = setOf(ControllerMode.IDLE)
+                allowedModes = MANUAL_IDLE_MODES
                 update { copy(phase = ManualBedCalibrationPhase.FAILED) }
                 readCoordinates()
             }
@@ -180,7 +187,7 @@ class ManualBedCalibrationSession(
         update {
             if (save) check(!interrupted) { "Save outcome unknown after interruption" }
             entered = false
-            allowedModes = setOf(ControllerMode.IDLE)
+            allowedModes = MANUAL_IDLE_MODES
             copy(phase = if (save) ManualBedCalibrationPhase.SAVED else ManualBedCalibrationPhase.CANCELLED)
         }
         if (!save) bed?.let { module ->
@@ -193,7 +200,7 @@ class ManualBedCalibrationSession(
 
     private suspend fun verifyHead(requireLeft: Boolean) = try {
         val tool = checkNotNull(head)
-        val current = session.query(ReadOnlyCommands.modules()).singleOrNull { it.status == 2 && it.deviceId in setOf(0, 13) }
+        val current = session.query(ReadOnlyCommands.modules()).singleOrNull { it.status == 2 && (it.deviceId == 0 || it.deviceId == 13) }
         check(current == tool) { "FDM toolhead changed or is unavailable" }
         val status = session.query(ReadOnlyCommands.fdmStatus(tool.key))
         val count = if (tool.deviceId == 13) 2 else 1
@@ -231,8 +238,7 @@ class ManualBedCalibrationSession(
 
     private fun position(coordinates: CoordinateInfo, axis: MotionAxis) = coordinates.fixedAxis(axis)
     private fun requireActive() = check(state.value.phase == ManualBedCalibrationPhase.ACTIVE) { "No confirmed active point" }
-    private fun terminal() = state.value.phase in setOf(ManualBedCalibrationPhase.SAVED,
-        ManualBedCalibrationPhase.CANCELLED, ManualBedCalibrationPhase.FAILED) && !entered
+    private fun terminal() = state.value.phase in MANUAL_TERMINAL_PHASES && !entered
 
     private suspend fun freshMode(mode: ControllerMode, restrictions: Set<Int> = levelingRestrictions, allowUncertain: Boolean = false) =
         session.freshModeCheck(session) { guard(mode, restrictions, allowUncertain) }
@@ -296,7 +302,7 @@ class ManualBedCalibrationSession(
     private fun observeFaults(reported: FaultObservation) {
         val faults = if (!gate.closed && session.connected) reported else null
         if (!terminal() && (entered || gate.sent) && faults?.restrictions?.any {
-            blocked(it, levelingRestrictions + sentRestrictions)
+            blocked(it, levelingRestrictions) || it in sentRestrictions
         } == true) interrupted = true
         mutableState.value = state.value.copy(faults = faults,
             phase = if (interrupted && !terminal()) ManualBedCalibrationPhase.UNKNOWN else state.value.phase)
@@ -307,7 +313,7 @@ class ManualBedCalibrationSession(
         onStarted = { sentRestrictions = emptySet(); mutableState.value = state.value.copy(busy = true, error = null, lastResult = null) },
         onFailure = { failure ->
             update {
-                if (failure is RejectedDispatch) allowedModes = setOf(if (entered) ControllerMode.MANUAL_BED_LEVELING else ControllerMode.IDLE)
+                if (failure is RejectedDispatch) allowedModes = if (entered) MANUAL_ACTIVE_MODES else MANUAL_IDLE_MODES
                 copy(error = failure.message ?: "Calibration failed",
                     phase = if (gate.sent && !terminal() && (failure !is RejectedDispatch || entered && phase != ManualBedCalibrationPhase.ACTIVE))
                         ManualBedCalibrationPhase.UNKNOWN else phase)

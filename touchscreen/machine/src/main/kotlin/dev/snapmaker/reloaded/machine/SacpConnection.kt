@@ -39,7 +39,6 @@ class SacpConnection(
                     if (count < 0) throw EOFException("Controller disconnected")
                     if (count == 0) { yield(); continue }
                     val readEnd = if (onRequestTiming != null) System.nanoTime() else 0L
-                    val decodeStart = if (onRequestTiming != null) System.nanoTime() else 0L
                     val frames = decoder.feed(buffer, 0, count)
                     val decodeEnd = if (onRequestTiming != null) System.nanoTime() else 0L
                     for (frame in frames) {
@@ -55,7 +54,7 @@ class SacpConnection(
                             it.sequence == frame.sequence && it.set == frame.commandSet && it.id == frame.commandId }
                         if (reply != null) {
                             reply.timing?.let {
-                                it.readEnd = readEnd; it.decodeStart = decodeStart; it.decodeEnd = decodeEnd
+                                it.readEnd = readEnd; it.decodeStart = readEnd; it.decodeEnd = decodeEnd
                                 it.responseBytes = frame.payload.size + 15
                                 it.matched = System.nanoTime()
                             }
@@ -90,51 +89,51 @@ class SacpConnection(
         beforeSend: (Int) -> Unit = {}): ByteArray {
         val timing = onRequestTiming?.let { RequestTiming(set, id) }
         try { return requests.withLock {
-        timing?.locked = System.nanoTime()
-        coroutineScope {
-            val reply = PendingReply(sequence, set, id, timing, onReply)
-            sequence = (sequence + 1) and 0xffff
-            pending.set(reply)
-            requestExpired = false
-            val finished = AtomicBoolean(false)
-            val completed = CompletableDeferred<Unit>()
-            // Stock immediate-response window only; close also interrupts a native write.
-            val deadline = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
-                try {
-                    if (withTimeoutOrNull(requestTimeoutMs) { completed.await() } == null) {
-                        withContext(Dispatchers.Default) {
-                            requestExpired = true
-                            close(EOFException("Immediate controller response timed out (stock $requestTimeoutMs ms window)"))
+            timing?.locked = System.nanoTime()
+            coroutineScope {
+                val reply = PendingReply(sequence, set, id, timing, onReply)
+                sequence = (sequence + 1) and 0xffff
+                pending.set(reply)
+                requestExpired = false
+                val finished = AtomicBoolean(false)
+                val completed = CompletableDeferred<Unit>()
+                // Stock immediate-response window only; close also interrupts a native write.
+                val deadline = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        if (withTimeoutOrNull(requestTimeoutMs) { completed.await() } == null) {
+                            withContext(Dispatchers.Default) {
+                                requestExpired = true
+                                close(EOFException("Immediate controller response timed out (stock $requestTimeoutMs ms window)"))
+                            }
                         }
+                    } finally {
+                        if (reply.dispatched.get() && !finished.get())
+                            withContext(NonCancellable + Dispatchers.Default) { close() }
                     }
+                }
+                try {
+                    val bytes = SacpCodec.encode(SacpFrame(1, 2, 0, reply.sequence, set, id, payload))
+                    timing?.requestBytes = bytes.size
+                    timing?.encoded = System.nanoTime()
+                    writeInline(bytes, beforeSend = { beforeSend(reply.sequence) },
+                        onDispatch = { reply.dispatched.set(true) }, timing = timing)
+                    timing?.awaitStart = System.nanoTime()
+                    reply.response.await().also { timing?.resumed = System.nanoTime(); finished.set(true) }
+                } catch (failure: EOFException) {
+                    // Cancellation closes the transport. Its EOF can reach the waiter
+                    // before the cancellation signal does.
+                    currentCoroutineContext().ensureActive()
+                    throw failure
                 } finally {
-                    if (reply.dispatched.get() && !finished.get())
-                        withContext(NonCancellable + Dispatchers.Default) { close() }
+                    timing?.cleanupStart = System.nanoTime()
+                    withContext(NonCancellable) {
+                        if (finished.get()) completed.complete(Unit) else deadline.cancel()
+                        deadline.join()
+                    }
+                    timing?.cleanupEnd = System.nanoTime()
+                    pending.compareAndSet(reply, null)
                 }
             }
-            try {
-                val bytes = SacpCodec.encode(SacpFrame(1, 2, 0, reply.sequence, set, id, payload))
-                timing?.requestBytes = bytes.size
-                timing?.encoded = System.nanoTime()
-                write(bytes, beforeSend = { beforeSend(reply.sequence) },
-                    onDispatch = { reply.dispatched.set(true) }, timing = timing)
-                timing?.awaitStart = System.nanoTime()
-                reply.response.await().also { timing?.resumed = System.nanoTime(); finished.set(true) }
-            } catch (failure: EOFException) {
-                // Cancellation closes the transport. Its EOF can reach the waiter
-                // before the cancellation signal does.
-                ensureActive()
-                throw failure
-            } finally {
-                timing?.cleanupStart = System.nanoTime()
-                withContext(NonCancellable) {
-                    if (finished.get()) completed.complete(Unit) else deadline.cancel()
-                    deadline.join()
-                }
-                timing?.cleanupEnd = System.nanoTime()
-                pending.compareAndSet(reply, null)
-            }
-        }
         } } finally {
             if (timing != null && timing.resumed != 0L) {
                 timing.end = System.nanoTime()
@@ -146,16 +145,30 @@ class SacpConnection(
     /** The caller owns authorization and the shared controller lease. Recheck admission at write. */
     suspend fun forwardRemote(frame: SacpFrame, beforeSend: () -> Unit) {
         require(frame.receiverId == 1 && frame.senderId == 0)
-        write(SacpCodec.encode(frame), beforeSend)
+        writeAbortable(SacpCodec.encode(frame), beforeSend)
     }
 
-    suspend fun send(bytes: ByteArray) = write(bytes, beforeSend = {})
+    suspend fun send(bytes: ByteArray) = writeAbortable(bytes, beforeSend = {})
 
-    private suspend fun write(bytes: ByteArray, beforeSend: () -> Unit, onDispatch: () -> Unit = {},
-        timing: RequestTiming? = null) = coroutineScope {
+    private suspend fun writeInline(bytes: ByteArray, beforeSend: () -> Unit, onDispatch: () -> Unit = {},
+        timing: RequestTiming? = null) {
+        writes.withLock {
+            timing?.writeLocked = System.nanoTime()
+            withContext(ioDispatcher) {
+                currentCoroutineContext().ensureActive()
+                beforeSend()
+                onDispatch()
+                timing?.writeStart = System.nanoTime()
+                transport.write(bytes)
+                timing?.writeEnd = System.nanoTime()
+            }
+            timing?.writeResumed = System.nanoTime()
+        }
+    }
+
+    private suspend fun writeAbortable(bytes: ByteArray, beforeSend: () -> Unit) = coroutineScope {
         val state = AtomicReference(WriteState.QUEUED)
         val completed = CompletableDeferred<Unit>()
-        // Successful cleanup stays inline; potentially blocking aborts use an independent worker.
         val closer = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             try { completed.await() } finally {
                 if (state.getAndSet(WriteState.FINISHED) == WriteState.WRITING)
@@ -164,27 +177,19 @@ class SacpConnection(
         }
         try {
             writes.withLock {
-                timing?.writeLocked = System.nanoTime()
                 withContext(ioDispatcher) {
                     currentCoroutineContext().ensureActive()
                     beforeSend()
-                    // Cancellation and admission race atomically: a cancelled queued write cannot start.
                     check(state.compareAndSet(WriteState.QUEUED, WriteState.WRITING)) { "Write cancelled before dispatch" }
-                    onDispatch()
-                    timing?.writeStart = System.nanoTime()
                     transport.write(bytes)
-                    timing?.writeEnd = System.nanoTime()
                     state.set(WriteState.FINISHED)
                 }
-                timing?.writeResumed = System.nanoTime()
             }
         } finally {
-            timing?.writeCleanupStart = System.nanoTime()
             withContext(NonCancellable) {
                 if (state.get() == WriteState.FINISHED) completed.complete(Unit) else closer.cancel()
                 closer.join()
             }
-            timing?.writeCleanupEnd = System.nanoTime()
         }
     }
 
@@ -192,7 +197,7 @@ class SacpConnection(
 
     fun close(failure: Throwable = EOFException("Connection closed")) {
         pending.get()?.response?.completeExceptionally(failure)
-        runCatching { transport.close() }
+        try { transport.close() } catch (_: Throwable) {}
     }
 
     suspend fun shutdown(owner: Job?) = withContext(NonCancellable) {

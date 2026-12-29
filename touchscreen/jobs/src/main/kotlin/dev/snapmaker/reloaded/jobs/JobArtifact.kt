@@ -41,25 +41,39 @@ data class GcodeBatch(val startLine: Long, val endLineInclusive: Long, val conte
 class JobArtifact private constructor(val directory: Path, val identity: JobIdentity,
     private val canonicalHash: String, private val indexHash: String,
     private val canonicalBytes: Long) {
-    private val original get() = directory.resolve("original.gcode")
-    private val canonical get() = directory.resolve("canonical.gcode")
-    private val index get() = directory.resolve("lines.idx")
+    private val original = directory.resolve("original.gcode")
+    private val canonical = directory.resolve("canonical.gcode")
+    private val index = directory.resolve("lines.idx")
 
     private data class Stamp(val size: Long, val modified: java.nio.file.attribute.FileTime, val key: Any?)
     private fun stamp(path: Path): Stamp = Files.readAttributes(path, BasicFileAttributes::class.java).let { Stamp(it.size(), it.lastModifiedTime(), it.fileKey()) }
-    private var validatedStamps: List<Stamp>? = null
-    private fun stamps() = listOf(original, canonical, index).map(::stamp)
+    private fun matchesStamp(path: Path, expected: Stamp?): Boolean {
+        if (expected == null) return false
+        val attrs = Files.readAttributes(path, BasicFileAttributes::class.java)
+        return attrs.size() == expected.size && attrs.lastModifiedTime() == expected.modified && attrs.fileKey() == expected.key
+    }
+    private var validatedOriginal: Stamp? = null
+    private var validatedCanonical: Stamp? = null
+    private var validatedIndex: Stamp? = null
+    private fun stampsMatch(): Boolean =
+        matchesStamp(original, validatedOriginal) &&
+            matchesStamp(canonical, validatedCanonical) &&
+            matchesStamp(index, validatedIndex)
 
     /** Full byte validation, including derived files. Run before offering any future start/recovery. */
     fun validateIdentity(checkCancelled: () -> Unit = {}) {
-        val before = stamps()
+        val origBefore = stamp(original)
+        val canonBefore = stamp(canonical)
+        val idxBefore = stamp(index)
         check(Files.size(original) == identity.originalBytes) { "Original artifact size changed" }
         val (md5, sha256) = md5AndSha256(original, checkCancelled)
         check(md5 == identity.originalMd5 && sha256 == identity.originalSha256) { "Original artifact changed" }
         check(Files.size(canonical) == canonicalBytes && sha256(canonical, checkCancelled) == canonicalHash) { "Canonical artifact changed" }
         check(Files.size(index) == identity.physicalLineCount * INDEX_ENTRY_BYTES && sha256(index, checkCancelled) == indexHash) { "Line index changed" }
-        check(before == stamps()) { "Artifact changed during validation" }
-        validatedStamps = before
+        check(matchesStamp(original, origBefore) && matchesStamp(canonical, canonBefore) && matchesStamp(index, idxBefore)) { "Artifact changed during validation" }
+        validatedOriginal = origBefore
+        validatedCanonical = canonBefore
+        validatedIndex = idxBefore
     }
 
     /** Deterministic random access. Limit is the controller's advertised string capacity. */
@@ -85,8 +99,10 @@ class JobArtifact private constructor(val directory: Path, val identity: JobIden
         fun batch(startLine: Long, byteLimit: Int = CONTROLLER_BYTE_LIMIT): GcodeBatch {
             require(startLine in 0..identity.physicalLineCount) { "Requested line outside artifact" }
             require(byteLimit in 1..CONTROLLER_BYTE_LIMIT) { "Invalid controller byte limit" }
-            check(validatedStamps == stamps()) { "Artifact changed since validation" }
-            if (startLine == identity.physicalLineCount) return GcodeBatch(startLine, startLine - 1, byteArrayOf(), true)
+            if (startLine == identity.physicalLineCount) {
+                check(stampsMatch()) { "Artifact changed since validation" }
+                return GcodeBatch(startLine, startLine - 1, byteArrayOf(), true)
+            }
 
             var nextLine = startLine
             var outputSize = 0
@@ -96,6 +112,8 @@ class JobArtifact private constructor(val directory: Path, val identity: JobIden
             while (!done && nextLine < identity.physicalLineCount) {
                 val chunkLines = minOf(BULK_INDEX_LINES.toLong(), identity.physicalLineCount - nextLine).toInt()
                 entries.readFully(indexBuf, 0, chunkLines * INDEX_ENTRY_BYTES.toInt())
+                val batchStartPos = outputSize
+                var totalChunkBytes = 0
                 var count = 0
                 var contiguous = true
                 var expectedOffset = -1L
@@ -117,12 +135,11 @@ class JobArtifact private constructor(val directory: Path, val identity: JobIden
                         expectedOffset = offset + length
                     }
                     outputSize += length
+                    totalChunkBytes += length
                     count++
                 }
                 if (count == 0) break
 
-                val batchStartPos = outputSize - (0 until count).sumOf { lineLengths[it] }
-                val totalChunkBytes = outputSize - batchStartPos
                 if (contiguous) {
                     data.seek(lineOffsets[0])
                     data.readFully(batchBuf, batchStartPos, totalChunkBytes)
@@ -151,7 +168,7 @@ class JobArtifact private constructor(val directory: Path, val identity: JobIden
             }
 
             require(nextLine > startLine) { "Next executable line does not fit requested batch capacity" }
-            check(validatedStamps == stamps()) { "Artifact changed while reading batch" }
+            check(stampsMatch()) { "Artifact changed since validation" }
             return GcodeBatch(startLine, nextLine - 1, batchBuf.copyOf(outputSize), false)
         }
 
@@ -166,7 +183,6 @@ class JobArtifact private constructor(val directory: Path, val identity: JobIden
         private const val INDEX_ENTRY_BYTES = 44L
         private const val BULK_INDEX_LINES = 32
         private const val IO_BUFFER_SIZE = 65536
-        private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
         /** Creates a NEW directory. Input is consumed and closed; all created files are removed on failure. */
         fun import(input: InputStream, directory: Path, fileName: String, workType: WorkType? = null, checkCancelled: () -> Unit = {}): JobArtifact {
@@ -344,9 +360,9 @@ class JobArtifact private constructor(val directory: Path, val identity: JobIden
 
                     val artifact = JobArtifact(
                         directory,
-                        JobIdentity(fileName, type, toHex(originalMd5.digest()), toHex(originalSha.digest()), originalBytes, lines),
-                        toHex(canonicalSha.digest()),
-                        toHex(indexSha.digest()),
+                        JobIdentity(fileName, type, originalMd5.digest().toHexString(), originalSha.digest().toHexString(), originalBytes, lines),
+                        canonicalSha.digest().toHexString(),
+                        indexSha.digest().toHexString(),
                         position,
                     )
                     DataOutputStream(Files.newOutputStream(directory.resolve("identity.bin"))).use {
@@ -357,7 +373,9 @@ class JobArtifact private constructor(val directory: Path, val identity: JobIden
                     // Streams are closed and all hashes were computed in-flight; record stamps directly.
                     check(Files.size(original) == originalBytes && Files.size(canonical) == position &&
                         Files.size(index) == lines * INDEX_ENTRY_BYTES) { "Artifact changed during import" }
-                    artifact.validatedStamps = artifact.stamps()
+                    artifact.validatedOriginal = artifact.stamp(original)
+                    artifact.validatedCanonical = artifact.stamp(canonical)
+                    artifact.validatedIndex = artifact.stamp(index)
                     return artifact
                 }
             } catch (failure: Throwable) {
@@ -460,7 +478,7 @@ class JobArtifact private constructor(val directory: Path, val identity: JobIden
                     digest.update(bytes, 0, count)
                 }
             }
-            return toHex(digest.digest())
+            return digest.digest().toHexString()
         }
 
         private fun md5AndSha256(path: Path, checkCancelled: () -> Unit): Pair<String, String> {
@@ -476,17 +494,7 @@ class JobArtifact private constructor(val directory: Path, val identity: JobIden
                     sha256.update(bytes, 0, count)
                 }
             }
-            return toHex(md5.digest()) to toHex(sha256.digest())
-        }
-
-        internal fun toHex(bytes: ByteArray): String {
-            val out = CharArray(bytes.size * 2)
-            for (i in bytes.indices) {
-                val v = bytes[i].toInt() and 0xFF
-                out[i * 2] = HEX_CHARS[v ushr 4]
-                out[i * 2 + 1] = HEX_CHARS[v and 0x0F]
-            }
-            return String(out)
+            return md5.digest().toHexString() to sha256.digest().toHexString()
         }
     }
 }

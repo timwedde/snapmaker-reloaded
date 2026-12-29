@@ -44,6 +44,15 @@ data class HotendReplacementState(
     } == true
 }
 
+private val EXTRUSION_RESTRICTIONS = setOf(0, 1, 2, 8)
+private val HOME_RESTRICTIONS = movementRestrictions + 14
+private val FILAMENT_REMOVAL_RESTRICTIONS = heatingRestrictions + EXTRUSION_RESTRICTIONS
+private val ENTERING_OR_UNKNOWN_PHASES = setOf(HotendReplacementPhase.ENTERING_REPLACEMENT, HotendReplacementPhase.UNKNOWN)
+private val IDLE_OR_REPLACING_MODES = setOf(ControllerMode.IDLE, ControllerMode.REPLACING_PARTS)
+private val REPLACING_MODES = setOf(ControllerMode.REPLACING_PARTS)
+private val IDLE_MODES = setOf(ControllerMode.IDLE)
+private val SUPPORTED_BRASS_DIAMETERS = setOf(0.2, 0.4, 0.6, 0.8)
+
 /** Exclusive, operator-driven replacement. Closing never restores power or restarts the controller. */
 class HotendReplacementSession(
     private val scope: CoroutineScope,
@@ -65,17 +74,25 @@ class HotendReplacementSession(
     private var expectedProduct: ProductInfo? = null
     private var expectedHead: ModuleInfo? = null
     private var restrictions = emptySet<Int>()
-    private val extrusionRestrictions = setOf(0, 1, 2, 8)
     private val observations = Channel<Unit>(Channel.CONFLATED)
-    private val replacementObserver = scope.launch {
-        for (ignored in observations) {
-            try { action(observeOnly = true) { verifyReplacement(wire()) } }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { /* Retain failed readback; the next controller report may resolve it. */ }
+    private var replacementObserver: Job? = null
+
+    private suspend fun startReplacementObserver() {
+        val previous = synchronized(lock) { replacementObserver.also { replacementObserver = null } }
+        previous?.cancelAndJoin()
+        synchronized(lock) {
+            if (gate.closed) return
+            replacementObserver = scope.launch {
+                for (ignored in observations) {
+                    try { action(observeOnly = true) { verifyReplacement(wire()) } }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { /* Retain failed readback; the next controller report may resolve it. */ }
+                }
+            }
         }
     }
 
-    private fun newSession(restartProbe: Boolean = false): ControllerSession {
+    private suspend fun newSession(restartProbe: Boolean = false): ControllerSession {
         lateinit var wire: ControllerSession
         val acquired = leaseFactory()
         lease = acquired
@@ -96,10 +113,8 @@ class HotendReplacementSession(
             onControllerState = { report -> synchronized(lock) {
                 if (session === wire && !gate.closed) {
                     val permitted = if (state.value.powerCutAttempted && !restartProbe) {
-                        if (state.value.phase in setOf(HotendReplacementPhase.ENTERING_REPLACEMENT, HotendReplacementPhase.UNKNOWN))
-                            setOf(ControllerMode.IDLE, ControllerMode.REPLACING_PARTS)
-                        else setOf(ControllerMode.REPLACING_PARTS)
-                    } else setOf(ControllerMode.IDLE)
+                        if (state.value.phase in ENTERING_OR_UNKNOWN_PHASES) IDLE_OR_REPLACING_MODES else REPLACING_MODES
+                    } else IDLE_MODES
                     if ((!restartDispatched || restartProbe) && (report.mode !in permitted || report.motionQueued && !motionInFlight)) interrupted = true
                     mutableState.value = state.value.copy(controller = report,
                         phase = if (interrupted) HotendReplacementPhase.UNKNOWN else state.value.phase)
@@ -112,10 +127,10 @@ class HotendReplacementSession(
                     val phaseRestrictions = when (state.value.phase) {
                         HotendReplacementPhase.READY, HotendReplacementPhase.POSITIONING -> movementRestrictions
                         HotendReplacementPhase.HEATING, HotendReplacementPhase.COOLING, HotendReplacementPhase.ENTERING_REPLACEMENT -> heatingRestrictions
-                        HotendReplacementPhase.FILAMENT_REMOVAL -> heatingRestrictions + extrusionRestrictions
+                        HotendReplacementPhase.FILAMENT_REMOVAL -> FILAMENT_REMOVAL_RESTRICTIONS
                         else -> emptySet()
                     }
-                    if (blocked(faults, restrictions + phaseRestrictions)) interrupted = true
+                    if (blocked(faults, restrictions) || blocked(faults, phaseRestrictions)) interrupted = true
                     mutableState.value = state.value.copy(faults = faults,
                         phase = if (interrupted) HotendReplacementPhase.UNKNOWN else state.value.phase)
                 }
@@ -124,8 +139,9 @@ class HotendReplacementSession(
             MotionCommands.move(listOf(AxisPosition(MotionAxis.X, FixedPoint(0))), 6000),
             FdmCommands.selectExtruder(0, Extruder.LEFT), SystemCommands.restart())
             .forEach { wire.registerCompletion(checkNotNull(it.completion)) }
+        val previousTelemetry = synchronized(lock) { telemetryObserver.also { telemetryObserver = null } }
+        previousTelemetry?.cancelAndJoin()
         synchronized(lock) {
-            telemetryObserver?.cancel()
             session = wire
             authorizedFdmReport = null
             telemetryObserver = scope.launch {
@@ -144,6 +160,7 @@ class HotendReplacementSession(
 
     suspend fun connect() = action(connected = false) {
         check(session == null && state.value.phase == HotendReplacementPhase.DISCONNECTED) { "Use explicit reconnect after restart" }
+        startReplacementObserver()
         val wire = newSession()
         try {
             checkNotNull(lease).connect()
@@ -159,7 +176,13 @@ class HotendReplacementSession(
             wire.subscribeFdmTelemetry()
             publish(wire) { copy(phase = HotendReplacementPhase.READY) }
         } catch (failure: Throwable) {
-            withContext(NonCancellable) { wire.abort() }
+            withContext(NonCancellable) {
+                val runningTelemetry = synchronized(lock) { telemetryObserver.also { telemetryObserver = null } }
+                val runningReplacement = synchronized(lock) { replacementObserver.also { replacementObserver = null } }
+                runningTelemetry?.cancelAndJoin()
+                runningReplacement?.cancelAndJoin()
+                wire.abort()
+            }
             throw failure
         }
     }
@@ -177,7 +200,7 @@ class HotendReplacementSession(
         freshMode(wire, ControllerMode.IDLE)
         var coordinates = wire.query(ReadOnlyCommands.coordinates())
         if (!coordinates.homed) {
-            synchronized(lock) { restrictions = movementRestrictions + 14 }
+            synchronized(lock) { restrictions = HOME_RESTRICTIONS }
             completed(wire, MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE)
             synchronized(lock) { restrictions = movementRestrictions }
         }
@@ -225,7 +248,7 @@ class HotendReplacementSession(
     suspend fun unload(extruder: Extruder) = action {
         check(state.value.phase == HotendReplacementPhase.FILAMENT_REMOVAL)
         val wire = wire()
-        synchronized(lock) { restrictions = extrusionRestrictions }
+        synchronized(lock) { restrictions = EXTRUSION_RESTRICTIONS }
         readOnlineHead(wire)
         var fdm = readFdm(wire)
         fun ready() {
@@ -417,7 +440,7 @@ class HotendReplacementSession(
     private fun validFdm(fdm: FdmStatus) = fdm.key == head().key && fdm.status == 2 &&
         validDualExtruders(fdm.extruders, checkFilamentAndActiveRange = true) &&
         fdm.extruders.all { it.currentTemperature >= 0 && it.targetTemperature in 0.0..300.0 &&
-            (it.nozzleType == 2 && it.nozzleDiameter == 0.4 || it.nozzleType == 1 && it.nozzleDiameter in setOf(0.2, 0.4, 0.6, 0.8)) }
+            (it.nozzleType == 2 && it.nozzleDiameter == 0.4 || it.nozzleType == 1 && it.nozzleDiameter in SUPPORTED_BRASS_DIAMETERS) }
     private fun cooled(fdm: FdmStatus) = fdm.extruders.all { it.targetTemperature == 0.0 && it.currentTemperature <= 45 }
     private fun moduleFans(fdm: FdmStatus, speed: Int) = listOf(0, 1).all { index ->
         fdm.fans.singleOrNull { it.index == index && it.type == index }?.speed == speed
@@ -472,8 +495,8 @@ class HotendReplacementSession(
             guard = { synchronized(lock) { guard(wire, mode); readiness() } },
             beforeSend = { synchronized(lock) {
                 gate.sent = true
-                motionInFlight = command.commandSet == 1 && command.commandId in setOf(0x34, 0x35) ||
-                    command.commandSet == 0x10 && command.commandId in setOf(5, 9)
+                motionInFlight = command.commandSet == 1 && (command.commandId == 0x34 || command.commandId == 0x35) ||
+                    command.commandSet == 0x10 && (command.commandId == 5 || command.commandId == 9)
                 beforeSend()
             } })
         synchronized(lock) { motionInFlight = false }
@@ -519,9 +542,12 @@ class HotendReplacementSession(
     suspend fun close() {
         var wire: ControllerSession? = null
         var runningTelemetry: Job? = null
+        var runningReplacement: Job? = null
         gate.close("Hotend replacement closed during operation",
             onClosing = {
-                runningTelemetry = telemetryObserver; telemetryObserver = null; replacementObserver.cancel()
+                runningTelemetry = telemetryObserver; telemetryObserver = null
+                runningReplacement = replacementObserver; replacementObserver = null
+                runningReplacement?.cancel()
                 wire = session; session = null
                 mutableState.value = state.value.copy(connected = false, controller = null, fdm = null, coordinates = null)
             },
@@ -529,7 +555,7 @@ class HotendReplacementSession(
             onFinally = { hadOperation ->
                 runningTelemetry?.cancelAndJoin()
                 if (!hadOperation) lease?.close()
-                replacementObserver.join(); observations.close()
+                runningReplacement?.join(); observations.close()
             },
         )
     }

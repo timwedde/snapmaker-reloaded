@@ -49,11 +49,20 @@ class EmergencyStopSession(
     private val actions = Mutex()
     private val observations = Channel<Unit>(Channel.CONFLATED)
     // Existing controller-report cadence drives observation; no extra timer or automatic restart.
-    private val observer = scope.launch {
-        for (ignored in observations) {
-            try { action(observeOnly = true) { readButton(checkNotNull(session)) } }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { /* The state retains the query failure; restart still requires fresh release. */ }
+    private var observer: Job? = null
+
+    private suspend fun startObserver() {
+        val previous = synchronized(lock) { observer.also { observer = null } }
+        previous?.cancelAndJoin()
+        synchronized(lock) {
+            if (closed) return
+            observer = scope.launch {
+                for (ignored in observations) {
+                    try { action(observeOnly = true) { readButton(checkNotNull(session)) } }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { /* The state retains the query failure; restart still requires fresh release. */ }
+                }
+            }
         }
     }
 
@@ -100,6 +109,7 @@ class EmergencyStopSession(
 
     suspend fun connect() = action {
         check(session == null && state.value.phase == EmergencyStopPhase.DISCONNECTED) { "Close this workflow before connecting again" }
+        startObserver()
         val wire = newSession()
         try {
             checkNotNull(lease).connect()
@@ -110,7 +120,11 @@ class EmergencyStopSession(
             readButton(wire)
             publish(wire) { copy(phase = EmergencyStopPhase.OBSERVING, product = product) }
         } catch (failure: Throwable) {
-            withContext(NonCancellable) { wire.abort() }
+            withContext(NonCancellable) {
+                val running = synchronized(lock) { observer.also { observer = null } }
+                running?.cancelAndJoin()
+                wire.abort()
+            }
             throw failure
         }
     }
@@ -256,23 +270,25 @@ class EmergencyStopSession(
 
     /** Disconnect only. Closing never restarts the machine or touches print recovery. */
     suspend fun close() {
-        val (owner, wire) = synchronized(lock) {
+        val (owner, wire, runningObserver) = synchronized(lock) {
             if (closed) return
             closed = true
-            val owned = operation to session
+            val obs = observer
+            observer = null
+            val owned = Triple(operation, session, obs)
             session = null
             releaseVersion = null
             mutableState.value = state.value.copy(connected = false, pressed = null, controller = null)
             owned
         }
         withContext(NonCancellable) {
-            observer.cancel()
+            runningObserver?.cancel()
             if (owner != null) {
                 owner.cancel(CancellationException("Emergency stop workflow closed"))
                 wire?.abort()
                 owner.join()
             } else lease?.close()
-            observer.join()
+            runningObserver?.join()
             observations.close()
         }
     }

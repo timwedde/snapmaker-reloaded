@@ -12,12 +12,20 @@ data class TraceSummary(val source: TraceSource, val receivedBytes: Long, val at
     val completedWrites: Long, val closed: Boolean)
 
 /** Optional byte-level diagnostic capture. Caller runs all I/O off the main thread. */
-class TracedTransport private constructor(private val delegate: ByteTransport,
-    private val trace: DataOutputStream) : ByteTransport {
+class TracedTransport private constructor(
+    private val delegate: ByteTransport,
+    private val trace: DataOutputStream,
+    private val maxBytes: Long,
+    initialBytes: Long,
+) : ByteTransport {
     private val started = System.nanoTime()
     private val closed = AtomicBoolean()
     private var transportClosed = false
     private var traceClosed = false
+    private var writtenBytes = initialBytes
+    private var capped = false
+    private var unflushedBytes = 0
+    private var lastFlushNanos = started
     private val traceLock = Any()
     private val writeLock = Any()
 
@@ -30,7 +38,7 @@ class TracedTransport private constructor(private val delegate: ByteTransport,
         // Log intent first: a native write can fail after sending only a prefix.
         record(TraceKind.WRITE_ATTEMPT, bytes, bytes.size)
         delegate.write(bytes)
-        record(TraceKind.WRITE_COMPLETED, byteArrayOf(), 0)
+        record(TraceKind.WRITE_COMPLETED, EMPTY_BYTES, 0)
     }
     @Synchronized override fun close() {
         if (transportClosed) return
@@ -43,7 +51,7 @@ class TracedTransport private constructor(private val delegate: ByteTransport,
             if (!traceClosed) {
                 traceClosed = true
                 try {
-                    try { if (transportClosed) append(TraceKind.CLOSED, byteArrayOf(), 0) }
+                    try { if (transportClosed) append(TraceKind.CLOSED, EMPTY_BYTES, 0, forceFlush = true) }
                     finally { trace.close() }
                 } catch (error: Throwable) {
                     if (failure == null) failure = error else failure.addSuppressed(error)
@@ -55,25 +63,48 @@ class TracedTransport private constructor(private val delegate: ByteTransport,
     }
     private fun record(kind: TraceKind, bytes: ByteArray, count: Int) = synchronized(traceLock) {
         if (closed.get()) throw IOException("Protocol capture closed")
-        append(kind, bytes, count)
+        append(kind, bytes, count, forceFlush = false)
     }
-    private fun append(kind: TraceKind, bytes: ByteArray, count: Int) {
+    private fun append(kind: TraceKind, bytes: ByteArray, count: Int, forceFlush: Boolean) {
+        if (capped) return
+        val recordBytes = 13L + count
+        if (writtenBytes + recordBytes > maxBytes) {
+            capped = true
+            trace.flush()
+            return
+        }
+        val now = System.nanoTime()
         trace.writeByte(kind.wire)
-        trace.writeLong(System.nanoTime() - started)
+        trace.writeLong(now - started)
         trace.writeInt(count)
-        trace.write(bytes, 0, count)
-        trace.flush() // userspace buffers must not hide the entire capture after process death
+        if (count > 0) trace.write(bytes, 0, count)
+        writtenBytes += recordBytes
+        unflushedBytes += recordBytes.toInt()
+        if (forceFlush || unflushedBytes >= FLUSH_INTERVAL_BYTES || now - lastFlushNanos >= FLUSH_INTERVAL_NANOS) {
+            trace.flush()
+            unflushedBytes = 0
+            lastFlushNanos = now
+        }
     }
     companion object {
+        const val DEFAULT_MAX_BYTES = 16L * 1024 * 1024
+        private const val FLUSH_INTERVAL_BYTES = 4096
+        private const val FLUSH_INTERVAL_NANOS = 250_000_000L
+        internal val EMPTY_BYTES = ByteArray(0)
         internal val MAGIC = "SACPLOG1".toByteArray(Charsets.US_ASCII)
+
         /** A new private trace file is created before the transport opens; failures close both. */
-        fun open(path: Path, source: TraceSource, openTransport: () -> ByteTransport): TracedTransport {
+        fun open(path: Path, source: TraceSource, openTransport: () -> ByteTransport): TracedTransport =
+            open(path, source, DEFAULT_MAX_BYTES, openTransport)
+
+        fun open(path: Path, source: TraceSource, maxBytes: Long, openTransport: () -> ByteTransport): TracedTransport {
+            require(maxBytes > 0) { "Invalid trace size cap" }
             val output = DataOutputStream(Files.newOutputStream(path, java.nio.file.StandardOpenOption.CREATE_NEW).buffered())
             try {
                 output.write(MAGIC)
                 output.writeUTF(source.name)
                 output.flush()
-                return TracedTransport(openTransport(), output)
+                return TracedTransport(openTransport(), output, maxBytes, output.size().toLong())
             } catch (failure: Throwable) {
                 try { output.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
                 throw failure
@@ -113,7 +144,7 @@ object ProtocolTraceReader {
                     if (kind == TraceKind.RECEIVED) received += bytes.size else attempted += bytes.size
                     remaining -= bytes.size
                 }
-                if (count == 0) fragment(kind, elapsed, byteArrayOf())
+                if (count == 0) fragment(kind, elapsed, TracedTransport.EMPTY_BYTES)
                 if (kind == TraceKind.WRITE_COMPLETED) completed++
                 if (kind == TraceKind.CLOSED) {
                     require(input.read() == -1) { "Bytes after trace closure" }

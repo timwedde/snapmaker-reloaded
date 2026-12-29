@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace {
-constexpr size_t kStackBufferBytes = 1024;
+constexpr size_t kStackBufferBytes = 2048;
 std::mutex registry_mutex;
 std::unordered_map<jlong, std::shared_ptr<artisan::SerialPort>> ports;
 jlong next_handle = 1;

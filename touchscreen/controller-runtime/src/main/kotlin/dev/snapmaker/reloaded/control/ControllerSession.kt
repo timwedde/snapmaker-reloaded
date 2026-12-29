@@ -14,7 +14,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -194,6 +193,7 @@ class ControllerSession(
     val fanReports: StateFlow<TelemetryReport<FdmFanReport>?> = mutableFanReports.asStateFlow()
     private val mutableControllerReports = MutableStateFlow<TelemetryReport<ControllerStateReport>?>(null)
     val controllerReports: StateFlow<TelemetryReport<ControllerStateReport>?> = mutableControllerReports.asStateFlow()
+    private val controllerStateSignal = MutableStateFlow<Any>(DISCONNECTED)
     private val mutableLaserCameraReports = MutableStateFlow<TelemetryReport<LaserCameraAddress>?>(null)
     val laserCameraReports = mutableLaserCameraReports.asStateFlow()
     private val faultReceiver = FaultReceiver()
@@ -238,8 +238,8 @@ class ControllerSession(
 
     fun registerCompletion(completion: ControllerCompletion<*>) = synchronized(lock) {
         check(!closed) { "Cannot register completions on a closed controller" }
-        completionSlots.getOrPut(frameKey(completion.commandSet, completion.commandId)) { CompletionSlot(completion) }
-        Unit
+        val key = frameKey(completion.commandSet, completion.commandId)
+        if (key !in completionSlots) completionSlots[key] = CompletionSlot(completion)
     }
 
     private fun slot(completion: ControllerCompletion<*>): CompletionSlot =
@@ -275,6 +275,8 @@ class ControllerSession(
         private const val ENCLOSURE_NODE = (0x15 shl 8) or 0xa0
         private const val LASER_SAFETY_NODE = (0x12 shl 8) or 0xa0
         private const val DRYER_NODE = (0x18 shl 8) or 0xa0
+        private val CONNECTED_IDLE = Any()
+        private val DISCONNECTED = Any()
     }
     private data class SensorReportWaiter(val moduleKey: Int, val result: CompletableDeferred<Boolean> = CompletableDeferred())
     private var sensorReport: SensorReportWaiter? = null
@@ -301,7 +303,11 @@ class ControllerSession(
         }
         val channel = SacpConnection(checkNotNull(opened), ioDispatcher, onRequestTiming)
         link = channel
-        synchronized(lock) { connectionState.value = true; onConnected() }
+        synchronized(lock) {
+            connectionState.value = true
+            controllerStateSignal.value = CONNECTED_IDLE
+            onConnected()
+        }
         val job = scope.launch(ioDispatcher, start = CoroutineStart.LAZY) {
             try {
                 channel.run(onFrame = ::dispatch, onRemoteFrame = { frame ->
@@ -407,12 +413,13 @@ class ControllerSession(
     /** Await a newer controller observation, including loss before any first report. No execution deadline. */
     suspend fun nextControllerState(): ControllerStateReport {
         val previous = controllerReports.value?.sequence
-        val (report, alive) = combine(controllerReports, connectionState) { packet, connected -> packet to connected }
-            .first { (packet, connected) ->
-                !connected || packet != null && (previous == null || isNewerSequence(packet.sequence, previous))
-            }
-        check(alive) { "Controller disconnected while waiting for state" }
-        return checkNotNull(report).records.single()
+        val result = controllerStateSignal.first { value ->
+            value === DISCONNECTED || (value is TelemetryReport<*> &&
+                (previous == null || isNewerSequence(value.sequence, previous)))
+        }
+        check(result !== DISCONNECTED) { "Controller disconnected while waiting for state" }
+        @Suppress("UNCHECKED_CAST")
+        return (result as TelemetryReport<ControllerStateReport>).records.single()
     }
 
     /** Shared controller state subscription; owned until the physical connection closes. */
@@ -610,6 +617,7 @@ class ControllerSession(
                         // nextControllerState() can resume immediately on a different thread.
                         // Publish only after the workflow has applied its guards for this packet.
                         mutableControllerReports.value = packet
+                        controllerStateSignal.value = packet
                     }
                 }
                 return
@@ -619,14 +627,24 @@ class ControllerSession(
                 val reports = FdmReports.decode(frame.payload)
                 observeControllerSequence(frame.sequence)
                 synchronized(lock) {
-                    if (connected) mutableFdmReports.value = TelemetryReport(frame.sequence,
-                        if (reports.all { validFdmExtrudersReport(it.extruders) >= 0 }) reports else emptyList())
-                    val waiter = sensorReport?.takeIf { connected }
-                    val report = reports.singleOrNull { it.key == waiter?.moduleKey }
-                    if (waiter != null && report != null) {
+                    if (!connected) return@synchronized
+                    val waiter = sensorReport
+                    var allValid = true
+                    var waiterMatches = 0
+                    var waiterDetection = -1
+                    for (i in reports.indices) {
+                        val report = reports[i]
                         val detection = validFdmExtrudersReport(report.extruders)
-                        if (detection < 0) waiter.result.completeExceptionally(ProtocolException("Invalid shared filament detection report"))
-                        else waiter.result.complete(detection == 0)
+                        if (detection < 0) allValid = false
+                        if (waiter != null && report.key == waiter.moduleKey) {
+                            waiterMatches++
+                            waiterDetection = detection
+                        }
+                    }
+                    mutableFdmReports.value = TelemetryReport(frame.sequence, if (allValid) reports else emptyList())
+                    if (waiter != null && waiterMatches == 1) {
+                        if (waiterDetection < 0) waiter.result.completeExceptionally(ProtocolException("Invalid shared filament detection report"))
+                        else waiter.result.complete(waiterDetection == 0)
                     }
                 }
                 return
@@ -677,7 +695,7 @@ class ControllerSession(
             if (observation != null && observation !== previous) publishFaults(observation)
             return
         }
-        val slot = completionSlots[frameKey(frame.commandSet, frame.commandId)]
+        val slot = synchronized(lock) { completionSlots[frameKey(frame.commandSet, frame.commandId)] }
         if (frame.commandSet == 1 && frame.commandId == 4 && synchronized(lock) {
             slot?.pending?.sent != true && slot?.lastResponse?.request?.sequence != frame.sequence
         }) {
@@ -722,28 +740,20 @@ class ControllerSession(
      * Forward serial-number ordering advances through wrap; stale retries do not.
      * The half-range is intrinsic to serial-number arithmetic, not a timing/cache policy.
      */
-    private fun observeControllerSequence(sequence: Int) {
+    private fun observeControllerSequence(sequence: Int) = synchronized(lock) {
         faultReceiver.observeSequence(sequence)
         val previous = latestControllerSequence
         if (previous == null) latestControllerSequence = sequence
         else if (isNewerSequence(sequence, previous)) {
             val distance = (sequence - previous) and 0xffff
-            fun passed(value: Int) = ((value - previous) and 0xffff) in 1..distance
-            fun retire(bits: BitSet) {
-                if (sequence > previous) bits.clear(previous + 1, sequence + 1)
-                else {
-                    bits.clear(previous + 1, 65536)
-                    bits.clear(0, sequence + 1)
-                }
-            }
             // Retire only slots reached in the new cycle. Retries just behind
             // the watermark still need their old ACK and duplicate guard.
             requestHistories.values.forEach { it.retire(previous, sequence) }
             retireSequences(previous, sequence)
-            synchronized(lock) { stage?.retireSequences?.invoke(previous, sequence) }
+            stage?.retireSequences?.invoke(previous, sequence)
             completionSlots.values.forEach {
-                retire(it.notifications)
-                if (it.lastResponse?.let { cached -> passed(cached.request.sequence) } == true) it.lastResponse = null
+                it.notifications.clearSequenceRange(previous, sequence)
+                if (it.lastResponse?.let { cached -> ((cached.request.sequence - previous) and 0xffff) in 1..distance } == true) it.lastResponse = null
             }
             latestControllerSequence = sequence
         }
@@ -751,6 +761,7 @@ class ControllerSession(
 
     private fun lost(message: String) = synchronized(lock) {
         connectionState.value = false
+        controllerStateSignal.value = DISCONNECTED
         remote?.invalidate(message)
         mutableControllerReports.value = null; mutableFdmReports.value = null
         mutableBedReports.value = null; mutableFanReports.value = null

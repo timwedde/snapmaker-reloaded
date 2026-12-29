@@ -60,9 +60,10 @@ class ModuleReplacementSession(
         AxisPosition(MotionAxis.Z, FixedPoint.fromUnits(250.0))), 1800)
     private val restart = SystemCommands.restart()
 
-    init {
-        scope.launch {
-            try { awaitCancellation() } finally { withContext(NonCancellable) { close() } }
+    @Volatile private var watcherCancelled = false
+    private val scopeWatcher: Job = scope.launch {
+        try { awaitCancellation() } finally {
+            if (!watcherCancelled) withContext(NonCancellable) { close() }
         }
     }
 
@@ -361,6 +362,8 @@ class ModuleReplacementSession(
     }
 
     suspend fun close() {
+        watcherCancelled = true
+        scopeWatcher.cancel()
         pending?.cancelAndJoin()
         try { lease?.close() } finally {
             if (lease != null) foreground(false)

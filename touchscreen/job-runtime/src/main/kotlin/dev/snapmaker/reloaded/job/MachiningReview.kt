@@ -87,11 +87,16 @@ internal fun <T> TelemetryReport<T>?.fresh(): T {
     return records.single()
 }
 
+private val LASER_SAFETY_SENSOR_IDS = setOf(14, 19, 20, 23)
+private val ALL_HEAD_IDS = setOf(0, 1, 2, 13, 14, 15, 19, 20, 23)
+private val CNC_HEAD_IDS = setOf(1, 15)
+private val ENCLOSURE_IDS = setOf(5, 16)
+
 // A400 registers 12:a0 only for heads with a security sensor. ID 2 has 12:01 and 12:0a.
-internal val ModuleInfo.hasLaserSafetySensor get() = deviceId in setOf(14, 19, 20, 23)
+internal val ModuleInfo.hasLaserSafetySensor get() = deviceId in LASER_SAFETY_SENSOR_IDS
 
 internal fun List<ModuleInfo>.onlyHead(): ModuleInfo {
-    val head = singleOrNull { it.deviceId in setOf(0, 1, 2, 13, 14, 15, 19, 20, 23) }
+    val head = singleOrNull { it.deviceId in ALL_HEAD_IDS }
     check(head != null && head.status == 2 && distinctBy { it.key }.size == size) { "Expected one online toolhead with unique module keys" }
     return head
 }
@@ -115,7 +120,7 @@ internal suspend fun ControllerSession.inspectMachining(identity: JobIdentity, m
     val head = modules.onlyHead()
     check((metadata.declaredToolheadId == null || metadata.declaredToolheadId == head.deviceId) &&
         (metadata.toolhead == null || toolheadIdFor(metadata.toolhead) == head.deviceId) && when (type) {
-        WorkType.CNC -> head.deviceId in setOf(1, 15)
+        WorkType.CNC -> head.deviceId in CNC_HEAD_IDS
         WorkType.LASER -> head.deviceId == 2 || head.hasLaserSafetySensor
     }) { "File and installed toolhead disagree" }
     if (checkpoint != null) {
@@ -131,7 +136,7 @@ internal suspend fun ControllerSession.inspectMachining(identity: JobIdentity, m
             "Remove the rotary module for flat jobs without complete XYZ bounds"
         }
     }
-    val enclosure = checkNotNull(modules.singleOrNull { it.deviceId in setOf(5, 16) }?.takeIf { it.status == 2 }) {
+    val enclosure = checkNotNull(modules.singleOrNull { it.deviceId in ENCLOSURE_IDS }?.takeIf { it.status == 2 }) {
         "One online enclosure is required"
     }
     subscribeControllerState()

@@ -32,6 +32,17 @@ private val STOP_REJECTED_CODES = setOf(9, 11, 206)
 private val STOP_RETRYABLE_PHASES = setOf(JobPhase.WORKING, JobPhase.PAUSED, JobPhase.FAILED)
 private val REMOTE_FORWARD_ACTIONS = setOf(JobAction.PAUSE, JobAction.RESUME, JobAction.STOP)
 private val REFILL_RESTRICTIONS = setOf(0, 1, 2, 8, 10)
+private val EMPTY_PHASE = setOf(JobPhase.EMPTY)
+private val READY_PHASE = setOf(JobPhase.READY)
+private val WORKING_PHASE = setOf(JobPhase.WORKING)
+private val PAUSED_PHASE = setOf(JobPhase.PAUSED)
+private val EMPTY_OR_READY_PHASES = setOf(JobPhase.EMPTY, JobPhase.READY)
+private val READY_OR_PAUSED_PHASES = setOf(JobPhase.READY, JobPhase.PAUSED)
+private val PAUSED_OR_RESUMING_PHASES = setOf(JobPhase.PAUSED, JobPhase.RESUMING)
+private val COMPLETED_OR_STOPPED_PHASES = setOf(JobPhase.COMPLETED, JobPhase.STOPPED)
+private val TRANSITIONAL_PHASES = setOf(JobPhase.STARTING, JobPhase.RECOVERING, JobPhase.PAUSING, JobPhase.RESUMING)
+private val UNREVIEWED_MACHINING_ACTIONS = setOf(JobAction.PAUSE, JobAction.STOP)
+private val FILE_VALIDATION_ACTIONS = setOf(JobAction.START, JobAction.RECOVER)
 
 // emergency_handler.cpp calls can_start_work before heat or motion. A later
 // 0x18 failure may already have moved the machine, even with the same code.
@@ -174,7 +185,7 @@ class JobSession internal constructor(
     suspend fun selectForPrint(artifact: JobArtifact) = selectArtifact(artifact, PRINT_SELECT_PHASES)
 
     /** First artifact after explicit recovery discovery; recover() rechecks the native file identity. */
-    suspend fun selectRecoveryArtifact(artifact: JobArtifact) = selectArtifact(artifact, setOf(JobPhase.EMPTY), recovery = true)
+    suspend fun selectRecoveryArtifact(artifact: JobArtifact) = selectArtifact(artifact, EMPTY_PHASE, recovery = true)
 
     private suspend fun selectArtifact(artifact: JobArtifact, phases: Set<JobPhase>?, recovery: Boolean = false) = lifecycle.withLock {
         fun requireSelectable() {
@@ -239,7 +250,7 @@ class JobSession internal constructor(
         val current = state.value
         val selected = synchronized(lock) {
             review = null
-            check(current.connected && !current.emergencyStopReported && current.phase in setOf(JobPhase.READY, JobPhase.PAUSED))
+            check(current.connected && !current.emergencyStopReported && current.phase in READY_OR_PAUSED_PHASES)
             checkNotNull(artifact)
         }
         val metadata = withContext(ioDispatcher) {
@@ -273,10 +284,10 @@ class JobSession internal constructor(
         return act(action, setOf(confirmed.phase), beforeSend, machining = confirmed, guardMachining = admitted)
     }
 
-    suspend fun start(beforeSend: () -> Unit = {}) = act(JobAction.START, setOf(JobPhase.READY), beforeSend)
+    suspend fun start(beforeSend: () -> Unit = {}) = act(JobAction.START, READY_PHASE, beforeSend)
 
     /** Bed selection can change targets, so it follows durable Start intent and precedes AC03. */
-    suspend fun start(bedKey: Int, mode: BedHeatMode, beforeSend: () -> Unit = {}) = act(JobAction.START, setOf(JobPhase.READY), beforeSend) { guard ->
+    suspend fun start(bedKey: Int, mode: BedHeatMode, beforeSend: () -> Unit = {}) = act(JobAction.START, READY_PHASE, beforeSend) { guard ->
         val status = ReadOnlyCommands.bedStatus(bedKey)
         suspend fun read() = status.decodeResponse(request(status.commandSet, status.commandId, status.payload, guard))
         val before = read()
@@ -304,7 +315,7 @@ class JobSession internal constructor(
         val command = JobWire.clearRecovery()
         return JobWire.immediateResult(request(command.commandSet, command.commandId, command.payload) {
             synchronized(lock) {
-                check(state.value.phase in setOf(JobPhase.EMPTY, JobPhase.READY) && operation == null && pendingOperations == 0) {
+                check(state.value.phase in EMPTY_OR_READY_PHASES && operation == null && pendingOperations == 0) {
                     "Recovery clearing requires an empty or prepared session without pending operations"
                 }
             }
@@ -321,12 +332,13 @@ class JobSession internal constructor(
         val product = query(ReadOnlyCommands.productInfo())
         check(product.model == 3) { "Recovery requires the Artisan controller" }
         val modules = query(ReadOnlyCommands.modules())
-        check(modules.onlyHead().deviceId in setOf(0, 13)) { "Recovery requires one online FDM toolhead" }
+        val headId = modules.onlyHead().deviceId
+        check(headId == 0 || headId == 13) { "Recovery requires one online FDM toolhead" }
         if (state.value.recoveryRefused) requireIdleController()
         requireMatchingRecovery(selected.identity)
         // Firmware08 additionally validates the saved device ID and machine permission.
         // Keep those rejections and separate18 completion authoritative.
-        return act(JobAction.RECOVER, setOf(JobPhase.READY))
+        return act(JobAction.RECOVER, READY_PHASE)
     }
 
     private suspend fun machiningCheckpoint(identity: JobIdentity): MachiningCheckpoint {
@@ -356,7 +368,7 @@ class JobSession internal constructor(
     suspend fun prepareRemoteForward(frame: SacpFrame, beforeSend: () -> Unit = {}): RemoteJobForward? {
         if (frame.receiverId != 1 || frame.senderId != 0 || frame.attribute != 0) return null
         beforeSend()
-        check(frame.commandSet != JobWire.COMMAND_SET || frame.commandId !in setOf(3, 8)) {
+        check(frame.commandSet != JobWire.COMMAND_SET || (frame.commandId != 3 && frame.commandId != 8)) {
             "Raw remote Start and recovery are not admitted"
         }
         val action = JobAction.entries.singleOrNull { it.requestCommand == frame.commandId && it in REMOTE_FORWARD_ACTIONS }
@@ -377,8 +389,8 @@ class JobSession internal constructor(
         }
         val selectedAction = checkNotNull(action)
         val phases = when (selectedAction) {
-            JobAction.PAUSE -> setOf(JobPhase.WORKING)
-            JobAction.RESUME -> setOf(JobPhase.PAUSED)
+            JobAction.PAUSE -> WORKING_PHASE
+            JobAction.RESUME -> PAUSED_PHASE
             JobAction.STOP -> STOPPABLE_PHASES
             else -> error("Unsupported remote action")
         }
@@ -480,8 +492,8 @@ class JobSession internal constructor(
         JobAction.STOP -> JobPhase.STOPPING
     }
 
-    suspend fun pause() = act(JobAction.PAUSE, setOf(JobPhase.WORKING))
-    suspend fun resume(beforeSend: () -> Unit = {}) = act(JobAction.RESUME, setOf(JobPhase.PAUSED), beforeSend)
+    suspend fun pause() = act(JobAction.PAUSE, WORKING_PHASE)
+    suspend fun resume(beforeSend: () -> Unit = {}) = act(JobAction.RESUME, PAUSED_PHASE, beforeSend)
     suspend fun stop() = act(JobAction.STOP, STOPPABLE_PHASES)
 
     suspend fun readPercent(kind: PrintAdjustment, moduleKey: Int): PercentReply =
@@ -706,7 +718,7 @@ class JobSession internal constructor(
             if (machining != null) {
                 check(review === machining && machining.identity == file.identity) { "Review this job again" }
                 check(System.nanoTime() - machining.observed in 0..120_000_000_000L) { "Review expired" }
-            } else check(file.identity.workType == WorkType.FDM || action in setOf(JobAction.PAUSE, JobAction.STOP)) {
+            } else check(file.identity.workType == WorkType.FDM || action in UNREVIEWED_MACHINING_ACTIONS) {
                 "Machining requires local operator review"
             }
             review = null
@@ -714,7 +726,7 @@ class JobSession internal constructor(
             file
         }
         try {
-            if (machining != null || action in setOf(JobAction.START, JobAction.RECOVER)) withContext(ioDispatcher) { selected.validateIdentity() }
+            if (machining != null || action in FILE_VALIDATION_ACTIONS) withContext(ioDispatcher) { selected.validateIdentity() }
             val fresh = machining?.let { confirmed ->
                 if (action == JobAction.START) check(recoveryInfo().result == 208) { "Resolve controller recovery before Start" }
                 val checkpoint = if (action == JobAction.RECOVER) machiningCheckpoint(selected.identity) else null
@@ -775,7 +787,7 @@ class JobSession internal constructor(
                             operation = null
                             mutableState.value = state.value.copy(phase = when {
                                 pending.stopObserved -> JobPhase.STOPPING
-                                pending.action == JobAction.STOP && pending.previous in setOf(JobPhase.STARTING, JobPhase.RECOVERING, JobPhase.PAUSING, JobPhase.RESUMING) -> JobPhase.UNKNOWN
+                                pending.action == JobAction.STOP && pending.previous in TRANSITIONAL_PHASES -> JobPhase.UNKNOWN
                                 else -> pending.previous
                             }, resultCode = result, error = "Controller rejected ${action.name} ($result)",
                                 recoveryRefused = retryableRecoveryAck(action, result, pending.completion, pending.stopObserved))
@@ -863,7 +875,7 @@ class JobSession internal constructor(
             frame.commandId == 1 -> { JobWire.decodeIssue(frame.payload); byteArrayOf(0) }
             else -> return
         }
-        val encoded = SacpCodec.encode(JobWire.responseFrame(frame, response))
+        val encoded = SacpCodec.encode(JobWire.responseFrameOwned(frame, response))
         controller.send(encoded) // ACK is sent before any state notification.
         lastResponses[frame.commandId] = ControllerRequestHistory.Reply(frame, encoded)
         synchronized(lock) {
@@ -903,7 +915,7 @@ class JobSession internal constructor(
                         3, in 17..19 -> if (state.value.identity?.workType == WorkType.FDM) JobPhase.PAUSED else JobPhase.FAILED
                         // do_resume emits this after entering PRINTING; it is a notification,
                         // despite the misleading source name REQ_RESUME. Never send another resume.
-                        21 -> if (state.value.phase in setOf(JobPhase.PAUSED, JobPhase.RESUMING)) JobPhase.WORKING else state.value.phase
+                        21 -> if (state.value.phase in PAUSED_OR_RESUMING_PHASES) JobPhase.WORKING else state.value.phase
                         else -> JobPhase.FAILED
                     })
                     if (issue == 22 && operation?.action == JobAction.STOP) operation?.stopObserved = true
@@ -941,11 +953,14 @@ class JobSession internal constructor(
         mutableState.value = state.value.copy(connected = true)
     }
 
-    internal fun lost(message: String) = synchronized(lock) {
-        interruptOperation(message)
-        val old = state.value
-        mutableState.value = old.copy(connected = false,
-            phase = if (old.phase in ACTIVE_STREAM_PHASES) JobPhase.UNKNOWN else old.phase,
-            error = if (old.phase in setOf(JobPhase.COMPLETED, JobPhase.STOPPED)) old.error else message)
+    internal fun lost(message: String) {
+        synchronized(lock) {
+            interruptOperation(message)
+            val old = state.value
+            mutableState.value = old.copy(connected = false,
+                phase = if (old.phase in ACTIVE_STREAM_PHASES) JobPhase.UNKNOWN else old.phase,
+                error = if (old.phase in COMPLETED_OR_STOPPED_PHASES) old.error else message)
+        }
+        closeBatchReader()
     }
 }

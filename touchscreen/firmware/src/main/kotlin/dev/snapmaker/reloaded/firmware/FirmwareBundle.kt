@@ -1,5 +1,6 @@
 package dev.snapmaker.reloaded.firmware
 
+import dev.snapmaker.reloaded.protocol.SacpCodec
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -20,7 +21,6 @@ data class FirmwareBundle(val version: String, val flags: Long, val length: Long
 /** Offline format/checksum inspection only. No install, extraction, reboot or flash methods. */
 object FirmwareBundleReader {
     private const val IO_BUFFER_SIZE = 65536 // even-sized chunks preserve checksum word boundaries
-    private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
     fun inspect(path: Path, onProgress: (Int) -> Unit = {}, checkCancelled: () -> Unit = {}): FirmwareBundle = RandomAccessFile(path.toFile(), "r").use { file ->
         val size = file.length()
@@ -100,10 +100,10 @@ object FirmwareBundleReader {
                     controllerImage = parsed.first
                     controllerChecksum = parsed.second
                     if (count > 256) {
-                        controllerBodySum = accumulateChecksumWords(controllerBodySum, buffer, 256, count - 256)
+                        controllerBodySum = SacpCodec.sumChecksumWords(buffer, 256, count - 256, controllerBodySum)
                     }
                 } else {
-                    controllerBodySum = accumulateChecksumWords(controllerBodySum, buffer, 0, count)
+                    controllerBodySum = SacpCodec.sumChecksumWords(buffer, 0, count, controllerBodySum)
                 }
             } else if (kind == PayloadKind.TOUCHSCREEN_APK && posInEntry == 0L) {
                 apkMagicValid = buffer[0] == 0x50.toByte() && buffer[1] == 0x4b.toByte() &&
@@ -116,7 +116,7 @@ object FirmwareBundleReader {
             advance(count)
         }
 
-        val digest = toHex(hash.digest())
+        val digest = hash.digest().toHexString()
         return when (kind) {
             PayloadKind.CONTROLLER -> {
                 checkNotNull(controllerHeader)
@@ -149,32 +149,11 @@ object FirmwareBundleReader {
     fun complementChecksum(bytes: ByteArray): Long = complementChecksum(bytes, 0, bytes.size)
 
     private fun complementChecksum(bytes: ByteArray, offset: Int, length: Int): Long =
-        accumulateChecksumWords(0L, bytes, offset, length).inv() and 0xffffffffL
-
-    private fun accumulateChecksumWords(initialSum: Long, bytes: ByteArray, offset: Int, length: Int): Long {
-        var sum = initialSum
-        var i = 0
-        while (i + 1 < length) {
-            sum += ((bytes[offset + i].toInt() and 255) shl 8) or (bytes[offset + i + 1].toInt() and 255)
-            i += 2
-        }
-        if (i < length) sum += bytes[offset + i].toInt() and 255
-        return sum and 0xffffffffL
-    }
+        SacpCodec.sumChecksumWords(bytes, offset, length).inv() and 0xffffffffL
 
     private fun fixedString(bytes: ByteArray): String {
         val end = bytes.indexOf(0).let { if (it == -1) bytes.size else it }
         return Charsets.US_ASCII.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes, 0, end)).toString()
-    }
-
-    private fun toHex(bytes: ByteArray): String {
-        val out = CharArray(bytes.size * 2)
-        for (i in bytes.indices) {
-            val v = bytes[i].toInt() and 0xFF
-            out[i * 2] = HEX_CHARS[v ushr 4]
-            out[i * 2 + 1] = HEX_CHARS[v and 0x0F]
-        }
-        return String(out)
     }
 }

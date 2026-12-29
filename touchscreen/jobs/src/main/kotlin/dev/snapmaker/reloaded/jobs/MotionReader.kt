@@ -10,8 +10,9 @@ internal class MotionReader {
     private var parentheses = false
     private var cursor = 0
     private val words = DoubleArray(26)
+    private var presentMask = 0
     private fun word(key: Char) = words[key - 'A']
-    private fun has(key: Char) = word(key).isFinite()
+    private fun has(key: Char) = (presentMask and (1 shl (key - 'A'))) != 0
 
     private var tool = 0
     private var relative = false
@@ -44,12 +45,14 @@ internal class MotionReader {
 
     fun accept(byte: Byte) {
         if (comment) return
-        val ch = byte.toInt().toChar()
+        val b = byte.toInt() and 0xFF
         when {
-            parentheses -> if (ch == ')') parentheses = false
-            ch == '(' -> parentheses = true
-            ch == ';' || ch == '*' -> comment = true
-            length < line.size && ch > ' ' -> line[length++] = ch.uppercaseChar()
+            parentheses -> if (b == ')'.code) parentheses = false
+            b == '('.code -> parentheses = true
+            b == ';'.code || b == '*'.code -> comment = true
+            length < line.size && b > ' '.code -> {
+                line[length++] = if (b in 'a'.code..'z'.code) (b - 32).toChar() else b.toChar()
+            }
         }
     }
 
@@ -108,7 +111,7 @@ internal class MotionReader {
             }
             return
         }
-        words.fill(Double.NaN)
+        presentMask = 0
         while (cursor < end) {
             val key = line[cursor++]
             // Marlin accepts a bare I flag for inline laser power.
@@ -119,11 +122,13 @@ internal class MotionReader {
                 return
             }
             val value = number(end)
-            if (!value.isFinite() || has(key)) {
+            val index = key - 'A'
+            if (!value.isFinite() || (presentMask and (1 shl index)) != 0) {
                 if (command == 'G') geometryValid = false
                 return
             }
-            words[key - 'A'] = value
+            words[index] = value
+            presentMask = presentMask or (1 shl index)
         }
         if (command == 'M') {
             when (code) {
@@ -133,10 +138,10 @@ internal class MotionReader {
                     val channel = when {
                         code >= 140 -> 2
                         !has('T') && tool in 0..1 -> tool
-                        word('T') == 0.0 || word('T') == 1.0 -> word('T').toInt()
+                        has('T') && (word('T') == 0.0 || word('T') == 1.0) -> word('T').toInt()
                         else -> return
                     }
-                    val target = if (has('S')) word('S') else if (code == 109 || code == 190) word('R') else return
+                    val target = if (has('S')) word('S') else if ((code == 109 || code == 190) && has('R')) word('R') else return
                     if (target in 0.0..500.0) heaters[channel] = max(heaters[channel], target)
                 }
                 3, 4 -> laserPower()
@@ -148,7 +153,7 @@ internal class MotionReader {
             21 -> unit = 1.0
             90, 91 -> { relative = code == 91; relativeE = relative }
             4 -> {
-                val dwell = if (has('S')) word('S') else word('P') / 1000
+                val dwell = if (has('S')) word('S') else if (has('P')) word('P') / 1000 else 0.0
                 if (dwell > 0) elapsed += dwell
             }
             0, 1, 2, 3, 92 -> move(code)
@@ -159,7 +164,7 @@ internal class MotionReader {
     }
 
     private fun laserPower() {
-        val percent = if (has('P')) word('P') else word('S') * 100 / 255
+        val percent = if (has('P')) word('P') else if (has('S')) word('S') * 100 / 255 else return
         if (percent in 0.0..100.0) peakPower = max(peakPower, percent)
     }
 

@@ -70,15 +70,20 @@ object JobWire {
     fun batchResponse(batch: GcodeBatch): ByteArray {
         require(batch.startLine in 0..0xffffffffL)
         require(batch.endLineInclusive in -1..0xffffffffL)
-        val count = batch.content.count { it == '\n'.code.toByte() }.toLong()
-        require(0.toByte() !in batch.content) { "NUL in batch" }
-        if (batch.content.isEmpty()) {
+        val content = batch.content
+        var count = 0L
+        for (i in content.indices) {
+            val b = content[i]
+            require(b != 0.toByte()) { "NUL in batch" }
+            if (b == '\n'.code.toByte()) count++
+        }
+        if (content.isEmpty()) {
             require(batch.isEndOfFile && batch.endLineInclusive == batch.startLine - 1) { "Empty batch must be EOF" }
         } else {
-            require(batch.content.last() == '\n'.code.toByte() && batch.endLineInclusive >= batch.startLine &&
+            require(content[content.lastIndex] == '\n'.code.toByte() && batch.endLineInclusive >= batch.startLine &&
                 count == batch.endLineInclusive - batch.startLine + 1) { "Invalid batch line interval" }
         }
-        return encodeBatch(if (batch.isEndOfFile) LAST_BATCH else 0, batch.startLine, batch.endLineInclusive, batch.content)
+        return encodeBatch(if (batch.isEndOfFile) LAST_BATCH else 0, batch.startLine, batch.endLineInclusive, content)
     }
     /** Error responses retain the full controller batch structure, with no consumed lines. */
     fun batchError(startLine: Long, result: Int): ByteArray {
@@ -106,9 +111,12 @@ object JobWire {
         val result = r.u8(); ConsumedLines(result, if (result == 0) r.u32() else null)
     }
     /** ACK a controller request using its sequence; completion uses a new controller sequence. */
-    fun responseFrame(request: SacpFrame, payload: ByteArray = byteArrayOf(0)): SacpFrame {
+    fun responseFrame(request: SacpFrame, payload: ByteArray = byteArrayOf(0)): SacpFrame =
+        responseFrameOwned(request, payload.copyOf())
+
+    internal fun responseFrameOwned(request: SacpFrame, payload: ByteArray): SacpFrame {
         require(request.attribute == 0 && request.commandSet == COMMAND_SET)
-        return SacpFrame(request.senderId, request.receiverId, 1, request.sequence, request.commandSet, request.commandId, payload.copyOf())
+        return SacpFrame(request.senderId, request.receiverId, 1, request.sequence, request.commandSet, request.commandId, payload)
     }
 
     private fun identityPayload(identity: JobIdentity): ByteArray {

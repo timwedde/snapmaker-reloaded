@@ -36,23 +36,34 @@ object SacpCodec {
         return out
     }
 
+    private val CRC8_TABLE = ByteArray(256) { i ->
+        var crc = i
+        repeat(8) { crc = ((crc shl 1) xor if (crc and 0x80 != 0) 7 else 0) and 255 }
+        crc.toByte()
+    }
+
     internal fun crc8(bytes: ByteArray, start: Int, count: Int): Int {
         var crc = 0
         for (index in start until start + count) {
-            crc = crc xor bytes[index].u()
-            repeat(8) { crc = ((crc shl 1) xor if (crc and 0x80 != 0) 7 else 0) and 255 }
+            crc = CRC8_TABLE[crc xor bytes[index].u()].u()
         }
         return crc
     }
 
-    internal fun checksum(bytes: ByteArray, start: Int, count: Int): Int {
-        var sum = 0
+    /** Sums 16-bit big-endian words (odd trailing byte unshifted), masked to uint32. */
+    fun sumChecksumWords(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset, initialSum: Long = 0L): Long {
+        var sum = initialSum
         var index = 0
-        while (index + 1 < count) {
-            sum += (bytes[start + index].u() shl 8) or bytes[start + index + 1].u()
+        while (index + 1 < length) {
+            sum += (bytes[offset + index].u() shl 8) or bytes[offset + index + 1].u()
             index += 2
         }
-        if (index < count) sum += bytes[start + index].u()
+        if (index < length) sum += bytes[offset + index].u()
+        return sum and 0xffffffffL
+    }
+
+    internal fun checksum(bytes: ByteArray, start: Int, count: Int): Int {
+        var sum = sumChecksumWords(bytes, start, count).toInt()
         while (sum > 65535) sum = (sum and 65535) + (sum ushr 16)
         return sum.inv() and 65535
     }
@@ -77,9 +88,16 @@ class SacpStreamDecoder(private val maxFrameSize: Int = SacpCodec.MAX_FRAME_SIZE
     }
 
     fun feed(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size): List<SacpFrame> {
+        var frames: MutableList<SacpFrame>? = null
+        feed(bytes, offset, length) { frame ->
+            (frames ?: mutableListOf<SacpFrame>().also { frames = it }).add(frame)
+        }
+        return frames ?: emptyList()
+    }
+
+    fun feed(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset, onFrame: (SacpFrame) -> Unit) {
         require(offset >= 0 && length >= 0 && offset + length <= bytes.size)
-        if (length == 0) return emptyList()
-        val frames = mutableListOf<SacpFrame>()
+        if (length == 0) return
         var pos = offset
         val limit = offset + length
         while (pos < limit) {
@@ -92,9 +110,8 @@ class SacpStreamDecoder(private val maxFrameSize: Int = SacpCodec.MAX_FRAME_SIZE
             bytes.copyInto(pending, end, pos, pos + chunk)
             end += chunk
             pos += chunk
-            drain(frames)
+            drain(onFrame)
         }
-        return frames
     }
 
     private fun discard(count: Int) {
@@ -103,7 +120,7 @@ class SacpStreamDecoder(private val maxFrameSize: Int = SacpCodec.MAX_FRAME_SIZE
         if (start == end) reset()
     }
 
-    private fun drain(frames: MutableList<SacpFrame>) {
+    private fun drain(onFrame: (SacpFrame) -> Unit) {
         while (end - start >= 2) {
             if (pending[start].u() != 0xaa || pending[start + 1].u() != 0x55) {
                 discard(1)
@@ -126,7 +143,7 @@ class SacpStreamDecoder(private val maxFrameSize: Int = SacpCodec.MAX_FRAME_SIZE
                 discard(1)
                 continue
             }
-            frames.add(SacpFrame(pending[start + 5].u(), pending[start + 7].u(), pending[start + 8].u(),
+            onFrame(SacpFrame(pending[start + 5].u(), pending[start + 7].u(), pending[start + 8].u(),
                 pending[start + 9].u() or (pending[start + 10].u() shl 8),
                 pending[start + 11].u(), pending[start + 12].u(), pending.copyOfRange(start + 13, limit - 2)))
             discard(frameSize)

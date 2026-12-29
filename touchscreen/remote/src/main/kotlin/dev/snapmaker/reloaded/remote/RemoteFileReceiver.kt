@@ -18,6 +18,8 @@ class RemoteFileReceiver private constructor(val descriptor: RemoteFile, private
     private val offsets = LongArray(descriptor.packages) { -1L }
     private val lengths = IntArray(descriptor.packages)
     private var received = 0L
+    private var writePos = 0L
+    private var needsSeek = false
     private var count = 0
     private var nextExpectedIndex = 0
     private var inOrder = true
@@ -35,14 +37,19 @@ class RemoteFileReceiver private constructor(val descriptor: RemoteFile, private
             require(lengths[index] == chunk.bytes.size) { "Duplicate package length changed" }
             spool.seek(offsets[index])
             val original = ByteArray(lengths[index]).also(spool::readFully)
+            needsSeek = true
             require(original.contentEquals(chunk.bytes)) { "Duplicate package contents changed" }
             return
         }
         require(chunk.bytes.size <= descriptor.length - received) { "Transfer exceeds declared file length" }
         if (index == nextExpectedIndex) nextExpectedIndex++ else inOrder = false
-        spool.seek(spool.length())
-        offsets[index] = spool.filePointer
+        if (needsSeek) {
+            spool.seek(writePos)
+            needsSeek = false
+        }
+        offsets[index] = writePos
         spool.write(chunk.bytes)
+        writePos += chunk.bytes.size
         lengths[index] = chunk.bytes.size
         received += chunk.bytes.size
         count++
@@ -57,7 +64,8 @@ class RemoteFileReceiver private constructor(val descriptor: RemoteFile, private
         val sha = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(IO_BUFFER_SIZE)
         try {
-            if (inOrder && offsets.isNotEmpty()) {
+            val moveSpool = inOrder && offsets.isNotEmpty()
+            if (moveSpool) {
                 spool.seek(0)
                 var remaining = received
                 while (remaining > 0) {
@@ -67,13 +75,6 @@ class RemoteFileReceiver private constructor(val descriptor: RemoteFile, private
                     md5.update(buffer, 0, size); sha.update(buffer, 0, size)
                     remaining -= size
                 }
-                val actual = toHex(md5.digest())
-                check(actual.equals(descriptor.md5, ignoreCase = true)) { "Received file MD5 does not match declaration" }
-                spool.close()
-                spoolClosed = true
-                Files.move(directory.resolve("packages.bin"), output, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                finished = true
-                return VerifiedRemoteFile(output, descriptor.fileName, received, actual, toHex(sha.digest()))
             } else {
                 Files.newOutputStream(output, java.nio.file.StandardOpenOption.CREATE_NEW).use { target ->
                     for (index in offsets.indices) {
@@ -88,11 +89,16 @@ class RemoteFileReceiver private constructor(val descriptor: RemoteFile, private
                         }
                     }
                 }
-                val actual = toHex(md5.digest())
-                check(actual.equals(descriptor.md5, ignoreCase = true)) { "Received file MD5 does not match declaration" }
-                finished = true
-                return VerifiedRemoteFile(output, descriptor.fileName, received, actual, toHex(sha.digest()))
             }
+            val actual = md5.digest().toHexString()
+            check(actual.equals(descriptor.md5, ignoreCase = true)) { "Received file MD5 does not match declaration" }
+            if (moveSpool) {
+                spool.close()
+                spoolClosed = true
+                Files.move(directory.resolve("packages.bin"), output, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            }
+            finished = true
+            return VerifiedRemoteFile(output, descriptor.fileName, received, actual, sha.digest().toHexString())
         } catch (failure: Throwable) { Files.deleteIfExists(output); throw failure }
     }
 
@@ -108,7 +114,6 @@ class RemoteFileReceiver private constructor(val descriptor: RemoteFile, private
 
     companion object {
         private const val IO_BUFFER_SIZE = 65536
-        private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
         fun create(descriptor: RemoteFile, directory: Path): RemoteFileReceiver {
             RemoteWire.validate(descriptor)
@@ -118,16 +123,6 @@ class RemoteFileReceiver private constructor(val descriptor: RemoteFile, private
             } catch (failure: Throwable) {
                 Files.deleteIfExists(directory.resolve("packages.bin")); Files.deleteIfExists(directory); throw failure
             }
-        }
-
-        internal fun toHex(bytes: ByteArray): String {
-            val out = CharArray(bytes.size * 2)
-            for (i in bytes.indices) {
-                val v = bytes[i].toInt() and 0xFF
-                out[i * 2] = HEX_CHARS[v ushr 4]
-                out[i * 2 + 1] = HEX_CHARS[v and 0x0F]
-            }
-            return String(out)
         }
     }
 }

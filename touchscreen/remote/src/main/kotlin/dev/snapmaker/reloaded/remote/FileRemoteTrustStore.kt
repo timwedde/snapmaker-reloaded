@@ -7,9 +7,8 @@ import java.security.MessageDigest
 /** One instance per private trust file. Calls perform I/O; no stock defaults or migration. */
 class FileRemoteTrustStore(file: Path) : RemoteTrustStore {
     private val file = file.toAbsolutePath().normalize()
-    private fun fingerprint(token: String) = RemoteFileReceiver.toHex(
-        MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
-    )
+    private fun fingerprint(token: String) =
+        MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8)).toHexString()
     private fun read(): Set<String> {
         if (!Files.exists(file)) return emptySet()
         return Files.readAllLines(file, Charsets.US_ASCII).also { values ->

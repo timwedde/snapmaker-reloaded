@@ -42,7 +42,7 @@ data class MaintenanceState(
 
 /** Exclusive idle FDM operations. Results describe controller software, not physical motion. */
 class MaintenanceSession(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val lease: ControllerLease,
 ) {
     constructor(scope: CoroutineScope, transportFactory: () -> ByteTransport,
@@ -68,13 +68,17 @@ class MaintenanceSession(
                 error = if (gate.sent) "Operation outcome unknown: $reason" else mutableState.value.error ?: "Maintenance connection closed: $reason")
         }) }
 
-    private val reportObserver: Job
+    private var reportObserver: Job? = null
 
     init {
         session.registerCompletion(checkNotNull(MotionCommands.home(HomeAxis.ALL).completion))
         session.registerCompletion(checkNotNull(MotionCommands.move(listOf(AxisPosition(MotionAxis.X, FixedPoint(0))), 1800).completion))
         session.registerCompletion(checkNotNull(FdmCommands.selectExtruder(0, Extruder.LEFT).completion))
         session.registerCompletion(checkNotNull(CalibrationCommands.liveZOffset(0, Extruder.LEFT, FixedPoint(0)).completion))
+    }
+
+    private suspend fun startReportObserver() {
+        reportObserver?.cancelAndJoin()
         reportObserver = scope.launch {
             launch {
                 session.controllerReports.collect { report ->
@@ -115,6 +119,7 @@ class MaintenanceSession(
 
     suspend fun connect() = action(requireConnected = false) {
         try {
+            startReportObserver()
             lease.connect()
             session.subscribeControllerState()
             observe()
@@ -125,7 +130,11 @@ class MaintenanceSession(
             }
             session.subscribeFdmTelemetry()
         } catch (failure: Throwable) {
-            withContext(NonCancellable) { lease.close() }
+            withContext(NonCancellable) {
+                reportObserver?.cancelAndJoin()
+                reportObserver = null
+                lease.close()
+            }
             throw failure
         }
     }
@@ -701,10 +710,14 @@ class MaintenanceSession(
         block = block,
     )
 
-    suspend fun abort() = gate.close("Maintenance aborted; controller motion and heater targets are unchanged", onFinally = { reportObserver.cancel() })
+    suspend fun abort() = gate.close("Maintenance aborted; controller motion and heater targets are unchanged", onFinally = {
+        reportObserver?.cancelAndJoin()
+        reportObserver = null
+    })
 
     suspend fun close() = gate.close("Maintenance closed during pending operation", onFinally = { hadOperation ->
+        reportObserver?.cancelAndJoin()
+        reportObserver = null
         if (!hadOperation) lease.close()
-        reportObserver.cancel()
     })
 }

@@ -102,9 +102,31 @@ object JobMetadataReader {
         "Extruder 0 Material", "Extruder 1 Material", "Extruder 0 Print Temperature",
         "Extruder 1 Print Temperature", "Bed Temperature", "nozzle_temperature(°C)", "build_plate_temperature(°C)")
     private val maxKeyLength = keys.maxOf { it.toByteArray(Charsets.UTF_8).size }
+    private val keysByLength: Array<List<Pair<ByteArray, String>>?> = Array(maxKeyLength + 1) { len ->
+        keys.mapNotNull { key ->
+            val bytes = key.toByteArray(Charsets.UTF_8)
+            if (bytes.size == len) bytes to key else null
+        }.takeIf { it.isNotEmpty() }
+    }
+    private val BOOLEAN_VALUES = setOf("true", "false", "0", "1")
     private val THUMBNAIL_PREFIX = "data:image/png;base64,".toByteArray(Charsets.US_ASCII)
     private val DURATION_PART_REGEX = Regex("(\\d+)\\s*([dhms])")
     private const val READ_BUFFER_SIZE = 32768
+
+    private fun matchKey(buf: ByteArray, len: Int): String? {
+        if (len !in 1..maxKeyLength) return null
+        val candidates = keysByLength[len] ?: return null
+        val first = buf[0]
+        for ((bytes, name) in candidates) {
+            if (bytes[0] != first) continue
+            var eq = true
+            for (i in 1 until len) {
+                if (bytes[i] != buf[i]) { eq = false; break }
+            }
+            if (eq) return name
+        }
+        return null
+    }
 
     fun read(original: Path, checkCancelled: () -> Unit = {}): JobMetadata =
         Files.newInputStream(original).use { read(it, checkCancelled) }
@@ -197,7 +219,7 @@ object JobMetadataReader {
                     if (!started && byte == ' '.code) continue
                     started = true
                     if (byte == ':'.code || byte == '='.code) {
-                        name = String(keyBuf, 0, keyTrimEnd, Charsets.UTF_8)
+                        name = matchKey(keyBuf, keyTrimEnd)
                         break
                     }
                     if (keyRawLen == keyBuf.size) break
@@ -251,7 +273,7 @@ object JobMetadataReader {
                         }
                     }
                     if (thumbStart != -1L && thumbLength > 0) thumbnail = EncodedThumbnail(thumbStart, thumbLength)
-                } else if (name != null && name in keys) {
+                } else if (name != null) {
                     valueOut.reset()
                     while (true) {
                         byte = nextCommentByte()
@@ -260,7 +282,7 @@ object JobMetadataReader {
                     }
                     val field = valueOut.toString(Charsets.UTF_8.name()).trim()
                     val previous = values.put(name, field)
-                    if (name == "is_rotate" && field.lowercase() !in setOf("true", "false", "0", "1")) conflicting = true
+                    if (name == "is_rotate" && field.lowercase() !in BOOLEAN_VALUES) conflicting = true
                     if (name == "tool_head" && field.isEmpty()) conflicting = true
                     if (name in formatKeys && previous != null && previous != field) conflicting = true
                 }

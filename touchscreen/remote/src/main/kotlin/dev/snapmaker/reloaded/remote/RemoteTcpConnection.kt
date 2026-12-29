@@ -8,6 +8,9 @@ import java.io.EOFException
 import java.net.Socket
 import java.util.BitSet
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,13 +45,13 @@ class RemoteTcpConnection(private val socket: Socket) : Closeable {
                 while (isActive) {
                     val count = input.read(buffer)
                     if (count < 0) throw EOFException("Remote client disconnected")
-                    for (frame in decoder.feed(buffer, 0, count)) {
+                    decoder.feed(buffer, 0, count) { frame ->
                         ensureActive()
                         // A normal reader return leaves the session block waiting for a peer that is gone.
                         if (synchronized(lock) { closed }) throw EOFException("Remote connection closed")
-                        if (frame.senderId != 0) continue
-                        if (frame.receiverId == 1) { onControllerFrame(frame); continue }
-                        if (frame.receiverId != 2) continue
+                        if (frame.senderId != 0) return@feed
+                        if (frame.receiverId == 1) { onControllerFrame(frame); return@feed }
+                        if (frame.receiverId != 2) return@feed
                         when (frame.attribute) {
                             0 -> onRequest(frame)
                             1 -> synchronized(lock) {
@@ -109,27 +112,46 @@ class RemoteTcpConnection(private val socket: Socket) : Closeable {
         send(frame, beforeSend)
     }
 
-    private suspend fun send(frame: SacpFrame, beforeSend: () -> Unit) = coroutineScope {
+    private suspend fun send(frame: SacpFrame, beforeSend: () -> Unit) {
         val bytes = SacpCodec.encode(frame, SacpCodec.WIRE_MAX_FRAME_SIZE)
-        val writing = AtomicBoolean(false)
-        val closer = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
-            try { awaitCancellation() } finally { if (writing.get()) close() }
-        }
-        try {
-            writer.withLock {
-                currentCoroutineContext().ensureActive()
-                synchronized(lock) { check(running && !closed) }
-                beforeSend()
-                writing.set(true)
-                try { withContext(Dispatchers.IO) {
-                    socket.getOutputStream().write(bytes)
-                    writing.set(false)
-                } } catch (failure: Exception) {
-                    if (writing.get() || failure !is CancellationException) close()
-                    throw failure
+        writer.withLock {
+            currentCoroutineContext().ensureActive()
+            synchronized(lock) { check(running && !closed) }
+            beforeSend()
+            val writing = AtomicBoolean(true)
+            val closeJob = AtomicReference<Job?>(null)
+            var ioJob: Job? = null
+            var completed = false
+            try {
+                suspendCancellableCoroutine<Unit> { cont ->
+                    cont.invokeOnCancellation {
+                        if (writing.getAndSet(false)) {
+                            closeJob.set(CoroutineScope(Dispatchers.Default).launch { close() })
+                        }
+                    }
+                    if (!cont.isActive) return@suspendCancellableCoroutine
+                    ioJob = CoroutineScope(Dispatchers.IO).launch {
+                        try {
+                            socket.getOutputStream().write(bytes)
+                            writing.set(false)
+                            completed = true
+                            cont.resume(Unit)
+                        } catch (failure: Throwable) {
+                            if (writing.getAndSet(false) || failure !is CancellationException) close()
+                            if (cont.isActive) cont.resumeWithException(failure)
+                        }
+                    }
+                }
+            } finally {
+                if (!completed) {
+                    ioJob?.cancel()
+                    withContext(NonCancellable) {
+                        closeJob.get()?.join()
+                        ioJob?.join()
+                    }
                 }
             }
-        } finally { withContext(NonCancellable) { closer.cancelAndJoin() } }
+        }
     }
 
     override fun close() {

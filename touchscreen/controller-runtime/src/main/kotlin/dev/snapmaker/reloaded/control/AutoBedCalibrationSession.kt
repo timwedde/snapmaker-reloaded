@@ -6,6 +6,13 @@ import dev.snapmaker.reloaded.protocol.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
+private val AUTO_IDLE_MODES = setOf(ControllerMode.IDLE)
+private val AUTO_ACTIVE_MODES = setOf(ControllerMode.AUTO_BED_LEVELING)
+private val AUTO_TRANSITION_MODES = setOf(ControllerMode.IDLE, ControllerMode.AUTO_BED_LEVELING)
+private val AUTO_TERMINAL_PHASES = setOf(AutoBedCalibrationPhase.SAVED, AutoBedCalibrationPhase.CANCELLED)
+private val AUTO_HOME_RESTRICTIONS = setOf(0, 2, 8, 14)
+private val LEVELING_AND_HEATING_RESTRICTIONS = levelingRestrictions + heatingRestrictions + bedHeatingRestrictions
+
 enum class AutoBedCalibrationPhase { READY, PREPARED, PROBING, ABORTING, PROBED, SAVED, CANCELLED, FAILED, UNKNOWN }
 
 data class AutoBedCalibrationState(
@@ -83,14 +90,14 @@ class AutoBedCalibrationSession(
     private var reportObserver: Job? = null
     private var progress: AutoBedProbeProgress? = null
     private var sentRestrictions = emptySet<Int>()
-    private var allowedModes = setOf(ControllerMode.IDLE)
+    private var allowedModes = AUTO_IDLE_MODES
     private val events = ControllerSession.Events(
         onLost = { reason -> update {
             confirmedFdm = null
             if (entered || gate.sent) interrupted = true
             copy(connected = false, coordinates = null, fdm = null, bed = null, faults = null,
             nozzleTemperatureReached = false, bedTemperatureReached = false,
-            phase = if ((entered || gate.sent) && phase !in setOf(AutoBedCalibrationPhase.SAVED, AutoBedCalibrationPhase.CANCELLED)) AutoBedCalibrationPhase.UNKNOWN else phase,
+            phase = if ((entered || gate.sent) && phase !in AUTO_TERMINAL_PHASES) AutoBedCalibrationPhase.UNKNOWN else phase,
             error = error ?: "Connection lost: $reason") } },
         onFrame = { frame -> observeProgress(frame) },
         onFaults = { faults -> observeFaults(faults) },
@@ -171,14 +178,14 @@ class AutoBedCalibrationSession(
         val tool = checkNotNull(head)
         readModules()
         val coordinates = readCoordinates(requireHomed = false)
-        freshMode(ControllerMode.IDLE, levelingRestrictions + if (bedTemperature > 0) setOf(0, 1, 4, 10, 11) else emptySet())
+        freshMode(ControllerMode.IDLE, if (bedTemperature > 0) LEVELING_AND_HEATING_RESTRICTIONS else levelingRestrictions)
         session.requireNoRecovery()
         if (!coordinates.homed) {
-            completed(MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE, setOf(0, 2, 8, 14))
+            completed(MotionCommands.home(HomeAxis.ALL), ControllerMode.IDLE, AUTO_HOME_RESTRICTIONS)
             readCoordinates()
         }
         freshMode(ControllerMode.IDLE)
-        update { allowedModes = setOf(ControllerMode.IDLE, ControllerMode.AUTO_BED_LEVELING); this }
+        update { allowedModes = AUTO_TRANSITION_MODES; this }
         immediate(CalibrationCommands.enter(CalibrationMode.AUTO_BED), ControllerMode.IDLE)
         update {
             entered = true
@@ -186,11 +193,11 @@ class AutoBedCalibrationSession(
             copy(grid = grid, requestedBedTemperature = bedTemperature, phase = AutoBedCalibrationPhase.PREPARED)
         }
         freshMode(ControllerMode.AUTO_BED_LEVELING)
-        update { allowedModes = setOf(ControllerMode.AUTO_BED_LEVELING); this }
+        update { allowedModes = AUTO_ACTIVE_MODES; this }
         if (bedTemperature > 0) {
             immediate(BedCommands.temperatureWithMode(checkNotNull(bedModule).key, bedTemperature, BedHeatMode.GLOBAL),
-                ControllerMode.AUTO_BED_LEVELING, setOf(0, 4, 11))
-            immediate(FdmCommands.temperature(tool.key, Extruder.LEFT, 150), ControllerMode.AUTO_BED_LEVELING, setOf(0, 1, 10))
+                ControllerMode.AUTO_BED_LEVELING, bedHeatingRestrictions)
+            immediate(FdmCommands.temperature(tool.key, Extruder.LEFT, 150), ControllerMode.AUTO_BED_LEVELING, heatingRestrictions)
         }
         readModules()
     }
@@ -260,13 +267,13 @@ class AutoBedCalibrationSession(
         readModules()
         val restrictions = if (save) levelingRestrictions else movementRestrictions
         freshMode(ControllerMode.AUTO_BED_LEVELING, restrictions, allowUncertain = !save)
-        update { allowedModes = setOf(ControllerMode.AUTO_BED_LEVELING, ControllerMode.IDLE); this }
+        update { allowedModes = AUTO_TRANSITION_MODES; this }
         completed(CalibrationCommands.exit(save), ControllerMode.AUTO_BED_LEVELING, restrictions, allowUncertain = !save)
         freshMode(ControllerMode.IDLE, emptySet(), allowUncertain = !save)
         readCoordinates()
         update {
             if (save) check(!interrupted) { "Save outcome unknown after interruption" }
-            entered = false; watching = false; allowedModes = setOf(ControllerMode.IDLE)
+            entered = false; watching = false; allowedModes = AUTO_IDLE_MODES
             copy(phase = if (save) AutoBedCalibrationPhase.SAVED else AutoBedCalibrationPhase.CANCELLED)
         }
         bedModule?.let {
@@ -296,7 +303,7 @@ class AutoBedCalibrationSession(
     private suspend fun readModules(): Unit = try {
         val modules = session.query(ReadOnlyCommands.modules())
         val tool = checkNotNull(head)
-        check(modules.singleOrNull { it.status == 2 && it.deviceId in setOf(0, 13) } == tool) { "FDM toolhead changed or unavailable" }
+        check(modules.singleOrNull { it.status == 2 && (it.deviceId == 0 || it.deviceId == 13) } == tool) { "FDM toolhead changed or unavailable" }
         check(modules.singleOptionalOnlineBed() == bedModule) { "Bed changed or unavailable" }
         val fdm = session.query(ReadOnlyCommands.fdmStatus(tool.key))
         check(validFdm(fdm)) { "Invalid FDM readback" }
@@ -311,7 +318,7 @@ class AutoBedCalibrationSession(
         confirmedFdm = null
         if (entered || gate.sent) interrupted = true
         copy(coordinates = null, fdm = null, bed = null, nozzleTemperatureReached = false, bedTemperatureReached = false, error = message ?: error,
-            phase = if (interrupted && phase !in setOf(AutoBedCalibrationPhase.SAVED, AutoBedCalibrationPhase.CANCELLED))
+            phase = if (interrupted && phase !in AUTO_TERMINAL_PHASES)
                 AutoBedCalibrationPhase.UNKNOWN else phase)
     }
 
@@ -348,7 +355,7 @@ class AutoBedCalibrationSession(
         if (gate.closed || !session.connected) return@synchronized
         val failed = (entered || gate.sent) && faults.faults.any { it.owner == head?.deviceId && it.code == 13 }
         if (failed) { interrupted = true; probeStoppedByFault = true }
-        if ((entered || gate.sent) && faults.restrictions.any { isRestrictionBlocked(it, levelingRestrictions + sentRestrictions) }) interrupted = true
+        if ((entered || gate.sent) && faults.restrictions.any { isRestrictionBlocked(it, levelingRestrictions) || it in sentRestrictions }) interrupted = true
         mutableState.value = state.value.copy(faults = faults,
             phase = if (entered && interrupted) if (probeStoppedByFault) AutoBedCalibrationPhase.FAILED else AutoBedCalibrationPhase.UNKNOWN else state.value.phase)
     }
@@ -406,8 +413,8 @@ class AutoBedCalibrationSession(
         onStarted = { sentRestrictions = emptySet(); mutableState.value = state.value.copy(busy = true, error = null, lastResult = null) },
         onFailure = { failure ->
             update {
-                if (failure is RejectedDispatch) allowedModes = setOf(if (entered) ControllerMode.AUTO_BED_LEVELING else ControllerMode.IDLE)
-                val uncertain = gate.sent && failure !is RejectedDispatch && phase !in setOf(AutoBedCalibrationPhase.SAVED, AutoBedCalibrationPhase.CANCELLED)
+                if (failure is RejectedDispatch) allowedModes = if (entered) AUTO_ACTIVE_MODES else AUTO_IDLE_MODES
+                val uncertain = gate.sent && failure !is RejectedDispatch && phase !in AUTO_TERMINAL_PHASES
                 if (uncertain) interrupted = true
                 copy(error = failure.message ?: "Calibration failed",
                     phase = if (uncertain) { if (probeStoppedByFault) AutoBedCalibrationPhase.FAILED else AutoBedCalibrationPhase.UNKNOWN } else phase)

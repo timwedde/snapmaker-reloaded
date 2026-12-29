@@ -15,7 +15,7 @@ internal class RemotePhotoTransfer {
 
     suspend fun send(connection: RemoteTcpConnection, name: String, jpeg: ByteArray, guard: () -> Unit): ByteArray {
         check(jpeg.isNotEmpty())
-        val md5 = RemoteFileReceiver.toHex(MessageDigest.getInstance("MD5").digest(jpeg))
+        val md5 = MessageDigest.getInstance("MD5").digest(jpeg).toHexString()
         val file = RemoteFile(name, jpeg.size.toLong(), (jpeg.size - 1) / CHUNK + 1, md5)
         val photo = Photo(file, jpeg)
         current = photo
