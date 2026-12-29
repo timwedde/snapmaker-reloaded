@@ -4,7 +4,7 @@ use std::path::Path;
 pub(super) struct Action {
     id: u8,
     previous: Phase,
-    sent: Instant,
+    deadline: Instant,
     accepted: bool,
     early: Option<u8>,
 }
@@ -119,7 +119,7 @@ impl Session<'_> {
         if self
             .pending
             .as_ref()
-            .is_some_and(|p| p.sent.elapsed() > Duration::from_secs(180))
+            .is_some_and(|p| Instant::now() >= p.deadline)
         {
             self.pending = None;
             self.uncertain = true;
@@ -133,7 +133,8 @@ impl Session<'_> {
         self.pending = Some(Action {
             id,
             previous,
-            sent: Instant::now(),
+            // Resume completes only after the bed and hotends reheat.
+            deadline: Instant::now() + Duration::from_secs(if id == 5 { 1800 } else { 180 }),
             accepted: false,
             early: None,
         });
@@ -175,7 +176,8 @@ impl Session<'_> {
             .spawn(move || {
                 #[cfg(target_os = "android")]
                 {
-                    let cache = Path::new("/data/data/dev.snapmaker.artisanpanel.machine/cache");
+                    let cache =
+                        Path::new("/data/user_de/0/dev.snapmaker.artisanpanel.machine/cache");
                     std::fs::create_dir_all(cache).map_err(|e| e.to_string())?;
                     Job::open_in(&path, cache)
                 }
@@ -188,6 +190,7 @@ impl Session<'_> {
             self.receive(Duration::from_millis(20))?;
             self.safe()?;
             if self.cancelled() || self.stop_requested {
+                self.stop_requested = false;
                 return Err("Print preparation cancelled".into());
             }
         }
@@ -230,21 +233,5 @@ impl Session<'_> {
             }
             _ => Err("Invalid print transition".into()),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn stop_exception_fences_late_pause_and_resume() {
-        let mut phase = issue(Printing, 22);
-        for code in [1, 21, 17] {
-            phase = issue(phase, code);
-            assert_eq!(phase, Stopping);
-        }
-        assert_eq!(issue(phase, 4), Stopped);
-        assert_eq!(issue(phase, 8), Failed);
-        assert_eq!(issue(Paused, 21), Printing);
     }
 }

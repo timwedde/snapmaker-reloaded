@@ -211,6 +211,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 4 => settings(),
                 _ => calibrate::calibrate(s, CONTENT, 768.),
             })
+    } else if !s.status.connected && s.status.phase != Phase::Idle {
+        card(1248., 768.).center().gap(20.)
+            .child(label("Printer disconnected", 38., 700., WHITE))
+            .child(label("Check the printer before restarting the panel. Controls and live readings are unavailable.", 23., 500., MUTED))
     } else if matches!(
         s.status.phase,
         Phase::Starting

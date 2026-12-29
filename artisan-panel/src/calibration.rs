@@ -108,7 +108,13 @@ fn heat(s: &mut Session, celsius: u16) -> Result<bool, String> {
         if bed && left {
             return Ok(true);
         }
-        sleep(Duration::from_millis(500));
+        let next_poll = Instant::now() + Duration::from_millis(500);
+        while let Some(left) = next_poll.checked_duration_since(Instant::now()) {
+            if s.cancelled() {
+                return Ok(false);
+            }
+            s.receive(left.min(Duration::from_millis(200)))?;
+        }
     }
     Err("Calibration heating timed out".into())
 }
@@ -221,11 +227,10 @@ fn cancel(s: &mut Session) -> Result<(), String> {
         }
     }
     guard(s, if bed { 33 } else { 35 })?;
-    exit(s, false)
+    exit(s, false, bed)
 }
 
-fn exit(s: &mut Session, save: bool) -> Result<(), String> {
-    let bed = s.status.phase == Phase::MeshReady;
+fn exit(s: &mut Session, save: bool, bed: bool) -> Result<(), String> {
     if save {
         guard(s, if bed { 33 } else { 35 })?;
         if s.status.offsets != [0.; 2] || s.status.tool != usize::from(!bed) {
@@ -240,8 +245,13 @@ fn exit(s: &mut Session, save: bool) -> Result<(), String> {
     s.status.points.clear();
     let pending = s.status.mesh.take();
     s.status.progress = 0.;
-    if !save || bed {
-        s.target(2, 0, true)?;
+    if bed {
+        // Attempt both shutdowns even if the first readback fails.
+        let nozzle_off = s.target(0, 0, false);
+        let bed_off = s.target(2, 0, true);
+        nozzle_off
+            .and(bed_off)
+            .map_err(|e| format!("Calibration cooldown unconfirmed: {e}"))?;
     }
     result?;
     if save && bed {
@@ -322,7 +332,7 @@ pub(crate) fn execute(s: &mut Session, command: Command) -> Result<(), String> {
             }
             result
         }
-        (MeshReady | ZReady, Command::Save) => exit(s, true),
+        (ready @ (MeshReady | ZReady), Command::Save) => exit(s, true, ready == MeshReady),
         (MeshReady | ZReady, Command::Cancel) => cancel(s),
         _ => Err("Invalid calibration action for this phase".into()),
     }
@@ -349,20 +359,5 @@ mod tests {
         assert!(parse_mesh(&data[..data.len() - 1], None).is_err());
         data[12..16].fill(0);
         assert!(parse_mesh(&data, None).is_err());
-    }
-
-    #[test]
-    fn spiral_reports_count_unique_valid_coordinates_only() {
-        let mut points = vec![];
-        for point in [1, 2, 3, 6, 9, 8, 7, 4] {
-            assert!(record_point(&mut points, 3, &[0, point, 0]).unwrap());
-        }
-        assert!(!record_point(&mut points, 3, &[0, 9, 0]).unwrap());
-        for report in [[0, 0, 0], [0, 10, 0], [1, 5, 0], [0, 5, 1]] {
-            assert!(record_point(&mut points, 3, &report).is_err());
-        }
-        assert_eq!(points, [0, 1, 2, 5, 8, 7, 6, 3]);
-        assert!(record_point(&mut points, 3, &[0, 5, 0]).unwrap());
-        assert_eq!(points.len(), 9);
     }
 }

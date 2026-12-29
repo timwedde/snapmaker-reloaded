@@ -195,7 +195,7 @@ impl Session<'_> {
         }
     }
 
-    fn receive(&mut self, timeout: Duration) -> Result<Option<Frame>, String> {
+    pub(crate) fn receive(&mut self, timeout: Duration) -> Result<Option<Frame>, String> {
         let Some(f) = self.link.recv(timeout)? else {
             return Ok(None);
         };
@@ -263,26 +263,26 @@ impl Session<'_> {
     }
 
     pub(crate) fn request(&mut self, set: u8, id: u8, data: &[u8]) -> Result<Vec<u8>, String> {
-        let seq = self
-            .link
-            .send(set, id, data)
-            .inspect_err(|_| self.uncertain = true)?;
+        let read_only = matches!(
+            (set, id),
+            (1, 0x20 | 0x30) | (0x10 | 0x14 | 0x15, 1) | (4, 2) | (0xa0, 0x16 | 0x1a)
+        );
+        self.exchange(set, id, data)
+            .inspect_err(|_| self.uncertain |= !read_only)
+    }
+
+    fn exchange(&mut self, set: u8, id: u8, data: &[u8]) -> Result<Vec<u8>, String> {
+        let seq = self.link.send(set, id, data)?;
         if (set, id) == (0xa0, 3) {
             self.probe_seq = Some(seq);
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-            if let Some(f) = self.receive(left).inspect_err(|_| self.uncertain = true)?
+            if let Some(f) = self.receive(left)?
                 && (f.set, f.id, f.seq) == (set, id, seq)
             {
                 return Ok(f.data);
             }
-        }
-        if !matches!(
-            (set, id),
-            (1, 0x20 | 0x30) | (0x10 | 0x14, 1) | (4, 2) | (0xa0, 0x16 | 0x1a)
-        ) {
-            self.uncertain = true;
         }
         Err(format!(
             "Missing ACK {set:02X}:{id:02X}. Check machine before reconnecting"

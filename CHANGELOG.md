@@ -32,6 +32,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Check for jog readiness during hardware verification and respond to cancellation while waiting for the bed to heat.
 - Enlarge Artisan Panel navigation, show USB only when available, and simplify the file list, print and filament controls. The largest jog step is now 100 mm.
 - Turn off the startup video and sound by default on fresh Artisan Panel installs. Updates preserve your preference.
 
@@ -47,6 +48,9 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Turn off the left nozzle and bed after leveling, leave heaters alone during Z calibration, and show the reported bed target.
+- Retry idle telemetry failures and replace stale print or calibration readings with a disconnect notice.
+- Allow up to 30 minutes for print resume to reheat, clear cancelled preparation requests, and stage USB prints during Direct Boot.
 - Make Artisan Panel selectable as Home on the Artisan touchscreen without enabling a hidden component.
 - Keep the latest file selection while previews load and handle controller events during print preparation.
 - Require fresh measurements from both nozzles before saving automatic Z calibration and report toolhead communication failures.

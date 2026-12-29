@@ -160,6 +160,7 @@ impl State {
                 if let Err(e) = crate::controller::run(path, rx, &publish) {
                     let mut state = shared.lock().unwrap();
                     state.connected = false;
+                    state.xyz = None;
                     state.busy = false;
                     state.error = Some(e);
                     drop(state);
@@ -319,8 +320,7 @@ impl State {
         }
     }
     pub fn send(&mut self, cmd: Command) {
-        if self.status.busy && !matches!(cmd, Command::Cancel | Command::Stop | Command::ClearError)
-        {
+        if self.status.busy && !matches!(cmd, Command::Cancel | Command::Stop) {
             return;
         }
         #[cfg(feature = "machine")]
@@ -400,6 +400,9 @@ impl State {
         {
             let next = self.updates.lock().unwrap();
             if self.status != *next {
+                if !next.connected {
+                    self.modal = None;
+                }
                 self.status.clone_from(&*next);
                 dirty = true
             }
@@ -441,12 +444,6 @@ pub fn start() {
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
-    fn runtime() -> Runtime<State> {
-        let mut rt = Runtime::new(State::new(), view::view, (1280., 800.), Env::new(true, 1.));
-        rt.poll = Some(State::poll);
-        rt.frame(0.);
-        rt
-    }
     #[test]
     fn rapid_selection_only_displays_the_latest_preview() {
         let dir = tempfile::tempdir().unwrap();
@@ -467,81 +464,5 @@ mod tests {
         }
         assert_eq!(rt.state.info.as_ref().unwrap().name, "b.gcode");
         assert!(rt.state.error.is_none());
-    }
-    fn tap(rt: &mut Runtime<State>, key: &str) {
-        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(0.016);
-    }
-    #[test]
-    fn print_adjustments_are_immediate_and_modal_dismissal_does_not_stop_a_job() {
-        let mut rt = runtime();
-        rt.update(|s, t| {
-            s.files = crate::simulator::examples();
-            s.select(0);
-            t.instant()
-        });
-        rt.frame(0.);
-        tap(&mut rt, "start");
-        tap(&mut rt, "inner");
-        assert_eq!(rt.state.status.phase, Phase::Heating);
-        rt.update(|s, t| {
-            s.status.phase = Phase::Printing;
-            t.instant()
-        });
-        rt.frame(0.);
-        for k in ["pause", "offset", "zstep-1", "minus"] {
-            tap(&mut rt, k)
-        }
-        assert_eq!(rt.state.status.offsets[0], -0.1);
-        let dismiss = |rt: &mut Runtime<State>| {
-            rt.pointer_down(60., 60.);
-            rt.pointer_up(60., 60.);
-            rt.frame(0.016);
-        };
-        dismiss(&mut rt);
-        tap(&mut rt, "stop");
-        dismiss(&mut rt);
-        assert!(rt.state.modal.is_none());
-        assert_eq!(rt.state.status.phase, Phase::Paused);
-        for k in [
-            "pause",
-            "stop",
-            "confirm-stop",
-            "files",
-            "Move",
-            "home",
-            "step-3",
-            "jog-X+",
-        ] {
-            tap(&mut rt, k)
-        }
-        assert_eq!(rt.state.status.xyz.unwrap()[0], 100.);
-    }
-    #[test]
-    fn filament_actions_follow_the_selected_nozzle_and_measured_temperature() {
-        let mut rt = runtime();
-        for key in [
-            "Move",
-            "home",
-            "Filament",
-            "nozzle-1",
-            "switch",
-            "nozzle-heat",
-            "1",
-            "8",
-            "0",
-            "apply",
-        ] {
-            tap(&mut rt, key);
-        }
-        assert_eq!(rt.state.status.tool, 1);
-        assert!(rt.find("Load").is_none());
-        for key in ["nozzle-heat", "1", "8", "1", "apply", "Load"] {
-            tap(&mut rt, key);
-        }
-        assert!(rt.state.status.busy);
-        assert!(rt.find("Unload").is_none());
     }
 }

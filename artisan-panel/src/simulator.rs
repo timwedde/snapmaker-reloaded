@@ -114,7 +114,11 @@ impl Simulation {
                 s.grid = grid;
                 s.points.clear();
                 s.mesh = None;
-                s.targets = [150, 0, celsius];
+                if celsius != 0 {
+                    s.whole = true;
+                    s.targets[0] = 150;
+                    s.targets[2] = celsius;
+                }
                 self.schedule(1200)
             }
             ReadMesh => {
@@ -135,6 +139,7 @@ impl Simulation {
                     self.saved = s.mesh.clone();
                 }
                 if matches!(s.phase, BedHeating | Probing | MeshReady) {
+                    s.targets[0] = 0;
                     s.targets[2] = 0
                 }
                 s.phase = Idle;

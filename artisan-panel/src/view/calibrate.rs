@@ -355,7 +355,15 @@ pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
                         .child(label("Heating", 34., 700., WHITE))
                         .child(stat(
                             "Bed",
-                            format!("{:.0} / {} °C", st.actual[2], s.bed_temp),
+                            format!(
+                                "{:.0} / {} °C",
+                                st.actual[2],
+                                if st.targets[2] == 0 {
+                                    s.bed_temp
+                                } else {
+                                    st.targets[2]
+                                }
+                            ),
                             ACCENT,
                         ))
                         .child(stat(
@@ -491,7 +499,7 @@ pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
                         .child(centered(label("Mesh unavailable", 26., 600., MUTED)));
             }
             right = right.child(spacer()).child(if saved {
-                button("mesh-back", "Back", inner, 76., RAISED, true, |s| {
+                button("mesh-back", "Back", inner, 76., RAISED, ready, |s| {
                     s.send(Command::Finish);
                 })
             } else if mesh.is_some() {

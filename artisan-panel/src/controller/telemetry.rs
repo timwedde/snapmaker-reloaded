@@ -22,10 +22,9 @@ pub(super) fn coordinates(d: &[u8]) -> Result<Option<[f32; 3]>, String> {
 }
 
 fn hardware(d: &[u8]) -> Result<(u8, u8, Vec<u8>), String> {
-    let [0, count, mut_tail @ ..] = d else {
+    let Some(([0, count], mut tail)) = d.split_first_chunk() else {
         return Err("Missing module list".into());
     };
-    let mut tail = mut_tail;
     let mut lights = Vec::new();
     let (mut head, mut bed) = (None, None);
     for _ in 0..*count {
@@ -165,8 +164,14 @@ impl Session<'_> {
     }
 
     pub(super) fn require_state(&mut self, mode: u8) -> Result<(), String> {
-        let after = Instant::now();
-        while self.state.is_none_or(|(_, _, t)| t < after) {
+        self.require_state_since(mode, Instant::now())
+    }
+
+    fn require_state_since(&mut self, mode: u8, after: Instant) -> Result<(), String> {
+        while self
+            .state
+            .is_none_or(|(_, _, t)| t < after || t.elapsed() >= Duration::from_secs(1))
+        {
             let left = Duration::from_millis(1500)
                 .checked_sub(after.elapsed())
                 .ok_or("Controller status stale")?;
@@ -189,8 +194,11 @@ impl Session<'_> {
         if !matches!(self.status.phase, Idle | SavedMesh) || self.job.is_some() {
             return Err("Idle machine required".into());
         }
+        // A400 heartbeats are at least 500 ms apart. Count one received
+        // during this command's inventory checks, never a cached idle report.
+        let after = Instant::now();
         self.verify_hardware()?;
-        self.require_state(0)?;
+        self.require_state_since(0, after)?;
         if self.request(0xac, 7, &[])? != [208] {
             return Err("Resolve saved recovery first".into());
         }
