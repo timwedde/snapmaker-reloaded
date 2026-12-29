@@ -75,7 +75,7 @@ pub(super) fn movement(s: &State, w: f32, h: f32) -> El {
     let xy = col()
         .center()
         .gap(10.)
-        .child(jog(1, "Y+", 1.))
+        .child(jog(1, "Y−", -1.))
         .child(
             row()
                 .center_y()
@@ -88,7 +88,7 @@ pub(super) fn movement(s: &State, w: f32, h: f32) -> El {
                 )))
                 .child(jog(0, "X+", 1.)),
         )
-        .child(jog(1, "Y−", -1.));
+        .child(jog(1, "Y+", 1.));
     let z = col()
         .center()
         .gap(16.)
