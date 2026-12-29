@@ -64,6 +64,8 @@ err_code_t HostSACPModule::send_sync(sacp_module_message_t *message, uint8_t *ou
     if (waiting_nodes[node_index].status == SACP_WAITING_NODE_STA_IDLE) {
       waiting_nodes[node_index].status = SACP_WAITING_NODE_STA_INUSE_V0_LEGACY;
       waiting_nodes[node_index].cmd_id = message->cmd_id + 1;
+      waiting_nodes[node_index].source = LINK_CAN_COMBINE_CH_ID(message->ch, message->peer);
+      xMessageBufferReset(waiting_nodes[node_index].queue);
       break;
     }
   }
@@ -99,199 +101,111 @@ err_code_t HostSACPModule::send_sync(sacp_module_message_t *message, uint8_t *ou
     }
   }
 
-  // release node of wait queue
-  if (xSemaphoreTake(waiting_lock, pdMS_TO_TICKS(timeout)) == pdPASS) {
-    waiting_nodes[node_index].status = SACP_WAITING_NODE_STA_IDLE;
-    xSemaphoreGive(waiting_lock);
-  }
-  else {
-    LOG_E("cannot get lock for sacp module sync, cmd: 0x%x!\n", message->cmd_id);
-    waiting_nodes[node_index].status = SACP_WAITING_NODE_STA_IDLE;
-    return E_NO_RESRC;
-  }
-
+  xSemaphoreTake(waiting_lock, portMAX_DELAY);
+  waiting_nodes[node_index].status = SACP_WAITING_NODE_STA_IDLE;
+  xSemaphoreGive(waiting_lock);
   return ret;
 }
 
-
+// Reloaded 2026-12-28: A command number alone cannot identify the responding
+// module. Keep interleaved SACP streams separate until their checksums pass.
 void HostSACPModule::handle_receive() {
-  static uint16_t pdu_length = 0;
-  uint8_t  pdu_length_checksum;
-  uint16_t pdu_checksum;
-  uint16_t calc_checksum;
+  LinkCANExtData::Frame frame;
+  for (;;) {
+    vPortEnterCritical();
+    const bool received = recv_buffer.remove_one(frame);
+    vPortExitCritical();
+    if (!received) return;
 
-  uint8_t command_id;
-  int32_t length;
-
-  vPortEnterCritical();
-  length = recv_buffer.remove_multi(parser_buffer + parser_buffer_write, SACP_MODULE_PASER_BUFFER_SIZE - parser_buffer_write);
-  vPortExitCritical();
-
-  // check if the length we got is expected
-  parser_buffer_write += length;
-
-  if (length < parser_waiting_bytes) {
-    parser_waiting_bytes -= length;
-    return;
-  }
-
-  switch (parser_status) {
-  case SACP_PARSER_STA_IDLE:
-    while (parser_head < parser_buffer_write) {
-      if (parser_buffer[parser_head] != SACP_FRAME_SOF_1) {
-        parser_head++;
-        continue;
-      }
-
-      if (parser_buffer[parser_head + 1] != SACP_FRAME_SOF_2)
-        continue;
-      else {
-        parser_status = SACP_PARSER_STA_GOT_SOF;
+    Partial *part = nullptr;
+    for (auto &candidate : partials) {
+      if (candidate.used && candidate.source == frame.source) {
+        part = &candidate;
         break;
       }
+      if (!candidate.used) part = &candidate;
     }
-
-    // no SOF in all buffer, initalize the status
-    if (parser_status == SACP_PARSER_STA_IDLE) {
-      parser_head          = 0;
-      parser_buffer_write  = 0;
-      parser_waiting_bytes = SACP_V0_MODULE_MIN_SIZE;
-      break;
+    if (!part) {
+      // Abandoned messages must not permanently occupy all receive slots.
+      part = &partials[next_partial];
+      next_partial = (next_partial + 1) % SACP_MODULE_WAITING_NODE_MAX;
+      part->used = 0;
     }
-    // go to next status directly
-    // to here, parser_read is the first
-
-  case SACP_PARSER_STA_GOT_SOF:
-
-    // confirm firstly if available bytes is enough for this status
-    // if not, jump out from this status, and wait for enough bytes
-    if ((parser_buffer_write - parser_head) < SACP_V0_REAR_HEADER_SIZE) {
-      parser_waiting_bytes = SACP_V0_REAR_HEADER_SIZE - (parser_buffer_write - parser_head);
-      break;
-    }
-
-    // check if length is correct
-    pdu_length_checksum = parser_buffer[parser_head + SACP_V0_FRAME_INDEX_LEN_H]^ \
-                          parser_buffer[parser_head + SACP_V0_FRAME_INDEX_LEN_L];
-    pdu_length = parser_buffer[parser_head + SACP_V0_FRAME_INDEX_LEN_H]<<8 | \
-                  parser_buffer[parser_head + SACP_V0_FRAME_INDEX_LEN_L];
-    if (parser_buffer[parser_head + SACP_V0_FRAME_INDEX_LEN_CHK] != pdu_length_checksum) {
-      // must update parser_buffer_write firstly !!!
-      parser_buffer_write -= 2;
-      // delete 2 bytes SOF
-      for (int i = 0; i < parser_buffer_write; i++) {
-        parser_buffer[i] = parser_buffer[i+2];
-      }
-
-      // reset var and jump out
-      pdu_length  = 0;
-      parser_head = 0;
-      parser_waiting_bytes = SACP_V0_MODULE_MIN_SIZE;
-      parser_status        = SACP_PARSER_STA_IDLE;
-      break;
-    }
-
-    // if length is correct, go to next status directly
-
-  case SACP_PARSER_STA_GOT_LENGTH:
-    if (parser_buffer_write < (pdu_length + SACP_V0_NON_PAYPLOAD_SIZE + parser_head)) {
-      parser_waiting_bytes = (pdu_length + SACP_V0_NON_PAYPLOAD_SIZE + parser_head) - parser_buffer_write;
-      LOG_V("module sacp not enough data length[%u]\n", pdu_length + SACP_V0_NON_PAYPLOAD_SIZE + parser_head);
-      break;
-    }
-
-    pdu_checksum = parser_buffer[parser_head + SACP_V0_FRAME_INDEX_CHK_H]<<8 | parser_buffer[parser_head + SACP_V0_FRAME_INDEX_CHK_L];
-    calc_checksum = calculate_checksum(parser_buffer + parser_head + SACP_V0_FRAME_INDEX_EVENT_ID, pdu_length);
-
-    if (pdu_checksum != calc_checksum) {
-      LOG_E("error checksum from module, got [0x%x], calc [0x%x]\n", pdu_checksum, calc_checksum);
-    }
-    else {
-      MessageBufferHandle_t tmp_queue = NULL;
-      command_id = parser_buffer[parser_head + SACP_V0_FRAME_INDEX_EVENT_ID];
-
-      if (xSemaphoreTake(waiting_lock, 0) == pdPASS) {
-        for (int i = 0; i < SACP_MODULE_WAITING_NODE_MAX; i++) {
-          if (waiting_nodes[i].status != SACP_WAITING_NODE_STA_INUSE_V0_LEGACY)
-            continue;
-          if (waiting_nodes[i].cmd_id == command_id) {
-            tmp_queue = waiting_nodes[i].queue;
-            break;
+    part->source = frame.source;
+    auto *bytes = part->bytes;
+    auto &used = part->used;
+    for (uint8_t i = 0; i < frame.length; ++i) {
+      bytes[used++] = frame.data[i];
+      while (used) {
+        if (bytes[0] == SACP_FRAME_SOF_1 && (used == 1 || bytes[1] == SACP_FRAME_SOF_2)) {
+          if (used < SACP_V0_NON_PAYPLOAD_SIZE) break;
+          const uint16_t length = (bytes[2] << 8) | bytes[3];
+          if (length && length <= sizeof(part->bytes) - SACP_V0_NON_PAYPLOAD_SIZE &&
+              bytes[5] == (bytes[2] ^ bytes[3])) {
+            const uint16_t total = SACP_V0_NON_PAYPLOAD_SIZE + length;
+            if (used < total) break;
+            auto *payload = bytes + SACP_V0_FRAME_INDEX_EVENT_ID;
+            if (calculate_checksum(payload, length) == ((bytes[6] << 8) | bytes[7])) {
+              dispatch(frame.source, payload, length);
+              used -= total;
+              memmove(bytes, bytes + total, used);
+              continue;
+            }
           }
         }
-        xSemaphoreGive(waiting_lock);
-      }
-
-      // TODO: need to check if the command is too long
-
-      if (!tmp_queue) {
-        // if nobody is waiting for this message, send PAYLOAD part to it
-        LOG_V("module sacp [%x] to event\n", command_id);
-        xMessageBufferSend(event_queue, parser_buffer + parser_head + SACP_V0_FRAME_INDEX_EVENT_ID, pdu_length, 0);
-        xTaskNotify(event_task, NOTIFY_EVENT_CAN_CFG, eSetBits);
-      }
-      else {
-        LOG_V("module sacp [%x] to waiting\n", command_id);
-        xMessageBufferSend(tmp_queue, parser_buffer + parser_head + SACP_V0_FRAME_INDEX_EVENT_ID, pdu_length, 0);
+        // Resynchronize after a lost fragment without discarding the next header.
+        --used;
+        memmove(bytes, bytes + 1, used);
       }
     }
-
-    parser_head += (SACP_V0_NON_PAYPLOAD_SIZE + pdu_length);
-    parser_buffer_write -= parser_head;
-    for (int i = 0; i < parser_buffer_write; i++) {
-      parser_buffer[i] = parser_buffer[i + parser_head];
-    }
-
-    parser_head = 0;
-    parser_waiting_bytes = SACP_V0_MODULE_MIN_SIZE;
-    parser_status = SACP_PARSER_STA_IDLE;
-    break;
-
-  default:
-    break;
   }
+}
 
+void HostSACPModule::dispatch(uint32_t source, uint8_t *payload, uint16_t length) {
+  // Keep the slot locked until delivery so a timeout cannot reassign its queue.
+  xSemaphoreTake(waiting_lock, portMAX_DELAY);
+  for (auto &node : waiting_nodes) {
+    if (node.status == SACP_WAITING_NODE_STA_INUSE_V0_LEGACY &&
+        node.source == source && node.cmd_id == payload[0]) {
+      xMessageBufferSend(node.queue, payload, length, 0);
+      xSemaphoreGive(waiting_lock);
+      return;
+    }
+  }
+  xSemaphoreGive(waiting_lock);
+
+  // Reuse the consumed header for the address of an unsolicited event.
+  auto *event = payload - sizeof(source);
+  memcpy(event, &source, sizeof(source));
+  if (xMessageBufferSend(event_queue, event, length + sizeof(source), 0))
+    xTaskNotify(event_task, NOTIFY_EVENT_CAN_CFG, eSetBits);
 }
 
 void HostSACPModule::handle_events() {
-  size_t len;
   uint8_t buffer[SACP_MODULE_EVENT_QUEUE_SIZE];
-  sacp_module_message_t message;
-
-  for (;;) {
-    len = xMessageBufferReceive(event_queue, buffer, SACP_MODULE_EVENT_QUEUE_SIZE, 0);
-
-    // if (len < SACP_V0_MODULE_MIN_SIZE) {
-    //   // LOG_W("got module event which size is abnormal: %u\n", len);
-    //   continue;
-    // }
-
-    if (len <= 0) {
-      // LOG_W("got module event which size is abnormal: %u\n", len);
-      continue;
-    }
-
-    // message.cmd_id = buffer[SACP_V0_FRAME_INDEX_EVENT_ID];
-    // message.data   = buffer + SACP_V0_FRAME_INDEX_OPCODE;
-    // message.length = len - SACP_V0_FRAME_INDEX_OPCODE;
-
-    message.cmd_id = buffer[0];
-    message.data   = buffer + 1;
-    message.length = len - 1;
-
-    for (int i = 0; i < SACP_MODULE_HANDLE_MAX; i++) {
-      // if (handles[i].cmd_id == buffer[SACP_V0_FRAME_INDEX_EVENT_ID]) {
-      if (handles[i].cmd_id == message.cmd_id) {
+  size_t len;
+  while ((len = xMessageBufferReceive(event_queue, buffer, sizeof(buffer), 0)) != 0) {
+    uint32_t source;
+    if (len <= sizeof(source)) continue;
+    memcpy(&source, buffer, sizeof(source));
+    sacp_module_message_t message;
+    message.peer = source & ~LINK_CAN_CH_MASK;
+    message.ch = LINK_CAN_GET_CH_FROM_MAC(source);
+    message.cmd_id = buffer[sizeof(source)];
+    message.data = buffer + sizeof(source) + 1;
+    message.length = len - sizeof(source) - 1;
+    for (int i = 0; i < handles_max; ++i) {
+      if (handles[i].cmd_id == message.cmd_id)
         handles[i].cb(handles[i].obj, &message);
-      }
     }
   }
 }
 
-
 err_code_t HostSACPModuleCAN::init(TaskHandle_t ev_task, SemaphoreHandle_t recv_signal) {
-  uint8_t *buffer = (uint8_t *)pvPortMalloc(SACP_MODULE_RECV_QUEUE_SIZE);
-  recv_buffer.init(buffer, (int32_t)SACP_MODULE_RECV_QUEUE_SIZE);
+  using Frame = LinkCANExtData::Frame;
+  auto *buffer = static_cast<Frame *>(pvPortMalloc(sizeof(Frame) * SACP_MODULE_RECV_QUEUE_SIZE));
+  if (!buffer) return E_NO_RESRC;
+  recv_buffer.init(buffer, SACP_MODULE_RECV_QUEUE_SIZE);
 
   event_queue = xMessageBufferCreate(SACP_MODULE_EVENT_QUEUE_SIZE);
   configASSERT(event_queue);

@@ -20,9 +20,11 @@
 #
 import sys
 import os
-import re, datetime
+import re
 from os.path import join
 Import("env", "projenv")
+sys.path.insert(0, join(env["PROJECT_DIR"], "snapmaker", "scripts"))
+from build_date import build_date
 
 project_dir = projenv.get("PROJECT_DIR")
 
@@ -35,7 +37,7 @@ release_dir = join(project_dir, "release")
 if not os.path.exists(release_dir):
   os.mkdir(release_dir)
 
-# get version from Marlin\src\inc\Version.h
+# get version from Marlin/src/inc/Version.h
 with open(join(project_dir, 'Marlin', 'src', 'inc','Version.h'), 'r', encoding='utf-8') as version_file:
   lines = version_file.readlines()
 
@@ -48,7 +50,7 @@ for line in lines:
     break
 
 if not version:
-  print("cannot get app version from Marlin\src\inc\Version.h")
+  print("cannot get app version from Marlin/src/inc/Version.h")
   print("won't use default version: V0.0.0-2201")
   version = "V0.0.0"
 else:
@@ -56,15 +58,9 @@ else:
 
 app_fw_bin = join(projenv.get("PROJECT_BUILD_DIR"), PIOENV, projenv.get("PROGNAME") + '.bin')
 
-date = datetime.datetime.today().strftime('%Y%m%d')
+date = build_date()
 minor_bin = join(release_dir, "A400_MC_{}_{}.bin".format(version, date))
-if os.path.exists(minor_bin):
-  try:
-    os.remove("{}.old".format(minor_bin))
-  except Exception:
-    pass
-  os.rename(minor_bin, "{}.old".format(minor_bin))
-
+# Reloaded 2026-12-28: Only rotate images in the post-build hook.
 print("app raw bin: {}".format(app_fw_bin))
 print("min bin name: {}".format(minor_bin))
 # tools\ota_python\gen_header.py
@@ -82,8 +78,8 @@ env.AddCustomTarget(
   name="pack",
   dependencies=None,
   actions=[
-    "python {} -t 2 -f {} -c 1 -v {} -o {}".format(minor_pack_script, app_fw_bin, version, minor_bin),
-    "python {} -c {} -v {}".format(major_pack_script, minor_bin, version)
+    '"$PYTHONEXE" "{}" -t 2 -f "{}" -c 1 -v {} -o "{}"'.format(minor_pack_script, app_fw_bin, version, minor_bin),
+    '"$PYTHONEXE" "{}" -c "{}" -v {}'.format(major_pack_script, minor_bin, version)
   ],
   title="Pack",
   description="Pack A400 Firmware"

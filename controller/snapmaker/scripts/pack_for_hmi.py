@@ -1,5 +1,5 @@
 import sys
-import datetime
+from build_date import build_date
 import argparse
 import re
 import shutil
@@ -27,7 +27,7 @@ def pack_minor_image(image_type, start_id, end_id, version, input, output):
     with open(input, 'rb') as f:
         raw_bin = f.read()
 
-    date  = datetime.datetime.today().strftime('%Y%m%d')
+    date  = build_date()
     checksum = 0
     for c in raw_bin:
         checksum = (checksum + c) & 0xFFFFFFF
@@ -85,7 +85,7 @@ def append_body(output, filename):
 
 def pack_major_image(controller=None, module=None, screen=None, version=None):
     count = 0
-    date  = datetime.datetime.today().strftime('%Y%m%d')
+    date  = build_date()
     version_pattern = r"V\d+\.\d+\.\d+"
 
     if isinstance(module, str):
@@ -166,7 +166,7 @@ def pack_major_image(controller=None, module=None, screen=None, version=None):
 
 
 def pack_minor_controller_image(raw_bin, source_dir, version):
-    date = datetime.datetime.today().strftime('%Y%m%d')
+    date = build_date()
 
     if version == None and source_dir != None:
         with open(join(source_dir, 'Marlin', 'src', 'inc','Version.h'), 'r', encoding='utf-8') as version_file:
@@ -214,7 +214,7 @@ def pack_factory_module_image(raw_app_bin, source_dir, serial_number, module_id,
 
 
 def pack_minor_module_image(raw_bin, source_dir, version):
-    date = datetime.datetime.today().strftime('%Y%m%d')
+    date = build_date()
 
     if version == None and source_dir != None:
         with open(join(source_dir, 'Marlin', 'src', 'configuration.h'), 'r', encoding='utf-8') as version_file:

@@ -29,7 +29,8 @@
 #define SACP_MODULE_HANDLE_MAX       (4)
 #define SACP_MODULE_WAITING_NODE_MAX (4)
 
-#define SACP_MODULE_RECV_QUEUE_SIZE       (256)
+// Reloaded 2026-12-28: count CAN frames, not individual bytes.
+#define SACP_MODULE_RECV_QUEUE_SIZE       (64)
 #define SACP_MODULE_EVENT_QUEUE_SIZE      (192)
 #define SACP_MODULE_PASER_BUFFER_SIZE     (256)
 
@@ -47,6 +48,7 @@ typedef struct {
 typedef struct {
   uint8_t  status;
   uint8_t  cmd_id;
+  uint32_t source;
   MessageBufferHandle_t queue;
 } sacp_module_waiting_node_t;
 
@@ -61,11 +63,6 @@ class HostSACPModule: public HostSACP {
         handles[i].obj = NULL;
         handles[i].cb = NULL;
       }
-
-      parser_status = SACP_PARSER_STA_IDLE;
-      parser_head = 0;
-      parser_buffer_write = 0;
-      parser_waiting_bytes = SACP_V0_MODULE_MIN_SIZE;
     }
 
     err_code_t register_callback(uint8_t cmd_id, void *obj, sacp_module_callback cb);
@@ -83,19 +80,21 @@ class HostSACPModule: public HostSACP {
 
     sacp_module_handle_t handles[SACP_MODULE_HANDLE_MAX];
     uint8_t handles_max;
-    //StreamBufferHandle_t recv_queue;
-    RingBuffer<uint8_t>   recv_buffer;
+    RingBuffer<LinkCANExtData::Frame> recv_buffer;
     MessageBufferHandle_t event_queue;
 
     // waiting queue
     xSemaphoreHandle      waiting_lock;
     sacp_module_waiting_node_t waiting_nodes[SACP_MODULE_WAITING_NODE_MAX];
 
-    SACPParserStatus parser_status;
-    uint16_t         parser_waiting_bytes;
-    uint16_t         parser_head;
-    uint16_t         parser_buffer_write;
-    uint8_t          parser_buffer[SACP_MODULE_PASER_BUFFER_SIZE];
+    struct Partial {
+      uint32_t source;
+      uint16_t used;
+      uint8_t bytes[SACP_MODULE_PASER_BUFFER_SIZE];
+    };
+    Partial partials[SACP_MODULE_WAITING_NODE_MAX] = {};
+    uint8_t next_partial = 0;
+    void dispatch(uint32_t source, uint8_t *payload, uint16_t length);
 };
 
 

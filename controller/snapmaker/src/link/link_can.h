@@ -118,15 +118,21 @@ class LinkCANStdRemote: public LinkCAN {
 class LinkCANExtData: public LinkCAN {
   // public methods
   public:
-    void init(SemaphoreHandle_t recv_signal, RingBuffer<uint8_t> *ring_buffer);
+    // Reloaded 2026-12-28: Keep the bus and module address with every fragment.
+    struct Frame {
+      uint32_t source;
+      uint8_t length;
+      uint8_t data[8];
+    };
+    void init(SemaphoreHandle_t recv_signal, RingBuffer<Frame> *ring_buffer);
 
     err_code_t write(LinkCANChannel ch, uint32_t mac, uint8_t *data, uint16_t length);
-    BaseType_t receive_data(uint8_t *data, uint8_t length);
+    BaseType_t receive_data(LinkCANChannel ch, uint32_t id, const uint8_t *data, uint8_t length);
 
   // private properties
   private:
     SemaphoreHandle_t    receiver_signal;
-    RingBuffer<uint8_t> *receiver_buffer;
+    RingBuffer<Frame> *receiver_buffer;
 };
 
 

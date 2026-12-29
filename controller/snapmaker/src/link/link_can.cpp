@@ -3,7 +3,8 @@
 #include "../common/debug.h"
 #include "src/core/boards.h"
 
-#include "arduino.h"
+// Reloaded 2026-12-28: Match the case of the framework header.
+#include "Arduino.h"
 #include "stm32f4xx_hal_can.h"
 
 #define STD_FRAME_FIFO (CAN_RX_FIFO0)
@@ -354,23 +355,23 @@ err_code_t LinkCANStdRemote::write(uint32_t cmd) {
 // ======================LinkCANStdRemote end======================
 
 // ======================LinkCANExtData start======================
-void LinkCANExtData::init(SemaphoreHandle_t recv_signal, RingBuffer<uint8_t> *ring_buffer) {
+void LinkCANExtData::init(SemaphoreHandle_t recv_signal, RingBuffer<Frame> *ring_buffer) {
   hal_init();
 
   receiver_buffer = ring_buffer;
   receiver_signal = recv_signal;
 }
 
-BaseType_t LinkCANExtData::receive_data(uint8_t *data, uint8_t length) {
+BaseType_t LinkCANExtData::receive_data(LinkCANChannel ch, uint32_t id, const uint8_t *data, uint8_t length) {
   BaseType_t if_wakeup_task = pdFALSE;
-  int32_t len;
-
-  len = receiver_buffer->insert_multi(data, length);
-  if (length != len) {
-    length = len;
-  }
-
-  xSemaphoreGiveFromISR(receiver_signal, &if_wakeup_task);
+  Frame frame = {};
+  if (!length || length > sizeof(frame.data)) return pdFALSE;
+  // Same address encoding as module discovery. Bit zero is the direction.
+  frame.source = LINK_CAN_COMBINE_CH_ID(ch, id >> 1);
+  frame.length = length;
+  memcpy(frame.data, data, length);
+  if (receiver_buffer->insert_one(frame))
+    xSemaphoreGiveFromISR(receiver_signal, &if_wakeup_task);
 
   return if_wakeup_task;
 }
@@ -457,7 +458,7 @@ static void irq_callback(LinkCANChannel ch,  uint8_t fifo_index) {
 
   // extended data frame
   if (rx_header.IDE == CAN_ID_EXT && rx_header.RTR == CAN_RTR_DATA) {
-    ret = link_can_cfg.receive_data(msg.data, rx_header.DLC);
+    ret = link_can_cfg.receive_data(ch, rx_header.ExtId, msg.data, rx_header.DLC);
     portYIELD_FROM_ISR(ret);
     return;
   }

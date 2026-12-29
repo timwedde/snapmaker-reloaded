@@ -488,23 +488,21 @@ err_code_t ClientNode::get_gcode_info(sacp_hmi_message_t* msg) {
   uint8_t *p = msg->data;
 
   gfi = job_ctrl_svc.get_gcode_info();
+  // Reloaded 2026-12-28: The status precedes both length-prefixed fields.
+  *p++ = gfi ? SACP_RET_SUCCESS : SACP_RET_JOB_GCODE_FILE_NO_EXIT;
   if (gfi) {
-    p[0] = SACP_RET_SUCCESS;
-
     _16_TO_LITTLE_STREAM(GCODE_MD5_LENGTH, p);
     p += 2;
     memcpy(p, gfi->MD5, GCODE_MD5_LENGTH);
     p += GCODE_MD5_LENGTH;
 
-    str_len = strlen((char *)gfi->name);
+    str_len = strnlen((char *)gfi->name, sizeof(gfi->name));
     _16_TO_LITTLE_STREAM(str_len, p);
     p += 2;
     memcpy(p, gfi->name, str_len);
     p += str_len;
   }
   else {
-    p[0] = SACP_RET_JOB_GCODE_FILE_NO_EXIT;
-
     // dummy data
     _16_TO_LITTLE_STREAM(GCODE_MD5_LENGTH, p);
     p += 2;

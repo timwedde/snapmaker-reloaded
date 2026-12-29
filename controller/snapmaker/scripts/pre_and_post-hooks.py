@@ -1,8 +1,12 @@
+# Reloaded 2026-12-28: Use PlatformIO’s Python and propagate packaging failures.
+import subprocess
 import sys
 import os
-import re, datetime
+import re
 from os.path import join
 Import("env", "projenv")
+sys.path.insert(0, join(env["PROJECT_DIR"], "snapmaker", "scripts"))
+from build_date import build_date
 
 def pack_raw_bootloader_app(source, target, env):
   print("===== snapmaker pack =====")
@@ -24,7 +28,7 @@ def pack_raw_bootloader_app(source, target, env):
 
   app_fw_bin = join(projenv.get("PROJECT_BUILD_DIR"), APP_PIOENV, projenv.get("PROGNAME") + '.bin')
   boot_fw_bin = join(projenv.get("PROJECT_BUILD_DIR"), BOOT_PIOENV, projenv.get("PROGNAME") + '.bin')
-  os.system("python {0} -a {1} -b {2} -o {3}".format(pack_script, app_fw_bin, boot_fw_bin, release_dir))
+  subprocess.run([sys.executable, pack_script, "-a", app_fw_bin, "-b", boot_fw_bin, "-o", release_dir], check=True)
 
 
 def pack_minor_app(source, target, env):
@@ -38,7 +42,7 @@ def pack_minor_app(source, target, env):
   if not os.path.exists(release_dir):
     os.mkdir(release_dir)
 
-  # get version from Marlin\src\inc\Version.h
+  # get version from Marlin/src/inc/Version.h
   with open(join(project_dir, 'Marlin', 'src', 'inc','Version.h'), 'r', encoding='utf-8') as version_file:
       lines = version_file.readlines()
 
@@ -51,7 +55,7 @@ def pack_minor_app(source, target, env):
           break
 
   if not version:
-    print("cannot get app version from Marlin\src\inc\Version.h")
+    print("cannot get app version from Marlin/src/inc/Version.h")
     print("won't use default version: V0.0.0-2201")
     version = "V0.0.0"
   else:
@@ -59,7 +63,7 @@ def pack_minor_app(source, target, env):
 
   app_fw_bin = join(projenv.get("PROJECT_BUILD_DIR"), PIOENV, projenv.get("PROGNAME") + '.bin')
 
-  date = datetime.datetime.today().strftime('%Y%m%d')
+  date = build_date()
   minor_bin = join(release_dir, "A400_MC_{}_{}.bin".format(version, date))
   if os.path.exists(minor_bin):
     try:
@@ -72,7 +76,7 @@ def pack_minor_app(source, target, env):
   print("min bin name: {}".format(minor_bin))
   # tools\ota_python\gen_header.py
   pack_script = join(project_dir, 'tools', 'ota_python', 'gen_header.py')
-  os.system("python {} -t 2 -f {} -c 1 -v {} -o {}".format(pack_script, app_fw_bin, version, minor_bin))
+  subprocess.run([sys.executable, pack_script, "-t", "2", "-f", app_fw_bin, "-c", "1", "-v", version, "-o", minor_bin], check=True)
 
 
 def pack_major_app(source, target, env):
@@ -87,7 +91,7 @@ def pack_major_app(source, target, env):
     print("release dir not found! please make minor image firstly!!!")
     return
 
-  # get version from Marlin\src\inc\Version.h
+  # get version from Marlin/src/inc/Version.h
   with open(join(project_dir, 'Marlin', 'src', 'inc','Version.h'), 'r', encoding='utf-8') as version_file:
       lines = version_file.readlines()
 
@@ -100,13 +104,13 @@ def pack_major_app(source, target, env):
           break
 
   if not version:
-    print("cannot get app version from Marlin\src\inc\Version.h")
+    print("cannot get app version from Marlin/src/inc/Version.h")
     print("won't use default version: V0.0.0-2201")
     version = "V0.0.0"
   else:
     print("got app version: {}".format(version))
 
-  date = datetime.datetime.today().strftime('%Y%m%d')
+  date = build_date()
   minor_bin = join(release_dir, "A400_MC_{}_{}.bin".format(version, date))
   if not os.path.exists(minor_bin):
     print("cannot found minor image: {} !!!".format(minor_bin))
@@ -114,7 +118,7 @@ def pack_major_app(source, target, env):
     return
 
   pack_script = join(project_dir, 'snapmaker', 'scripts', 'pack_for_hmi.py')
-  os.system("python {} -c {} -v {}".format(pack_script, minor_bin, version))
+  subprocess.run([sys.executable, pack_script, "-c", minor_bin, "-v", version], check=True)
 
 
 env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", pack_raw_bootloader_app)

@@ -171,7 +171,8 @@ def main(argv=None):
 
     print("boot: " + args.boot)
     print("application: " + args.application)
-    of = args.out + "\A400_BOOT_APP.bin"
+    # Reloaded 2026-12-28: Use the host path separator.
+    of = os.path.join(args.out, "A400_BOOT_APP.bin")
     print("output: " + of)
 
     if os.path.exists(args.boot) and os.path.exists(args.application):
