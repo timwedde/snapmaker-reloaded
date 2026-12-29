@@ -1,0 +1,173 @@
+name: Build release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  notes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate version and extract release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          declared=$(awk -F '"' '/^[[:space:]]*versionName[[:space:]]*=/ {print $2}' touchscreen/app/build.gradle.kts)
+          if [[ "$version" != "$declared" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match app version $declared." >&2
+            exit 1
+          fi
+          awk -v version="$version" -f packaging/release-notes.awk CHANGELOG.md > release-notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: release-notes.md
+          retention-days: 7
+
+  controller:
+    needs: notes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
+      - run: python -m pip install -r controller/docker/requirements.txt
+      - name: Build twice and compare controller images
+        run: |
+          export SOURCE_DATE_EPOCH
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          git archive HEAD controller | tar -x -C "$RUNNER_TEMP"
+          pio run -d controller
+          # Catch paths embedded by the framework as well as local timestamps.
+          TZ=America/Los_Angeles PLATFORMIO_CORE_DIR="$RUNNER_TEMP/pio" pio run -d "$RUNNER_TEMP/controller"
+          (cd controller/release && sha256sum A400_MC_*.bin SM3_*.bin A400_BOOT_APP.bin > SHA256SUMS)
+          (cd "$RUNNER_TEMP/controller/release" && sha256sum -c "$GITHUB_WORKSPACE/controller/release/SHA256SUMS")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: controller
+          path: |
+            controller/release/A400_MC_*.bin
+            controller/release/SM3_*.bin
+          if-no-files-found: error
+          retention-days: 7
+
+  touchscreen:
+    needs: notes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '27'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Install Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platform-tools' 'platforms;android-37.2' 'build-tools;37.0.0' 'ndk;30.0.16248370' 'cmake;4.1.2'
+      - name: Run fast release checks and build the optimized machine APK
+        working-directory: touchscreen
+        run: ./gradlew --no-parallel verifyRelease
+      - name: Platform-sign and verify the machine APK
+        shell: bash
+        run: |
+          release=touchscreen/app/build/outputs/apk/machine/release
+          mkdir dist
+          apk="dist/Snapmaker-Reloaded-$GITHUB_REF_NAME.apk"
+          packaging/sign-apk.sh "$release/app-machine-release-unsigned.apk" "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          code=$(jq -er '.elements[0].versionCode' "$release/output-metadata.json")
+          grep -F "package: name='dev.snapmaker.reloaded' versionCode='$code' versionName='${GITHUB_REF_NAME#v}' " "$RUNNER_TEMP/badging"
+          cp "$release/output-metadata.json" dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: touchscreen
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  authenticate:
+    needs: [controller, touchscreen]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            packaging
+            touchscreen/app/src/machine/assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Bind release identity and asset hashes
+        working-directory: dist
+        run: ../packaging/release-manifest.sh
+      - name: Sign the exact manifest bytes
+        env:
+          RELEASE_ED25519_KEY_B64: ${{ secrets.RELEASE_ED25519_KEY_B64 }}
+        run: |
+          set -o pipefail
+          printf '%s' "${RELEASE_ED25519_KEY_B64:?Missing release key}" | base64 -d |
+            openssl pkeyutl -sign -rawin -inkey /dev/stdin -in dist/manifest.json -out dist/manifest.json.sig
+          unset RELEASE_ED25519_KEY_B64
+      - name: Verify the signed release before upload
+        run: packaging/verify-release.sh dist "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: authentication
+          path: |
+            dist/manifest.json
+            dist/manifest.json.sig
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: authenticate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish verified release assets
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c SHA256SUMS
+          tag="$GITHUB_REF_NAME"
+          assets=(A400_MC_*.bin SM3_*.bin Snapmaker-Reloaded-*.apk manifest.json manifest.json.sig SHA256SUMS)
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [[ "$draft" != true ]]; then
+              echo "Release $tag is already published." >&2
+              exit 1
+            fi
+            # Resume an interrupted upload without exposing a partial release.
+            gh release upload "$tag" "${assets[@]}" --clobber
+            gh release edit "$tag" --notes-file release-notes.md --draft=false --latest
+          else
+            gh release create "$tag" --verify-tag --latest --title "Snapmaker Reloaded ${tag#v}" \
+              --notes-file release-notes.md "${assets[@]}"
+          fi
