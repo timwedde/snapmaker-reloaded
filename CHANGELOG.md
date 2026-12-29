@@ -42,6 +42,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Make Artisan Panel selectable as Home on the Artisan touchscreen without enabling a hidden component.
 - Keep the latest file selection while previews load and handle controller events during print preparation.
 - Require fresh measurements from both nozzles before saving automatic Z calibration and report toolhead communication failures.
 - Prevent failed or interrupted automatic leveling runs from saving incomplete grids.

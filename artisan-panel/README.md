@@ -52,4 +52,11 @@ adb shell am force-stop dev.snapmaker.artisanpanel.machine
 adb shell am start -n dev.snapmaker.reloaded/.touchscreen.MainActivity
 ```
 
-Installing the machine APK leaves Home unchanged. Its Home alias is disabled by default. To opt in later, enable `dev.snapmaker.artisanpanel.machine/.Home` with `adb shell pm enable` and choose it as Home in Android. Restore the previous Home before disabling the alias.
+The machine build is available as an Android Home app. Select the default while idle and verify the configured activity before rebooting.
+
+```sh
+adb shell cmd package set-home-activity --user 0 dev.snapmaker.artisanpanel.machine/.LaunchActivity
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+If Android shows a Home chooser, select Artisan Panel and tap **Always**. To restore Reloaded as Home, use `dev.snapmaker.reloaded/.touchscreen.MainActivity` in the same command, then return to Reloaded as above.
