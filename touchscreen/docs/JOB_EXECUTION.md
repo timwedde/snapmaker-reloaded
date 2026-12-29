@@ -15,7 +15,7 @@ Leading stock reference: `A400Application::initBaseServices()` → `BaseMachine`
 `JobMetadataReader` streams commands through `MotionReader` during the header scan. Explicit slicer fields take precedence, even at the end of the file. The MET2 cache stores the results. A cache miss triggers a scan of the original file without changing the job or its journal.
 
 - File details show the highest requested nozzle and bed temperatures and, for laser jobs, peak power from M3/M4 or inline G1 P (%) or S (0–255). Temperature commands with an explicit tool do not switch the active extruder.
-- Estimated seconds use programmed distance and feed plus G4 dwell. Acceleration, warmup and moves without a known feed are excluded. The scan starts at zero and tracks G20/G21, G90/G91, G92, extrusion mode and XY arcs with I/J offsets. Unsupported motion modes and radius arcs suppress motion estimates. Rotary B movement suppresses time because degree-based feed semantics are uncertain.
+- Estimated seconds use programmed distance and feed plus G4 dwell. Acceleration, warmup, homing and moves without a known feed are excluded. A final G28 preserves the estimate. Resuming travel after a mid-job G28 invalidates it because the new position is unknown. The scan starts at zero and tracks G20/G21, G90/G91, G92, extrusion mode and XY arcs with I/J offsets. Unsupported motion modes and radius arcs suppress motion estimates. Rotary B movement suppresses time because degree-based feed semantics are uncertain.
 - The ≈ symbol marks inferred time, power and travel. Only declared ranges can satisfy machining admission or supply physical boundary vertices. The preview includes rapid travel and cannot establish clearance.
 
 ## Start Review & Bytecode-Recovered `GcodeParser` (`PRINT_START`)

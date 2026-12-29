@@ -268,6 +268,9 @@ class JobMetadataTest {
         assertEquals(31L, arc.estimatedSeconds)
         assertEquals(0.0..10.0, arc.previewBounds('Y'))
         assertEquals(28.0, arc.inferredLaserPowerPercent)
+        val parked = "G28\nG1 X60 F60\nG28 X Y\nM104 S0"
+        assertEquals(60L, readMetadata(parked).estimatedSeconds)
+        assertNull(readMetadata("$parked\nG1 Y20").estimatedSeconds)
         val unsupported = readMetadata("G1 X1 F60\nG18\nG2 X2 Z1 R1")
         assertTrue(unsupported.inferredBounds.isEmpty())
         assertNull(unsupported.estimatedSeconds)

@@ -24,6 +24,7 @@ internal class MotionReader {
     private var feed = 0.0
     private var elapsed = 0.0
     private var geometryValid = true
+    private var parked = false
     private val position = DoubleArray(4)
     private val offset = DoubleArray(4)
     private val low = DoubleArray(4) { Double.POSITIVE_INFINITY }
@@ -94,6 +95,12 @@ internal class MotionReader {
             if (command == 'G') geometryValid = false
             return
         }
+        // G28 can carry bare axis letters. A final park preserves the completed path,
+        // but the next travel would start from an unknown machine-specific home.
+        if (command == 'G' && code == 28) {
+            parked = low.any { it.isFinite() }
+            return
+        }
         if (command == 'T') {
             if (tool != code) {
                 tool = code
@@ -146,7 +153,7 @@ internal class MotionReader {
             }
             0, 1, 2, 3, 92 -> move(code)
             17, 94 -> Unit
-            28, 54 -> if (low.any { it.isFinite() }) geometryValid = false
+            54 -> if (low.any { it.isFinite() }) geometryValid = false
             else -> geometryValid = false // Unsupported coordinate transforms, probes or motion modes.
         }
     }
@@ -171,6 +178,7 @@ internal class MotionReader {
             if (code <= 1 && tool in longest.indices && deltaE < 0 && deltaE > -8)
                 longest[tool] = max(longest[tool], round(-deltaE * 1e6) / 1e6)
         }
+        if (parked && (has('X') || has('Y') || has('Z') || has('B') || code in 2..3)) geometryValid = false
         if (!geometryValid) return
         if (code == 92) {
             for (i in position.indices) if (has("XYZB"[i])) {
