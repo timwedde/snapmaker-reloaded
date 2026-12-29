@@ -1,0 +1,46 @@
+# A400 workspace source, tests and tooling. Keep shared Marlin code.
+# Exclude build outputs even when scanning a working checkout.
+**/.pio/
+**/.gradle/
+**/.kotlin/
+**/.cxx/
+**/build/
+controller/release/
+touchscreen/gradlew
+touchscreen/gradlew.bat
+touchscreen/gradle/wrapper/
+touchscreen/app/src/*/res/drawable*/
+touchscreen/app/src/*/res/raw/
+
+# Bundled dependencies and Marlin display stacks unused by the Android screen.
+controller/snapmaker/lib/FreeRTOS1030/
+controller/Marlin/src/sd/usb_flashdrive/
+controller/Marlin/src/lcd/*/
+!controller/Marlin/src/lcd/extui/
+controller/Marlin/src/lcd/extui/*/
+
+# Target: Snapmaker Controller 2022, STM32F407.
+controller/Marlin/src/HAL/*/
+!controller/Marlin/src/HAL/shared/
+!controller/Marlin/src/HAL/STM32/
+controller/Marlin/src/pins/*/
+!controller/Marlin/src/pins/stm32f4/
+controller/Marlin/src/pins/stm32f4/*
+!controller/Marlin/src/pins/stm32f4/pins_SM_CONTROLLER2022_V1.h
+controller/ini/*.ini
+!controller/ini/features.ini
+!controller/ini/stm32-common.ini
+!controller/ini/stm32f4.ini
+
+# Keep PlatformIO scripts and the board definition and variant used here.
+controller/.github/
+controller/buildroot/*
+!controller/buildroot/share/
+controller/buildroot/share/*
+!controller/buildroot/share/PlatformIO/
+controller/buildroot/share/PlatformIO/boards/*
+!controller/buildroot/share/PlatformIO/boards/snapmaker_controller2022_f407v1.json
+controller/buildroot/share/PlatformIO/variants/*
+!controller/buildroot/share/PlatformIO/variants/MARLIN_SNAPMAKER_F407V1/
+controller/buildroot/share/PlatformIO/debugging/
+controller/buildroot/share/PlatformIO/ldscripts/
