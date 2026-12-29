@@ -29,6 +29,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Speed up the Artisan Panel GLES benchmark by redrawing only changed regions of each reused buffer.
 - Make Artisan Panel smoother with live dashboard updates, instant page changes and asynchronous Android rendering.
 - Open Home on first boot. Set the machine name and Wi-Fi network in Settings.
 - Removed the FDM first-use guide. Filament loading and calibration remain available separately.

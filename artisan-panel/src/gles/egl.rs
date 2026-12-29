@@ -11,6 +11,7 @@ const HEIGHT: i32 = 800;
 pub(super) struct Egl {
     pub(super) gl: glow::Context,
     native: Native,
+    has_buffer_age: bool,
     target: Option<(glow::Framebuffer, glow::Renderbuffer)>,
 }
 
@@ -78,11 +79,32 @@ impl Egl {
                     .map_or(std::ptr::null(), |f| f as *const c_void)
             })
         };
+        let extensions = API
+            .query_string(Some(display), egl::EXTENSIONS)
+            .map_err(error)?;
+        let has_buffer_age = extensions
+            .to_bytes()
+            .split(|b| *b == b' ')
+            .any(|name| matches!(name, b"EGL_KHR_partial_update" | b"EGL_EXT_buffer_age"));
         Ok(Self {
+            has_buffer_age,
             gl,
             native,
             target: None,
         })
+    }
+
+    pub(super) fn age(&self) -> usize {
+        const EGL_BUFFER_AGE_KHR: i32 = 0x313d;
+        if !self.has_buffer_age {
+            return 0;
+        }
+        API.query_surface(
+            self.native.display,
+            self.native.surface.unwrap(),
+            EGL_BUFFER_AGE_KHR,
+        )
+        .unwrap_or(0) as usize
     }
 
     pub(super) fn swap(&self) -> Result<(), String> {

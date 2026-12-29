@@ -14,7 +14,6 @@ flat out vec4 corners;
 flat out vec4 ink;
 flat out vec4 style;
 flat out vec4 source;
-out vec2 pixel;
 
 void main() {
     vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
@@ -22,7 +21,7 @@ void main() {
     float pad = params.y == 2.0 ? 0.0 : 1.0;
     vec2 lo = max(rect.xy - pad, clip.xy);
     vec2 hi = min(rect.xy + rect.zw + pad, clip.zw);
-    pixel = mix(lo, max(lo, hi), corner);
+    vec2 pixel = mix(lo, max(lo, hi), corner);
     gl_Position = vec4(pixel * vec2(1.0 / 640.0, -1.0 / 400.0) + vec2(-1, 1), 0, 1);
     box = rect;
     corners = radii;

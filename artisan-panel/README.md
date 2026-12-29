@@ -46,4 +46,4 @@ adb shell am start -n dev.snapmaker.panelgles/android.app.NativeActivity
 adb logcat -s PanelGLES:I
 ```
 
-The test uses Android’s NativeActivity entry point, so the build skips RuneActivity’s symbol check. The display holds the last frame during the uncapped offscreen pass. GPU fences bound queued work and the final wait counts toward elapsed time. The activity closes after logging both results.
+The test uses Android’s NativeActivity entry point, so the build skips RuneActivity’s symbol check. The renderer uses EGL buffer age to repaint changed areas, with a full redraw for new or untracked buffers. The offscreen pass reuses one framebuffer while the display holds the last frame. Its FPS measures incremental updates to this dashboard, not full-screen redraw throughput. GPU fences bound queued work and the final wait counts toward elapsed time. The activity closes after logging both results.

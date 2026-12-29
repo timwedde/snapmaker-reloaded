@@ -9,7 +9,6 @@ flat in vec4 corners;
 flat in vec4 ink;
 flat in vec4 style;
 flat in vec4 source;
-in vec2 pixel;
 out vec4 color;
 
 float roundedBox(vec2 local) {
@@ -21,7 +20,7 @@ float roundedBox(vec2 local) {
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
-float stroke() {
+float stroke(vec2 pixel) {
     // Rune stores the endpoints of round-capped segments in the radii field.
     vec2 p = pixel - corners.xy;
     vec2 d = corners.zw - corners.xy;
@@ -30,6 +29,8 @@ float stroke() {
 }
 
 void main() {
+    // Window coordinates stay exact when damage clipping changes the quad.
+    vec2 pixel = vec2(gl_FragCoord.x, 800.0 - gl_FragCoord.y);
     vec2 local = pixel - box.xy;
     if (style.y == 0.0) {
         vec2 edge = min(local, box.zw - local);
@@ -43,7 +44,7 @@ void main() {
         ivec2 texel = ivec2(source.xy + floor(local));
         color = ink * texelFetch(masks, texel, 0).r;
     } else if (style.y == 5.0) {
-        color = ink * clamp(0.5 - stroke(), 0.0, 1.0);
+        color = ink * clamp(0.5 - stroke(pixel), 0.0, 1.0);
     } else if (style.y == 7.0) {
         vec2 pos = clamp(local * source.zw / box.zw, vec2(0.5), source.zw - 0.5);
         vec2 uv = (source.xy + pos) / vec2(textureSize(preview, 0));

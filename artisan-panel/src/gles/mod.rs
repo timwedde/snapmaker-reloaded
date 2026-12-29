@@ -93,6 +93,7 @@ fn run(app: &AndroidApp) -> Result<(), String> {
     );
     attach_text(&mut rt.text.atlas);
     let initial_elapsed = rt.state.elapsed;
+    let mut last_offscreen = None;
     let mut draw = |egl: &egl::Egl, time: f32, offscreen: bool| -> Result<(), String> {
         rt.update(|s, tx| {
             let elapsed = initial_elapsed + if offscreen { 0 } else { time as u32 };
@@ -104,7 +105,11 @@ fn run(app: &AndroidApp) -> Result<(), String> {
         });
         rt.frame(1. / 60.);
         fill_masks(&mut rt.text.atlas, 4);
-        unsafe { painter.draw(&egl.gl, &mut rt)? }
+        if last_offscreen.replace(offscreen) != Some(offscreen) {
+            painter.reset_history();
+        }
+        let age = if offscreen { 1 } else { egl.age() };
+        unsafe { painter.draw(&egl.gl, &mut rt, age)? }
         Ok(())
     };
     for offscreen in [false, true] {
