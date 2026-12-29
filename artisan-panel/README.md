@@ -67,6 +67,6 @@ Direct Boot is built into the machine APK. No additional installation step or pe
 
 **Settings → Startup video** controls the printer’s animation and sound starting with the next boot. It leaves Direct Boot enabled. On the Artisan Android 10 image, switching the video off selects a silent frame. Switching it on restores the stock animation.
 
-The installer copies the silent ZIP to `/data/local/tmp/artisan-static-boot.zip` and preserves the current setting. An APK-only installation supports Direct Boot but needs that file to switch off the video. Run `android/install.sh` while idle to restore it. The panel leaves unrelated custom animations alone.
+The installer turns the startup video off by default on a fresh install. Updates preserve your choice, and existing custom animations are left alone. An APK-only installation supports Direct Boot but needs the silent ZIP at `/data/local/tmp/artisan-static-boot.zip` to switch off the video. Run `android/install.sh` while idle to restore the file.
 
 Before uninstalling, turn the video back on to restore the stock animation. If the panel is unavailable and `adb shell getprop persist.sys.customanim.boot` points to the panel ZIP, run `adb shell 'setprop persist.sys.customanim.boot ""'`.
