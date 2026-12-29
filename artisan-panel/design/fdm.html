@@ -26,15 +26,18 @@
       position: relative;
     }
     #panel {
-      --ink: #172239;
-      --dim: #57657a;
-      --blue: #234ff2;
-      --pale: #eaf0ff;
-      --line: #dce1ea;
-      --paper: #f0f3f8;
-      --green: #107459;
-      --hot: #b64a0a;
-      --red: #c13336;
+      --ink: #f3f6ff;
+      --dim: #a7b3c9;
+      --blue: #8eb1ff;
+      --pale: #223960;
+      --line: #314057;
+      --paper: #0e141f;
+      --surface: #192231;
+      --button: #263348;
+      --green: #57dfbc;
+      --hot: #ffbe72;
+      --red: #ff8c90;
+      color-scheme: dark;
       font:
         22px/1.26 -apple-system,
         BlinkMacSystemFont,
@@ -150,9 +153,9 @@
       text-transform: uppercase;
     }
     header {
-      height: 92px;
+      height: 76px;
       flex: none;
-      background: white;
+      background: var(--surface);
       border-bottom: 1px solid var(--line);
       padding: 0 34px;
       gap: 22px;
@@ -183,24 +186,8 @@
       height: 29px;
       background: var(--line);
     }
-    #panel .readout {
-      padding: 0 12px;
-      gap: 11px;
-      text-align: left;
-      justify-content: flex-start;
-    }
-    .readout b {
-      font-size: 23px;
-    }
-    .readout small {
-      display: block;
-      font-size: 16px;
-    }
-    .heating {
-      color: var(--hot);
-    }
     nav {
-      background: white;
+      background: var(--surface);
       border-top: 1px solid var(--line);
       height: 94px;
       padding: 12px 30px;
@@ -225,7 +212,7 @@
       flex: 1;
     }
     .card {
-      background: #fff;
+      background: var(--surface);
       border-radius: 22px;
       border: 1px solid var(--line);
       overflow: hidden;
@@ -233,14 +220,11 @@
       box-shadow: 0 3px 4px #27395704;
     }
     .soft {
-      background: var(--paper);
-    }
-    .white {
-      background: white;
+      background: var(--button);
     }
     .primary {
       color: white;
-      background: var(--blue);
+      background: #3965f3;
     }
     #panel .cta {
       height: 76px;
@@ -256,10 +240,10 @@
     }
     .red {
       color: var(--red);
-      background: #fff0ef;
+      background: #41252e;
     }
     .danger {
-      background: var(--red);
+      background: #c03b4c;
       color: white;
     }
     #panel .ok:disabled {
@@ -269,7 +253,7 @@
       color: var(--blue);
     }
     #panel .seg {
-      background: #edf1f7;
+      background: var(--paper);
       display: flex;
       border-radius: 15px;
       gap: 4px;
@@ -284,7 +268,7 @@
       border-radius: 11px;
     }
     #panel .seg .sel {
-      background: #fff;
+      background: #30415c;
       box-shadow: 0 1px 5px #14214124;
       color: var(--ink);
     }
@@ -309,7 +293,7 @@
     }
     #panel .file {
       width: 100%;
-      height: 78px;
+      height: 81px;
       justify-content: flex-start;
       text-align: left;
       padding: 0 17px;
@@ -333,7 +317,7 @@
       opacity: 1;
     }
     #panel .file:not(.pick) {
-      border-top: 1px solid #e7ebf2;
+      border-top: 1px solid var(--line);
       border-radius: 0;
     }
     #panel .file.pick + button {
@@ -346,10 +330,10 @@
       display: grid;
       place-items: center;
       background: var(--paper);
-      color: #516484;
+      color: var(--dim);
     }
     .pick .tile {
-      background: white;
+      background: var(--surface);
       color: var(--blue);
     }
     #panel .setup {
@@ -357,11 +341,11 @@
       gap: 0;
     }
     .hero {
-      height: 206px;
+      height: 312px;
       flex-shrink: 0;
       position: relative;
       overflow: hidden;
-      background: linear-gradient(142deg, #f8faff, #e3ebfd);
+      background: radial-gradient(ellipse at 50% 75%, #293b5c, #121b2c);
       border-bottom: 1px solid var(--line);
     }
     .hero svg {
@@ -372,7 +356,7 @@
       position: absolute;
       top: 20px;
       left: 22px;
-      color: #30416b;
+      color: var(--dim);
       display: flex;
       gap: 7px;
       align-items: center;
@@ -478,7 +462,7 @@
     .scrim {
       position: absolute;
       inset: 0;
-      background: #101b337d;
+      background: #03070ec9;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -506,7 +490,7 @@
       gap: 0;
     }
     .progress {
-      background: #e4e9f4;
+      background: var(--button);
       height: 14px;
       border-radius: 10px;
       overflow: hidden;
@@ -516,32 +500,6 @@
       height: 100%;
       border-radius: 10px;
     }
-    #panel .bedmap {
-      display: grid;
-      padding: 20px;
-      gap: 10px;
-      background: #e8eefb;
-      border: 2px solid #aebfe5;
-      border-radius: 17px;
-      width: 315px;
-      height: 315px;
-    }
-    .bedmap i {
-      background: white;
-      place-self: center;
-      border-radius: 100%;
-      width: 68%;
-      aspect-ratio: 1;
-      border: 2px solid #a8b7d5;
-    }
-    .bedmap .mapped {
-      background: #345af1;
-      border-color: #345af1;
-    }
-    #panel .label {
-      font-size: 19px;
-      font-weight: 600;
-    }
     #panel .keypad {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -550,22 +508,136 @@
     #panel .keypad button {
       font-size: 27px;
     }
-    #panel .tip {
-      border-radius: 14px;
-      padding: 17px 20px;
-      background: #fff2dc;
-      color: #81400f;
-      font-size: 20px;
-      line-height: 1.35;
-    }
     #panel .ok {
       color: var(--green);
-      background: #e3f6ed;
+      background: #173d39;
     }
     #panel .detail {
       line-height: 1.4;
       color: var(--dim);
       font-size: 21px;
+    }
+    #panel .setup .hero {
+      flex: 1;
+      height: auto;
+    }
+    #panel .hero svg:not(.tag svg) {
+      position: absolute;
+      inset: 0;
+    }
+    #panel .meta {
+      gap: 20px;
+      padding: 24px 28px;
+    }
+    #panel .meta .row {
+      gap: 12px;
+    }
+    #panel .meta h2 {
+      font-size: 34px;
+    }
+    #panel .zone {
+      height: 128px;
+      flex-direction: column;
+    }
+    #panel .zone:hover {
+      background: var(--pale);
+      color: var(--blue);
+    }
+    #panel [data-a^="jog:"] {
+      touch-action: none;
+      -webkit-touch-callout: none;
+    }
+    #panel .pad .held,
+    #panel .axis .held {
+      background: var(--blue);
+      color: var(--paper);
+    }
+    #panel .board {
+      display: grid;
+      gap: 4px;
+      width: 476px;
+      height: 476px;
+      padding: 8px;
+      background: #0b141f;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+    }
+    .board span {
+      display: grid;
+      place-items: center;
+      border-radius: 6px;
+      color: #0d1623;
+      font-weight: 650;
+      letter-spacing: -0.7px;
+    }
+    .legend {
+      height: 13px;
+      border-radius: 10px;
+      background: linear-gradient(90deg, #73abff, #69dfce, #ffd278);
+    }
+    #panel .summary {
+      justify-content: center;
+      gap: 24px;
+      padding: 36px;
+    }
+    .summary .spread {
+      padding: 9px 0;
+    }
+    #panel .result {
+      padding: 36px;
+      gap: 24px;
+      justify-content: center;
+    }
+    #panel .note {
+      font-size: 19px;
+      color: var(--green);
+    }
+    #panel .info {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+    }
+    #panel .meshview {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+      min-height: 0;
+    }
+    #panel .option {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 18px;
+    }
+    #panel .option .illustration {
+      flex: none;
+      height: 216px;
+    }
+    #panel .option svg {
+      max-height: 204px;
+    }
+    #panel .option .board span {
+      border-radius: 4px;
+    }
+    #panel .option .board {
+      width: 202px;
+      height: 202px;
+      gap: 3px;
+    }
+    #panel .success {
+      height: 56px;
+      width: 56px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+    }
+    #panel .option .detail {
+      min-height: 62px;
+    }
+    #panel .scale {
+      margin-top: 5px;
     }
   </style>
   <div id="study">
@@ -645,7 +717,7 @@
       (i ? ".45" : "1") +
       '"/></svg>';
     const logo =
-      '<svg width="40" height="42" viewBox="0 0 40 42" fill="#234ff2"><path d="M1 34 15 7h10L11 34zM18 34l9-17 11 17H28l-1-3-2 3z"/></svg>';
+      '<svg width="40" height="42" viewBox="0 0 40 42" fill="#759aff"><path d="M1 34 15 7h10L11 34zM18 34l9-17 11 17H28l-1-3-2 3z"/></svg>';
     const models = [
       ["Helix vase", "2h 14m", "84 g", "PLA", 0, 210, 60],
       ["Cable clip × 6", "38m", "16 g", "PETG", 1, 235, 75],
@@ -680,7 +752,12 @@
       grid: 1,
       cal: 0,
       zStep: 0,
-      zPos: [0, 0],
+      jogMode: 0,
+      speed: 1,
+      feed: "",
+      meshView: 0,
+      saved: null,
+      calibrated: false,
       modal: "",
       job: "",
       amt: 0,
@@ -790,7 +867,7 @@
         } else model = box(300, id === 4 ? 68 : 112, 1.1, id === 4 ? 78 : 35);
       }
       const svg =
-        '<svg viewBox="0 0 600 234"><defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="haze"><rect width="600" height="160" fill="url(#fade)"/></mask><radialGradient id="shade"><stop stop-color="#244693" stop-opacity=".38"/><stop offset="1" stop-color="#274399" stop-opacity="0"/></radialGradient></defs><g transform="translate(-60 83) scale(1.2 1)" mask="url(#haze)" stroke="#a3b9eb" stroke-width="1">' +
+        '<svg viewBox="0 0 600 234"><defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="haze"><rect width="600" height="160" fill="url(#fade)"/></mask><radialGradient id="shade"><stop stop-color="#03091e" stop-opacity=".38"/><stop offset="1" stop-color="#274399" stop-opacity="0"/></radialGradient></defs><g transform="translate(-60 83) scale(1.2 1)" mask="url(#haze)" stroke="#536f9e" stroke-width="1">' +
         grid +
         '</g><ellipse cx="310" cy="193" rx="137" ry="29" fill="url(#shade)"/>' +
         model +
@@ -799,32 +876,21 @@
       return svg;
     }
     function header() {
-      const status = s.job || (s.mode ? "Calibrating" : "Ready");
+      const status =
+        s.job ||
+        (s.mode === "Saved mesh"
+          ? "Ready"
+          : s.mode.endsWith("complete")
+            ? "Complete"
+            : s.mode
+              ? "Calibrating"
+              : "Ready");
       return (
         '<header><div class="brand row">' +
         logo +
-        'Artisan</div><div class="rule"></div><div class="state">' +
+        'Artisan</div><div class="fill"></div><div class="state">' +
         status +
-        '</div><div class="fill"></div>' +
-        tools
-          .map((label, i) =>
-            btn(
-              "temp:" + i,
-              icon(i === 2 ? "bed" : "nozzle", 30) +
-                "<div><small>" +
-                label +
-                "</small><b>" +
-                s.actual[i] +
-                '°</b> <small style="display:inline">/ ' +
-                (s.targets[i] ? s.targets[i] + "°" : "Off") +
-                "</small></div>" +
-                icon("right", 19),
-              "readout " + (s.targets[i] ? "heating" : ""),
-              !!s.mode || s.job === "Complete" || s.job === "Stopped",
-            ),
-          )
-          .join('<div class="rule"></div>') +
-        "</header>"
+        "</div></header>"
       );
     }
     function browser() {
@@ -873,7 +939,7 @@
         return (
           '<section class="card fill column center" style="align-items:center">' +
           icon("cube", 60) +
-          '<h2>Select a G-code file</h2><p class="muted">Preview the model and choose a heating zone.</p></section>'
+          "<h2>Select a G-code file</h2></section>"
         );
       const [name, time, weight, material, nozzle] = f();
       return (
@@ -881,10 +947,10 @@
         preview(s.id) +
         '<div class="tag">' +
         icon("cube") +
-        ' Preview</div></div><div class="meta column fill"><h2>' +
+        ' Preview</div></div><div class="meta column"><h2>' +
         name +
         '</h2><div class="row">' +
-        icon("clock", 21) +
+        icon("clock", 22) +
         time +
         "　·　" +
         weight +
@@ -892,25 +958,54 @@
         material +
         "　·　" +
         tools[nozzle] +
-        '</div><div class="fill"></div><div class="spread"><h3>Bed heating</h3><small>' +
-        (s.zone === null ? "Choose a zone" : f()[6] + " °C") +
-        '</small></div><div class="row">' +
-        zones
-          .map((z, i) =>
-            btn(
-              "zone:" + i,
-              zoneIcon(i) + z,
-              "zone " + (s.zone === i ? "pick" : "outline"),
-            ),
-          )
-          .join("") +
         "</div>" +
-        btn(
-          "start",
-          icon("play") + " Start print",
-          "primary cta",
-          s.zone === null,
+        btn("start", icon("play") + " Start print", "primary cta") +
+        "</div></section>"
+      );
+    }
+    function summary(minutes) {
+      const [name, , weight, material, n] = f(),
+        complete = s.job === "Complete";
+      const detail = (k, v) =>
+        '<div class="spread"><span class="muted">' +
+        k +
+        "</span><b>" +
+        v +
+        "</b></div>";
+      return (
+        '<section class="card column job fill"><div class="hero fill">' +
+        preview(s.id) +
+        '</div><div class="column" style="padding:28px"><div class="spread"><h1>' +
+        name +
+        '</h1><h1 class="blue">' +
+        s.amt +
+        '%</h1></div><div class="progress"><div style="width:' +
+        s.amt +
+        '%"></div></div></div></section><section class="card column summary" style="width:550px"><div class="row"><span class="success ' +
+        (complete ? "ok" : "red") +
+        '">' +
+        icon(complete ? "check" : "stop", 34) +
+        "</span><h1>Print " +
+        s.job.toLowerCase() +
+        '</h1></div><div class="divider"></div>' +
+        detail(
+          "Print time",
+          Math.floor(minutes / 60) + "h " + (minutes % 60) + "m",
         ) +
+        detail(
+          "Material",
+          material +
+            " · " +
+            (complete
+              ? weight
+              : "~" + Math.round((parseInt(weight) * s.amt) / 100) + " g"),
+        ) +
+        detail("Layers", Math.round(s.amt * 6) + " / 600") +
+        detail("Nozzle", n ? "Right" : "Left") +
+        detail("Bed zone", zones[s.zone]) +
+        '<div class="divider"></div><div class="row">' +
+        btn("again", "Print again", "soft cta fill") +
+        btn("files", "Back to files", "primary cta fill") +
         "</div></section>"
       );
     }
@@ -922,6 +1017,7 @@
           parseInt(m[1].split("h")[0]) * (m[1].includes("h") ? 60 : 0) +
           parseInt(m[1].split("h").pop()),
         remaining = Math.round(total * (1 - s.amt / 100));
+      if (done) return summary(total - remaining);
       return (
         '<section class="card column job fill"><div class="hero" style="height:310px">' +
         preview(s.id) +
@@ -939,56 +1035,51 @@
         zones[s.zone] +
         '</small></div><div class="fill"></div><div class="spread">' +
         stat(
-          done ? "Job status" : "Remaining",
-          done
-            ? s.job
-            : Math.floor(remaining / 60) + "h " + (remaining % 60) + "m",
+          "Remaining",
+          Math.floor(remaining / 60) + "h " + (remaining % 60) + "m",
         ) +
         stat("Layer", Math.round(s.amt * 6) + " / 600") +
         stat("Elapsed", total - remaining + " min") +
         '</div></div></section><section class="column" style="width:536px">' +
-        (done
-          ? '<div class="card fill column" style="justify-content:center;align-items:center">' +
-            icon(s.job === "Complete" ? "check" : "stop", 72) +
-            "<h1>Print " +
-            s.job.toLowerCase() +
-            '</h1><p class="muted">Heater targets are off.</p></div>' +
-            btn("files", "Back to files", "primary cta")
-          : '<div class="card fill column"><h2>Adjust print</h2>' +
-            tools
-              .map((t, i) =>
-                btn(
-                  "temp:" + i,
-                  '<span class="row">' +
-                    icon(i === 2 ? "bed" : "nozzle") +
-                    t +
-                    '</span><span class="row">' +
-                    (s.targets[i] ? s.targets[i] + " °C" : "Off") +
-                    icon("right", 22) +
-                    "</span>",
-                  "rowbtn soft fill",
-                ),
-              )
-              .join("") +
-            btn(
-              "offset",
-              '<span class="row">' +
-                icon("z") +
-                'Z offset</span><span class="row">' +
-                fmt(s.offset[m[4]]) +
-                icon("right", 22) +
-                "</span>",
-              "rowbtn soft fill",
-            ) +
-            '</div><div class="row">' +
-            btn("stop", icon("stop") + " Stop", "red cta") +
-            btn(
-              "pause",
-              icon(paused ? "play" : "pause") + (paused ? " Resume" : " Pause"),
-              "primary cta fill",
-              s.job === "Heating",
-            ) +
-            "</div>") +
+        ('<div class="card fill column"><h2>Adjust print</h2>' +
+          tools
+            .map((t, i) =>
+              btn(
+                "temp:" + i,
+                '<span class="row">' +
+                  icon(i === 2 ? "bed" : "nozzle") +
+                  t +
+                  '</span><span class="row">' +
+                  "<span>" +
+                  s.actual[i] +
+                  "° <small>/ " +
+                  (s.targets[i] ? s.targets[i] + "°" : "Off") +
+                  "</small></span>" +
+                  icon("right", 22) +
+                  "</span>",
+                "rowbtn soft fill",
+              ),
+            )
+            .join("") +
+          btn(
+            "offset",
+            '<span class="row">' +
+              icon("z") +
+              'Z offset</span><span class="row">' +
+              fmt(s.offset[m[4]]) +
+              icon("right", 22) +
+              "</span>",
+            "rowbtn soft fill",
+          ) +
+          '</div><div class="row">' +
+          btn("stop", icon("stop") + " Stop", "red cta") +
+          btn(
+            "pause",
+            icon(paused ? "play" : "pause") + (paused ? " Resume" : " Pause"),
+            "primary cta fill",
+            s.job === "Heating",
+          ) +
+          "</div>") +
         "</section>"
       );
     }
@@ -1012,7 +1103,9 @@
             (l, i) =>
               '<div class="spread fill soft" style="border-radius:16px;padding:0 24px"><h2>' +
               l +
-              "</h2><h1>" +
+              '</h2><h1 id="axis' +
+              i +
+              '">' +
               (homed ? s.xyz[i].toFixed(1) : "—") +
               "</h1></div>",
           )
@@ -1022,8 +1115,17 @@
           icon("home") + " Home all axes",
           homed ? "outline cta" : "primary cta",
         ) +
-        '</section><section class="card column fill"><h2>Jog distance</h2>' +
-        seg("step", ["0.1 mm", "1 mm", "10 mm", "50 mm"], s.step) +
+        '</section><section class="card column fill"><div class="spread"><h2>Jog</h2>' +
+        seg("jogMode", ["Step", "Continuous"], s.jogMode) +
+        "</div>" +
+        (s.jogMode
+          ? seg("speed", ["Slow", "Medium", "Fast"], s.speed)
+          : seg("step", ["0.1 mm", "1 mm", "10 mm", "50 mm"], s.step)) +
+        '<small style="text-align:center">' +
+        (s.jogMode
+          ? "Hold to move · Release to stop"
+          : "Tap to move one step") +
+        "</small>" +
         '<div class="row fill" style="justify-content:space-evenly"><div class="pad"><div></div>' +
         jog(1, 1) +
         "<div></div>" +
@@ -1084,23 +1186,24 @@
           icon("bed") + (s.targets[n] ? "Change temperature" : "Heat nozzle"),
           "primary cta",
         ) +
-        '<div class="divider"></div><p class="detail">' +
-        (n === s.active
-          ? "Choose a filament action to review the temperature and continue."
-          : "Switch to this nozzle to load or unload filament.") +
-        '</p><div class="row">' +
-        btn(
-          "feed:Load",
-          icon("load") + " Load",
-          "control soft fill",
-          n !== s.active,
-        ) +
-        btn(
-          "feed:Unload",
-          icon("unload") + " Unload",
-          "control soft fill",
-          n !== s.active,
-        ) +
+        '<div class="divider"></div><div class="center label">' +
+        (s.feed ||
+          (s.active !== n
+            ? "Nozzle inactive"
+            : s.actual[n] > 180
+              ? "Ready to feed"
+              : "Requires more than 180 °C")) +
+        '</div><div class="row">' +
+        ["Load", "Unload"]
+          .map((action) =>
+            btn(
+              "feed:" + action,
+              icon(action.toLowerCase()) + action,
+              "control soft fill",
+              n !== s.active || s.actual[n] <= 180 || !!s.feed,
+            ),
+          )
+          .join("") +
         "</div></section>"
       );
     }
@@ -1115,23 +1218,84 @@
         "</div>"
       );
     }
-    function mesh() {
-      const n = [3, 5, 9][s.grid],
-        count = n * n;
+    function readings() {
+      const n = [3, 5, 9][s.grid];
+      const values = Array.from({ length: n * n }, (_, i) => {
+        const x = ((i % n) / (n - 1)) * 2 - 1,
+          y = (Math.floor(i / n) / (n - 1)) * 2 - 1;
+        return (
+          Math.round(
+            100 *
+              (0.068 * x -
+                0.041 * y +
+                0.025 * Math.sin(x * 2 + y * 3) +
+                0.019 * x * y),
+          ) / 100
+        );
+      });
+      return { n, values, min: Math.min(...values), max: Math.max(...values) };
+    }
+    function color(v) {
+      const a = v < 0 ? [115, 171, 255] : [105, 223, 206],
+        b = v < 0 ? [105, 223, 206] : [255, 210, 120],
+        t = Math.min(1, Math.max(0, v / 0.13 + (v < 0 ? 1 : 0)));
       return (
-        '<div class="bedmap" style="grid-template-columns:repeat(' +
+        "rgb(" + a.map((c, i) => Math.round(c + (b[i] - c) * t)).join(",") + ")"
+      );
+    }
+    function mesh(plot = false) {
+      const { n, values } = readings();
+      if (plot && s.meshView) {
+        const project = (x, y) => [
+          310 + ((x - y) * 246) / (n - 1),
+          105 + ((x + y) * 136) / (n - 1) - values[y * n + x] * 510,
+        ];
+        let faces = "";
+        for (let y = 0; y < n - 1; y++)
+          for (let x = 0; x < n - 1; x++) {
+            const points = [
+              [x, y],
+              [x + 1, y],
+              [x + 1, y + 1],
+              [x, y + 1],
+            ];
+            const avg =
+              points.reduce((sum, [a, b]) => sum + values[b * n + a], 0) / 4;
+            faces +=
+              '<polygon points="' +
+              points.map(([a, b]) => project(a, b).join(",")).join(" ") +
+              '" fill="' +
+              color(avg) +
+              '" stroke="#1b364b" stroke-width="1.7"/>';
+          }
+        return (
+          '<svg viewBox="0 0 620 485" width="100%" height="470"><path d="M64 276L310 140 556 276 310 412Z" stroke="#485970" stroke-dasharray="6 4" fill="#121c2c"/>' +
+          faces +
+          '<text x="310" y="458" fill="#b9c9de" text-anchor="middle" font-size="19">Height exaggerated · mm</text></svg>'
+        );
+      }
+      return (
+        '<div class="board" style="grid-template-columns:repeat(' +
         n +
-        ',1fr)">' +
-        Array.from(
-          { length: count },
-          (_, i) =>
-            '<i class="' +
-            (s.mode === "Level complete" ||
-            (s.mode === "Probing" && i < Math.ceil(0.55 * count))
-              ? "mapped"
-              : "") +
-            '"></i>',
-        ).join("") +
+        ",1fr);font-size:" +
+        (n === 9 ? 16 : n === 5 ? 23 : 29) +
+        'px">' +
+        values
+          .map((v, i) => {
+            const done = s.mode === "Probing" && i < Math.ceil(n * n * 0.55);
+            return (
+              '<span style="background:' +
+              (plot ? color(v) : done ? "#69dfce" : "#26364f") +
+              '">' +
+              (plot
+                ? (v > 0 ? "+" : "") + v.toFixed(2)
+                : done
+                  ? icon("check", 22)
+                  : '<i style="background:#6f88b4;width:9px;height:9px;border-radius:50%"></i>') +
+              "</span>"
+            );
+          })
+          .join("") +
         "</div>"
       );
     }
@@ -1158,88 +1322,140 @@
     function calibration() {
       if (!s.mode)
         return (
-          '<section class="fill column"><h1 style="margin:5px 0 7px">Calibrate</h1><div class="row fill" style="align-items:stretch">' +
+          '<section class="fill column"><h1 style="margin:5px 0">Calibrate</h1><div class="row fill" style="align-items:stretch;gap:24px">' +
           ["Heated bed leveling", "Z offset calibration"]
             .map(
               (name, i) =>
-                '<div class="card column fill"><div class="illustration" style="height:224px;flex:none;transform:scale(.62)">' +
+                '<div class="card option"><div class="illustration">' +
                 (i ? nozzles() : mesh()) +
                 "</div><h2>" +
                 name +
-                '</h2><p class="detail fill">' +
+                '</h2><p class="detail">' +
                 (i
-                  ? "Set the nozzle gap for the left and right nozzles in sequence."
+                  ? "Measure both nozzle heights automatically."
                   : "Heat the bed and measure its surface at a grid of points.") +
-                "</p>" +
+                '</p><div class="row">' +
                 btn(
                   i ? "zcal" : "level",
-                  i ? "Set nozzle gaps" : "Set up leveling",
-                  "soft cta",
+                  i ? "Start automatic calibration" : "Set up leveling",
+                  "soft cta fill",
                 ) +
-                "</div>",
+                (!i && s.saved
+                  ? btn("saved", "View mesh", "chosen cta")
+                  : i && s.calibrated
+                    ? '<span class="note">Saved</span>'
+                    : "") +
+                "</div></div>",
             )
             .join("") +
           "</div></section>"
         );
-      const z = ["Left gap", "Right gap", "Review gaps"].includes(s.mode),
-        done = s.mode === "Level complete",
-        setup = s.mode === "Bed setup";
-      const guide = z
-        ? s.mode === "Review gaps"
-          ? "<h2>Review nozzle gaps</h2>" +
-            s.zPos
-              .map(
-                (a, i) =>
-                  '<div class="spread"><b>' +
-                  tools[i] +
-                  "</b><h2>" +
-                  fmt(a) +
-                  "</h2></div>",
-              )
-              .join("") +
-            btn("save", "Save calibration", "primary cta")
-          : '<div class="caption">Nozzle ' +
-            (s.cal + 1) +
-            " of 2</div><h1>" +
-            tools[s.cal] +
-            '</h1><p class="detail">Adjust the gap using the calibration card. Aim for a light drag.</p>' +
-            seg("zStep", ["0.02 mm", "0.1 mm"], s.zStep) +
-            adjust("gap", fmt(s.zPos[s.cal])) +
-            btn(
-              "nextgap",
-              s.cal ? "Review both gaps" : "Next · Right nozzle",
-              "primary cta",
+      const { n, values, min, max } = readings(),
+        result = s.mode === "Level complete" || s.mode === "Saved mesh",
+        saved = s.mode === "Saved mesh";
+      const z = s.mode.startsWith("Auto"),
+        done = s.mode === "Auto complete";
+      let left = "",
+        right = "";
+      if (result) {
+        left =
+          '<div class="spread"><h2>Bed mesh</h2>' +
+          seg("meshView", ["Heights", "3D"], s.meshView) +
+          '</div><div class="meshview">' +
+          mesh(true) +
+          '</div><div class="spread"><small>' +
+          n +
+          " × " +
+          n +
+          " points · mm</small><small>" +
+          (s.meshView ? "" : "Front edge ↓") +
+          "</small></div>";
+        right =
+          '<div class="row"><span class="ok success">' +
+          icon("check", 32) +
+          "</span><h2>" +
+          (saved ? "Saved mesh" : "Leveling complete") +
+          '</h2></div><p class="detail">' +
+          values.length +
+          " points measured at " +
+          s.levelTemp +
+          ' °C</p><div class="divider"></div>' +
+          stat("Height range", fmt(max - min).replace("+", "")) +
+          '<div class="legend"></div><div class="spread">' +
+          stat("Lowest", fmt(min)) +
+          stat("Highest", fmt(max)) +
+          '</div><small>Simulated probe readings</small><div class="row">' +
+          (saved
+            ? btn("cancelcal", "Back", "soft cta fill")
+            : btn("cancelcal", "Discard", "soft cta") +
+              btn("save", "Save mesh", "primary cta fill")) +
+          "</div>";
+      } else if (z) {
+        left =
+          '<h2>Z offset calibration</h2><div class="illustration">' +
+          nozzles() +
+          "</div>";
+        right =
+          '<div class="caption">Automatic calibration</div><h1>' +
+          (done
+            ? "Calibration complete"
+            : "Measuring " + tools[s.cal].toLowerCase()) +
+          "</h1>" +
+          [0, 1]
+            .map(
+              (i) =>
+                '<div class="spread soft" style="padding:24px;border-radius:16px"><b>' +
+                tools[i] +
+                '</b><span class="row">' +
+                (done || i < s.cal
+                  ? "Measured " + icon("check", 22)
+                  : i === s.cal
+                    ? "Measuring…"
+                    : "Waiting") +
+                "</span></div>",
             )
-        : setup
+            .join("") +
+          (done
+            ? stat("Nozzle height difference", "0.08 mm") +
+              '<div class="row">' +
+              btn("cancelcal", "Discard", "soft cta") +
+              btn("save", "Save calibration", "primary cta fill") +
+              "</div>"
+            : btn("cancelcal", "Stop calibration", "red cta"));
+      } else {
+        const setup = s.mode === "Bed setup";
+        left =
+          '<h2>Heated bed leveling</h2><div class="meshview">' +
+          mesh() +
+          "</div>";
+        right = setup
           ? "<h2>Probe grid</h2>" +
             seg("grid", ["3 × 3", "5 × 5", "9 × 9"], s.grid) +
-            '<div class="spread">' +
-            btn(
-              "bedtemp",
-              "Whole bed · " + s.levelTemp + " °C" + icon("edit", 22),
-              "soft",
-            ) +
-            stat("Left nozzle", "150 °C") +
-            '</div><div class="tip">Probing clears both live Z offsets. Cancelling afterwards won’t restore them.</div>' +
-            btn("probe", "Heat & level bed", "primary cta")
-          : done
-            ? '<h1>Leveling complete</h1><p class="detail">All points measured. Save this bed mesh to use it for printing.</p>' +
-              btn("save", "Save mesh", "primary cta")
-            : "<h1>" +
-              s.mode +
-              '</h1><p class="detail">' +
-              (s.mode === "Heating"
-                ? "Warming the whole bed and left nozzle."
-                : "Measuring the bed surface.") +
-              "</p>";
+            '<div class="divider"></div><div class="spread"><h3>Bed temperature</h3>' +
+            btn("bedtemp", s.levelTemp + " °C " + icon("edit", 22)) +
+            '</div><div class="spread"><h3>Left nozzle</h3><span>150 °C</span></div><div class="row">' +
+            btn("cancelcal", "Back", "soft cta") +
+            btn("probe", "Heat & level bed", "primary cta fill") +
+            "</div>"
+          : "<h1>" +
+            s.mode +
+            '</h1><p class="detail">' +
+            (s.mode === "Heating"
+              ? "Heating bed to " +
+                s.levelTemp +
+                " °C and left nozzle to 150 °C."
+              : Math.ceil(values.length * 0.55) +
+                " of " +
+                values.length +
+                " points measured") +
+            "</p>" +
+            btn("cancelcal", "Stop leveling", "red cta");
+      }
       return (
-        '<section class="card column fill"><h2>' +
-        (z ? "Z offset calibration" : "Heated bed leveling") +
-        '</h2><div class="illustration">' +
-        (z ? nozzles() : mesh()) +
-        '</div></section><section class="card fill column" style="justify-content:space-between">' +
-        guide +
-        btn("cancelcal", setup ? "Back" : "Cancel", "soft") +
+        '<section class="card column fill">' +
+        left +
+        '</section><section class="card column result fill">' +
+        right +
         "</section>"
       );
     }
@@ -1253,6 +1469,21 @@
         danger = false,
         disabled = false;
       switch (s.modal) {
+        case "zone":
+          t = "Choose a heating zone";
+          content =
+            '<p class="detail">' +
+            f()[0] +
+            " · Bed target " +
+            f()[6] +
+            ' °C</p><div class="row">' +
+            zones
+              .map((z, i) =>
+                btn("zone:" + i, zoneIcon(i) + z, "zone soft", false),
+              )
+              .join("") +
+            "</div><small>Select a zone to start printing.</small>";
+          break;
         case "temperature":
           t = tools[i] + " target";
           content =
@@ -1286,7 +1517,7 @@
         case "bedtemp":
           t = "Leveling temperature";
           content =
-            '<p class="detail">Whole bed · Choose a target for this leveling pass.</p>' +
+            '<p class="detail">Choose a target for this leveling pass.</p>' +
             seg(
               "levelpreset",
               ["50 °C", "60 °C", "70 °C", "80 °C"],
@@ -1300,12 +1531,10 @@
           content =
             '<p class="detail">' +
             tools[f()[4]] +
-            " · Adjust the gap during this print.</p>" +
-            adjust("live", fmt(s.draft)) +
-            '<div class="spread"><small>Closer to bed</small><small>Farther from bed</small></div>' +
-            seg("zStep", ["0.02 mm", "0.1 mm"], s.zStep);
-          yes = "Apply offset";
-          action = "applyz";
+            " · Changes take effect immediately.</p>" +
+            seg("zStep", ["0.02 mm", "0.1 mm"], s.zStep) +
+            adjust("live", fmt(s.offset[f()[4]])) +
+            '<div class="spread"><small>Closer to bed</small><small>Farther from bed</small></div>';
           break;
         case "stop":
           t = "Stop this print?";
@@ -1326,54 +1555,22 @@
           action = "homed";
           yes = "Home all axes";
           break;
-        case "switch":
-          t = "Switch to " + tools[s.tool].toLowerCase() + "?";
-          content =
-            '<p class="detail">The print head will move to change nozzles.</p>';
-          action = "switched";
-          yes = "Switch nozzle";
-          break;
-        case "feed":
-          t = s.feed + " filament";
-          content =
-            '<p class="detail">' +
-            tools[s.tool] +
-            " · " +
-            (s.targets[s.tool]
-              ? s.targets[s.tool] + " °C target"
-              : "Choose a heating target first.") +
-            "</p>" +
-            btn("temp:" + s.tool, "Edit target", "soft wide");
-          yes = s.feed + " filament";
-          action = "fed";
-          disabled = !s.targets[s.tool];
-          break;
-        case "notice":
-          t = s.notice;
-          content = '<p class="detail">' + s.note + "</p>";
-          action = "close";
-          yes = "Done";
-          break;
         default:
           return "";
       }
       return (
-        '<div class="scrim"><div role="dialog" class="card dialog column"><h2>' +
+        '<div class="scrim"><div role="dialog" aria-modal="true" class="card dialog column"><h2>' +
         t +
         "</h2>" +
         content +
-        '<div class="row">' +
-        (s.modal === "notice" ? "" : btn("close", "Cancel", "soft cta")) +
-        btn(
-          action,
-          yes,
-          (danger ? "danger" : "primary") + " cta fill",
-          disabled,
-        ) +
-        "</div></div></div>"
+        (action
+          ? btn(action, yes, (danger ? "danger" : "primary") + " cta", disabled)
+          : "") +
+        "</div></div>"
       );
     }
     function render() {
+      release();
       panel.innerHTML =
         header() +
         "<main>" +
@@ -1397,28 +1594,28 @@
             "</nav>"
           : "") +
         dialog();
+      if (s.modal)
+        panel
+          .querySelectorAll("main,header,nav")
+          .forEach((el) => (el.inert = true));
       document.querySelector('[data-a="finish"]').disabled =
         s.job !== "Printing" || !!s.modal;
       document.querySelector('[data-a="demo"]').disabled =
         !!s.mode || !!s.job || !!s.modal;
     }
-    function notice(title, note) {
-      s.modal = "notice";
-      s.notice = title;
-      s.note = note;
-    }
     function ready() {
       s.actual = s.targets.map((t, i) => t || s.actual[i]);
       s.job = "Printing";
       s.amt = 38;
-      render();
     }
     function begin(demo) {
       const m = f();
       s.modal = "";
+      s.amt = 0;
+      s.offset = [0, 0];
       s.targets = [0, 0, m[6]];
       s.targets[m[4]] = m[5];
-      s.active = m[4];
+      s.tool = s.active = m[4];
       if (demo) ready();
       else {
         s.job = "Heating";
@@ -1428,6 +1625,10 @@
     function click(a) {
       const [k, v, w] = a.split(":"),
         n = Number(v);
+      if (s.feed && ["page", "demo", "tool", "temp"].includes(k)) {
+        clearTimeout(timer);
+        s.feed = "";
+      }
       switch (k) {
         case "reset":
           clearTimeout(timer);
@@ -1457,9 +1658,11 @@
           break;
         case "zone":
           s.zone = n;
+          begin(false);
           break;
         case "start":
-          begin(false);
+        case "again":
+          s.modal = "zone";
           break;
         case "demo":
           s.id ??= 0;
@@ -1491,21 +1694,21 @@
           s.modal = "";
           break;
         case "offset":
-          s.draft = s.offset[f()[4]];
           s.modal = "offset";
           break;
-        case "live":
-          s.draft = +(s.draft + n * [0.02, 0.1][s.zStep]).toFixed(2);
+        case "live": {
+          const nozzle = f()[4];
+          s.offset[nozzle] = +(
+            s.offset[nozzle] +
+            n * [0.02, 0.1][s.zStep]
+          ).toFixed(2);
           break;
-        case "applyz":
-          s.offset[f()[4]] = s.draft;
-          s.modal = "";
-          break;
+        }
         case "temp":
           s.edit = n;
           s.draft = s.targets[n];
           s.fresh = true;
-          s.returnTo = s.modal === "feed" ? "feed" : "";
+
           s.modal = "temperature";
           break;
         case "set":
@@ -1526,11 +1729,14 @@
         case "applytemp":
           s.targets[s.edit] = s.draft;
           s.actual[s.edit] = s.draft || 24;
-          s.modal = s.returnTo;
+          s.modal = "";
           break;
         case "close":
-          s.modal = s.modal === "temperature" ? s.returnTo : "";
+          s.modal = "";
           break;
+        case "jogMode":
+        case "speed":
+        case "meshView":
         case "step":
         case "tool":
         case "grid":
@@ -1545,30 +1751,18 @@
           s.modal = "";
           break;
         case "jog":
-          s.xyz[n] = Math.max(
-            0,
-            Math.min(400, s.xyz[n] + Number(w) * [0.1, 1, 10, 50][s.step]),
-          );
+          if (!s.jogMode) moveAxis(n, Number(w) * [0.1, 1, 10, 50][s.step]);
           break;
         case "activate":
-          s.modal = "switch";
-          break;
-        case "switched":
           s.active = s.tool;
-          s.modal = "";
           break;
         case "feed":
-          s.feed = v;
-          s.modal = "feed";
-          break;
-        case "fed":
-          notice(
-            s.feed === "Load" ? "Filament loaded" : "Filament unloaded",
-            tools[s.tool] +
-              " · Target remains at " +
-              s.targets[s.tool] +
-              " °C.",
-          );
+          if (s.actual[s.tool] <= 180 || s.tool !== s.active || s.feed) return;
+          s.feed = v === "Load" ? "Loading…" : "Unloading…";
+          later(() => {
+            s.feed = v === "Load" ? "Loaded" : "Unloaded";
+            later(() => (s.feed = ""), 800);
+          }, 1000);
           break;
         case "level":
           s.mode = "Bed setup";
@@ -1591,44 +1785,94 @@
             s.mode = "Probing";
             s.actual = [150, 24, s.levelTemp];
             s.offset = [0, 0];
-            later(() => (s.mode = "Level complete"), 2000);
+            later(() => {
+              s.mode = "Level complete";
+              s.meshView = 0;
+            }, 2000);
           });
           break;
         case "zcal":
           s.cal = 0;
-          s.zPos = [0, 0];
-          s.mode = "Left gap";
-          break;
-        case "gap":
-          s.zPos[s.cal] = +(s.zPos[s.cal] + n * [0.02, 0.1][s.zStep]).toFixed(
-            2,
-          );
-          break;
-        case "nextgap":
-          if (!s.cal) {
+          s.mode = "Auto measuring";
+          later(() => {
             s.cal = 1;
-            s.mode = "Right gap";
-          } else s.mode = "Review gaps";
+            later(() => (s.mode = "Auto complete"));
+          });
+          break;
+        case "saved":
+          s.mode = "Saved mesh";
+          s.grid = s.saved.grid;
+          s.levelTemp = s.saved.temp;
+          s.meshView = 0;
           break;
         case "save":
-          notice(
-            "Calibration saved",
-            s.mode === "Review gaps"
-              ? "Both nozzle gaps have been saved."
-              : "Bed mesh saved. Check your nozzle gaps before printing.",
-          );
+          if (s.mode === "Level complete")
+            s.saved = { grid: s.grid, temp: s.levelTemp };
+          if (s.mode === "Auto complete") s.calibrated = true;
+          endCalibration();
+          break;
         case "cancelcal":
-          clearTimeout(timer);
-          if (["Heating", "Probing", "Level complete"].includes(s.mode))
-            s.targets[2] = 0;
-          s.mode = "";
+          endCalibration();
           break;
       }
       render();
     }
+    function endCalibration() {
+      clearTimeout(timer);
+      if (["Heating", "Probing", "Level complete"].includes(s.mode))
+        s.targets[2] = 0;
+      s.mode = "";
+      s.cal = 0;
+    }
+    function moveAxis(axis, delta) {
+      s.xyz[axis] = Math.min(400, Math.max(0, s.xyz[axis] + delta));
+      document.getElementById("axis" + axis).textContent =
+        s.xyz[axis].toFixed(1);
+    }
+    let hold;
+    function release(e) {
+      if (!hold || (e?.pointerId != null && e.pointerId !== hold.id)) return;
+      cancelAnimationFrame(hold.frame);
+      hold.button.classList.remove("held");
+      hold = null;
+    }
+    panel.addEventListener("pointerdown", (e) => {
+      const button = e.target.closest('[data-a^="jog:"]');
+      if (!button || button.disabled || !s.jogMode || hold || e.button !== 0)
+        return;
+      const [, axis, dir] = button.dataset.a.split(":");
+      button.setPointerCapture(e.pointerId);
+      button.classList.add("held");
+      hold = { button, id: e.pointerId };
+      let last = performance.now();
+      const tick = (now) => {
+        if (!hold || hold.button !== button) return;
+        moveAxis(
+          +axis,
+          (dir * [2, 10, 40][s.speed] * Math.min(60, Math.max(0, now - last))) /
+            1000,
+        );
+        last = now;
+        hold.frame = requestAnimationFrame(tick);
+      };
+      hold.frame = requestAnimationFrame(tick);
+    });
+    for (const event of [
+      "pointerup",
+      "pointercancel",
+      "lostpointercapture",
+      "blur",
+      "pagehide",
+    ])
+      window.addEventListener(event, release, true);
+    document.addEventListener("visibilitychange", () => release());
     document.addEventListener("click", (e) => {
+      if (e.target.classList.contains("scrim")) return click("close");
       const b = e.target.closest("button[data-a]");
       if (b && !b.disabled) click(b.dataset.a);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && s.modal) click("close");
     });
     render();
   </script>
