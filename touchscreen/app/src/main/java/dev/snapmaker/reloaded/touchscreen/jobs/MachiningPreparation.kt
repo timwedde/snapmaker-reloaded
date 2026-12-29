@@ -26,6 +26,7 @@ import dev.snapmaker.reloaded.jobs.WorkType
 import dev.snapmaker.reloaded.touchscreen.R
 import dev.snapmaker.reloaded.touchscreen.StockPrimaryButton
 import dev.snapmaker.reloaded.touchscreen.StockSecondaryButton
+import dev.snapmaker.reloaded.touchscreen.machining.rememberOriginMode
 import dev.snapmaker.reloaded.touchscreen.stockClick
 
 @Composable
@@ -38,9 +39,9 @@ internal fun MachiningPreparation(review: MachiningReview, name: String, busy: B
     val canPosition = ready && review.checkpoint == null && position != null
     val metadata = review.metadata
     var step by remember { mutableIntStateOf(0) }
-    var advanced by remember { mutableStateOf(false) }
+    val originMode = rememberOriginMode()
     var focus by remember { mutableStateOf<FocusMethod?>(null) }
-    val groups = originGroups(review.identity.workType, rotary, advanced)
+    val groups = originGroups(review.identity.workType, rotary, originMode.advanced)
     val originStep = step - if (laser) 1 else 0
     val boundary = groups.size + if (laser) 1 else 0
     val last = boundary + 1
@@ -99,7 +100,7 @@ internal fun MachiningPreparation(review: MachiningReview, name: String, busy: B
                         originStep in groups.indices -> {
                             if (originStep == 0 && !rotary) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 listOf(false, true).forEach { mode ->
-                                    FilterChip(advanced == mode, stockClick({ advanced = mode }), enabled = !busy,
+                                    FilterChip(originMode.advanced == mode, stockClick({ originMode.select(mode) }), enabled = !busy,
                                         modifier = Modifier.heightIn(min = 64.dp),
                                         label = { Text(stringResource(if (mode) R.string.mj_advanced else R.string.mj_basic)) })
                                 }

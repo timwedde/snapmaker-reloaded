@@ -77,6 +77,14 @@ class SimulatorMachiningUiTest {
             }
             compose.clickStock("Next")
             compose.onNodeWithText(compose.activity.getString(R.string.mj_origin)).assertExists()
+            val advanced = compose.activity.getString(R.string.mj_advanced)
+            if (owner.state.value.phase == JobPhase.READY) {
+                compose.onNodeWithText(advanced).assertIsNotSelected().performClick()
+            }
+            // Resume creates a fresh review. Only the operator's choice carries across.
+            compose.onNodeWithText(advanced).assertIsSelected()
+            compose.clickStock("Next")
+            compose.onNodeWithText(compose.activity.getString(R.string.mj_axis, "Y")).assertExists()
             compose.clickStock("Next")
             compose.onNodeWithText(compose.activity.getString(R.string.mj_boundary)).assertExists()
             compose.clickStock("Next")

@@ -74,6 +74,7 @@ internal fun CncCalibration(machine: MachiningMachine) {
 
 @Composable
 private fun CncAssistant(machine: MachiningMachine) {
+    val originMode = rememberOriginMode()
     var step by remember { mutableStateOf<CncStep?>(null) }
     var change by remember { mutableStateOf<CncToolChange?>(null) }
     var lifted by remember { mutableStateOf<CoordinateInfo?>(null) }
@@ -96,8 +97,11 @@ private fun CncAssistant(machine: MachiningMachine) {
             if (finished) Text(stringResource(R.string.cnc_finished), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.cnc_prepare), style = MaterialTheme.typography.titleLarge)
             if (stopped) MotionSetup(machine, compact = true)
-            val choices = if (machine.rotary == null) listOf(CncStep.BASIC, CncStep.ADVANCED, CncStep.FIRST)
-                else listOf(CncStep.ADVANCED, CncStep.FIRST)
+            val choices = when {
+                machine.rotary != null -> listOf(CncStep.ADVANCED, CncStep.FIRST)
+                originMode.advanced -> listOf(CncStep.ADVANCED, CncStep.BASIC, CncStep.FIRST)
+                else -> listOf(CncStep.BASIC, CncStep.ADVANCED, CncStep.FIRST)
+            }
             for (choice in choices) {
                 val label = stringResource(choice.title)
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
@@ -109,6 +113,9 @@ private fun CncAssistant(machine: MachiningMachine) {
                         finished = false
                         machine.send(wire, CncCommands.enterCalibration(mode))
                         wire.verifyCncMode(ControllerMode.CNC_CALIBRATION)
+                        if (machine.rotary == null && choice != CncStep.FIRST) {
+                            originMode.select(choice == CncStep.ADVANCED)
+                        }
                         step = choice
                     }
                     Text(stringResource(choice.hint), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
