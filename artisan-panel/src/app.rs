@@ -20,7 +20,6 @@ pub const MONO_BOLD: &[u8] = include_bytes!("../assets/IBMPlexMono-Bold.ttf");
 pub enum Modal {
     Temperature(usize),
     Offset(usize),
-    LevelTemp,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

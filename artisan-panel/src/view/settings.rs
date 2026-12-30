@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    app::{Modal, OskField, Selector},
+    app::{OskField, Selector},
     machine::JOG_SPEEDS,
 };
 
@@ -146,17 +146,12 @@ fn light_level(s: &State) -> Option<u8> {
 pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
     let cat_w = SETTINGS_RAIL;
     let right_w = w - cat_w - 14.;
-    let cats: [(&str, u32, String); 4] = [
+    let cats: [(&str, u32, String); 3] = [
         ("General", ORANGE, s.machine_name.clone()),
         (
             "Hardware",
             GREEN,
             format!("XY {} · Z {} mm/s", s.jog_speed[0], s.jog_speed[1]),
-        ),
-        (
-            "Calibration",
-            BLUE,
-            format!("{}×{} · {} °C", s.grid, s.grid, s.bed_temp),
         ),
         ("System", 0xf4f4f0, "Boot & firmware".into()),
     ];
@@ -257,51 +252,6 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                 let seg = selector(s, t, Selector::Jog(group));
                 rows = rows.child(setting_row(t, right_w, title, sub, false, seg));
             }
-        }
-        2 => {
-            let mut grids = row().gap(8.);
-            for n in [3, 5, 9] {
-                grids = grids.child(mini_key_button(
-                    t,
-                    format!("def-grid-{n}"),
-                    format!("{n}×{n}"),
-                    94.,
-                    54.,
-                    if s.grid == n {
-                        KeyStyle::Pressed
-                    } else {
-                        KeyStyle::Normal
-                    },
-                    true,
-                    move |s| s.set_grid(n),
-                ));
-            }
-            let temp_row = tap(
-                setting_row(
-                    t,
-                    right_w,
-                    "Default leveling bed temp",
-                    "Tap to adjust target (50–80 °C)",
-                    true,
-                    label(format!("{} °C", s.bed_temp), 24., 800., ORANGE),
-                ),
-                "edit-def-level-temp",
-                |s| {
-                    s.draft = s.bed_temp;
-                    s.fresh = true;
-                    s.modal = Some(Modal::LevelTemp);
-                },
-            );
-            rows = rows
-                .child(setting_row(
-                    t,
-                    right_w,
-                    "Default probe grid",
-                    "Used for heated bed leveling",
-                    false,
-                    grids,
-                ))
-                .child(temp_row);
         }
         _ => {
             #[cfg(all(target_os = "android", feature = "machine"))]

@@ -36,6 +36,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Remove the duplicate Calibration tab from Settings. Grid and bed temperature remain adjustable in leveling setup.
 - Tap or slide across the theme and XY and Z jog speed selectors to preview a choice, then release to apply it.
 - Tap or drag the enclosure light selector and release to apply the brightness.
 

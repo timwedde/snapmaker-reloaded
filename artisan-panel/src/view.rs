@@ -374,35 +374,6 @@ pub(super) fn key_box(
     key_box_with(t, w, h, 16., 5., style, enabled, true, face)
 }
 
-pub(super) fn mini_key_button(
-    t: Theme,
-    id: impl Into<String>,
-    title: impl Into<String>,
-    w: f32,
-    h: f32,
-    style: KeyStyle,
-    enabled: bool,
-    action: impl Fn(&mut State) + 'static,
-) -> El {
-    let (_, _, _, ink, _) = style.colors(t, enabled);
-    let box_el = key_box_with(
-        t,
-        w,
-        h,
-        12.,
-        3.,
-        style,
-        enabled,
-        true,
-        row().center().child(label(title, 19., 750., ink)),
-    );
-    if enabled {
-        tap(box_el, id, action)
-    } else {
-        box_el
-    }
-}
-
 pub(super) fn key_button(
     t: Theme,
     id: impl Into<String>,
