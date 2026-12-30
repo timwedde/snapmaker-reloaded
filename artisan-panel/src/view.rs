@@ -279,9 +279,9 @@ pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + '
     e.key(key.into())
         .role("button")
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            let before = (s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
+            let before = (s.page, s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
             action(s);
-            let after = (s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
+            let after = (s.page, s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
             if before != after {
                 tx.instant();
             } else {

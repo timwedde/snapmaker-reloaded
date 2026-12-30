@@ -1034,6 +1034,14 @@ mod tests {
                 })
                 .count()
         };
+        // Static snapshots bypass the dock's real transition policy.
+        rt.touch(3, rune::TouchPhase::Started, 380., 735., 0.001);
+        rt.frame(0.016);
+        rt.touch(3, rune::TouchPhase::Ended, 380., 735., 0.018);
+        rt.frame(0.016);
+        assert_eq!(rt.state.page, 1);
+        assert_eq!(unsupported(&rt.instances), 0, "dock transition");
+
         for (name, setup) in checks {
             rt.update(|s, tx| {
                 setup(s);
