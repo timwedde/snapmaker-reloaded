@@ -147,11 +147,14 @@ pub(super) fn reconnect(
                 package.version(),
                 product.version
             ),
-            Ok(()) => format!(
-                "Transfer complete · Controller reports {} · Sent {}",
-                product.version,
-                package.commit()
-            ),
+            Ok(()) => {
+                package.clean_staging(&staging());
+                format!(
+                    "Transfer complete · Controller reports {} · Sent {}",
+                    product.version,
+                    package.commit()
+                )
+            }
         };
         // Retire the entire record atomically before deleting its contents.
         let retired = tempfile::tempdir_in(dir.parent().unwrap()).map_err(|e| e.to_string())?;

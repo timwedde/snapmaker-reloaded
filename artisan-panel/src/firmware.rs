@@ -77,29 +77,18 @@ impl Package {
         let manifest: Manifest =
             serde_json::from_slice(&signed).map_err(|_| "Invalid release manifest")?;
         let c = &manifest.controller;
-        let version = c
-            .version
-            .strip_prefix('V')
-            .ok_or("Invalid firmware version")?;
         if manifest.schema != 1
             || manifest.repository != "timwedde/snapmaker-reloaded"
             || manifest.target != "A400"
             || manifest.commit.len() != 40
             || !manifest.commit.bytes().all(|b| b.is_ascii_hexdigit())
-            || version.split('.').count() != 3
-            || !version
-                .split('.')
-                .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
         {
             return Err("Not a Snapmaker Reloaded A400 release".into());
         }
-        let date = c
-            .bundle
-            .name
-            .strip_prefix(&format!("SM3_{}_", c.version))
-            .and_then(|v| v.strip_suffix(".bin"))
-            .filter(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()))
-            .ok_or("Invalid SM3 filename")?;
+        let (version, date) = bundle_name(&c.bundle.name).ok_or("Invalid SM3 filename")?;
+        if version != c.version {
+            return Err("Controller version mismatch".into());
+        }
         if c.image.name != format!("A400_MC_{}_{date}.bin", c.version) {
             return Err("Controller filenames disagree".into());
         }
@@ -117,6 +106,32 @@ impl Package {
             signature,
             bundle,
         })
+    }
+
+    // Only prune older staged bundles after a confirmed transfer. A new stage
+    // publishes its manifest last, so never remove files newer than the manifest.
+    pub fn clean_staging(&self, dir: &Path) {
+        let manifest = dir.join("manifest.json");
+        let Ok(published) = manifest.metadata().and_then(|m| m.modified()) else {
+            return;
+        };
+        let Ok(files) = fs::read_dir(dir) else { return };
+        if read(&manifest, 16 * 1024).as_deref() != Ok(self.signed.as_slice()) {
+            return;
+        }
+        for file in files.flatten() {
+            let name = file.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if name == self.manifest.controller.bundle.name || bundle_name(name).is_none() {
+                continue;
+            }
+            if file
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t < published))
+            {
+                let _ = fs::remove_file(file.path());
+            }
+        }
     }
 
     pub fn image(&self) -> &[u8] {
@@ -151,6 +166,20 @@ impl Package {
         fs::rename(dir.path(), path)?;
         fs::File::open(root)?.sync_all()
     }
+}
+
+fn bundle_name(name: &str) -> Option<(&str, &str)> {
+    let (version, date) = name
+        .strip_prefix("SM3_")?
+        .strip_suffix(".bin")?
+        .split_once('_')?;
+    let numbers = version.strip_prefix('V')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    (date.len() == 8
+        && digits(date)
+        && numbers.split('.').count() == 3
+        && numbers.split('.').all(digits))
+    .then_some((version, date))
 }
 
 fn checksum(bytes: &[u8]) -> u32 {
@@ -228,6 +257,16 @@ fn signed_recovery_copy() {
     let saved = Package::load(&copy).unwrap();
     assert_eq!(saved.image(), package.image());
     assert_eq!(fs::read(copy.join("serial")).unwrap(), 123u32.to_le_bytes());
+    let obsolete = copy.join("SM3_V0.0.1_20000101.bin");
+    let other = copy.join("SM3_backup.bin");
+    fs::File::create(&obsolete)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+    fs::write(&other, []).unwrap();
+    package.clean_staging(&copy);
+    assert!(!obsolete.exists() && other.exists());
+    assert!(Package::load(&copy).is_ok());
     let manifest = copy.join("manifest.json");
     let mut changed = saved.signed;
     changed.push(b' ');

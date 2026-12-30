@@ -537,11 +537,7 @@ impl State {
         });
         let (writes, written) = writer(wake.clone());
         let (tile_req, tile_rx) = tile_worker(wake);
-        let saved = if local_storage_ready() {
-            settings::load()
-        } else {
-            Saved::default()
-        };
+        let saved = settings::load();
         let mut s = Self {
             status: Status::default(),
             dark: saved.dark,
@@ -822,14 +818,6 @@ impl State {
         if let Some(first) = self.file_indices().next() {
             self.select(first);
         }
-    }
-    fn apply_saved(&mut self, saved: Saved) {
-        self.dark = saved.dark;
-        self.machine_name = saved.machine_name;
-        self.grid = saved.grid;
-        self.bed_temp = saved.bed_temp;
-        self.jog_speed = saved.jog_speed;
-        self.brightness = saved.brightness;
     }
     fn save_settings(&mut self) {
         if self
@@ -1335,7 +1323,6 @@ impl State {
         }
         if self.waiting_for_storage {
             if !self.status.busy && local_storage_ready() {
-                self.apply_saved(settings::load());
                 self.browse(false, PathBuf::new());
                 dirty = true;
             } else {
@@ -1452,7 +1439,6 @@ impl State {
         let jog_changed = self.poll_jogs(tx) || self.renew_jog(tx, false);
         dirty |= jog_changed;
         if self.status.has_light
-            && !self.waiting_for_storage
             && self.status.ready()
             && self.status.phase == Phase::Idle
             && self.status.error.is_none()

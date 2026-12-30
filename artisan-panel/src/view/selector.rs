@@ -50,7 +50,7 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
     };
     let enabled = match kind {
         JogMode | HoldSpeed => s.jog_configurable(),
-        Light => s.status.ready() && s.status.has_light && !s.waiting_for_storage,
+        Light => s.status.ready() && s.status.has_light,
         _ => true,
     };
     let active = match s.selector_preview {

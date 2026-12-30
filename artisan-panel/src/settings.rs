@@ -1,5 +1,9 @@
 use crate::machine::JOG_SPEEDS;
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Saved {
@@ -27,9 +31,9 @@ impl Default for Saved {
 pub fn path() -> PathBuf {
     if cfg!(target_os = "android") {
         return PathBuf::from(if cfg!(feature = "machine") {
-            "/sdcard/Android/data/dev.snapmaker.artisanpanel.machine/files/settings.conf"
+            "/data/user_de/0/dev.snapmaker.artisanpanel.machine/files/settings.conf"
         } else {
-            "/sdcard/Android/data/dev.snapmaker.artisanpanel/files/settings.conf"
+            "/data/user_de/0/dev.snapmaker.artisanpanel/files/settings.conf"
         });
     }
     if let Some(p) = std::env::var_os("ARTISAN_SETTINGS") {
@@ -113,11 +117,11 @@ pub fn load_from(path: &Path) -> Saved {
 }
 
 pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
     let clean_name: String = saved
         .machine_name
         .chars()
@@ -135,6 +139,9 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
         saved.brightness,
     );
     let tmp = path.with_extension("conf.tmp");
-    std::fs::write(&tmp, body)?;
-    std::fs::rename(tmp, path)
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(body.as_bytes())?;
+    file.sync_all()?;
+    fs::rename(tmp, path)?;
+    fs::File::open(parent)?.sync_all()
 }
