@@ -1082,6 +1082,11 @@ impl State {
             match listing {
                 Ok(files) => {
                     self.files = files;
+                    tx.scroll_to(
+                        format!("entries-{}-{}", self.usb, self.dir.display()),
+                        0.,
+                        0.,
+                    );
                     let renamed = self.renamed.take().and_then(|path| {
                         self.files.iter().position(|e| !e.folder && e.path == path)
                     });

@@ -326,6 +326,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
         grid = grid.child(
             col()
                 .key("file-rows")
+                .no_scroll_anchor()
                 .w_full()
                 .gap(12.)
                 .virtual_rows(
