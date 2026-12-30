@@ -402,12 +402,13 @@ pub(super) fn key_button(
 }
 
 pub(super) fn hold_ring(progress: f32, rgb: u32) -> El {
-    let mut base = el()
-        .size(28., 28.)
-        .radius(14.)
-        .border(2.6, c(rgb).alpha(0.32));
+    let mut shape = Shape::new().view_box(32., 32.).stroke_svg(
+        "M16 4A12 12 0 1 1 15.99 4Z",
+        3.,
+        LineCap::Round,
+        c(rgb).alpha(0.32),
+    );
     if progress > 0.01 {
-        let mut shape = Shape::new().view_box(32., 32.);
         let steps = ((progress * 36.).ceil() as usize).max(2);
         for i in 0..steps {
             let a0 = -std::f32::consts::FRAC_PI_2
@@ -417,14 +418,13 @@ pub(super) fn hold_ring(progress: f32, rgb: u32) -> El {
             shape = shape.line(
                 [16. + 12. * a0.cos(), 16. + 12. * a0.sin()],
                 [16. + 12. * a1.cos(), 16. + 12. * a1.sin()],
-                3.4,
+                3.5,
                 LineCap::Round,
                 c(rgb),
             );
         }
-        base = base.child(canvas(shape).absolute(0., 0.).size(28., 28.));
     }
-    base
+    canvas(shape).size(28., 28.)
 }
 
 /// Mechanical hold-to-act TE keycap with progress sweep & circular ring.
@@ -473,10 +473,12 @@ pub(super) fn hold_key(
 
     let mut face = el();
     if progress > 0.005 {
+        let sweep_w = (w * progress).min(w);
+        let right_r = (sweep_w - (w - 16.)).clamp(0., 16.);
         face = face.child(
             el().absolute(0., 0.)
-                .size((w * progress).min(w), face_h)
-                .radius(16.)
+                .size(sweep_w, face_h)
+                .corners([16., right_r, right_r, 16.])
                 .fill(sweep_color),
         );
     }
