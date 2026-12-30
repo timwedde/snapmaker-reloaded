@@ -585,7 +585,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let page_view = match s.page {
             0 => printing::files(s, t),
             1 => controls::filament(s, t, FULL_W, BODY_H),
-            2 => controls::movement(s, t, FULL_W, BODY_H),
+            2 => controls::movement(s, t, BODY_H),
             3 => calibrate::calibrate(s, t, FULL_W, BODY_H),
             _ => settings::settings(s, t, FULL_W, BODY_H),
         };

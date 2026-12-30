@@ -342,6 +342,8 @@ fn list_files((usb, dir): (bool, PathBuf)) -> Result<Vec<Entry>, String> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Selector {
     JogMode,
+    StepSize,
+    HoldSpeed,
     Light,
     Jog(usize),
     Theme,
@@ -850,6 +852,16 @@ impl State {
             Selector::JogMode => {
                 if self.jog_configurable() {
                     self.hold_mode = index == 1;
+                }
+            }
+            Selector::StepSize => {
+                if !self.hold_mode {
+                    self.step = index;
+                }
+            }
+            Selector::HoldSpeed => {
+                if self.hold_mode && self.jog_configurable() {
+                    self.hold_speed = index;
                 }
             }
             Selector::Theme => self.set_dark(index == 1),
@@ -1543,7 +1555,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_selectors_preview_then_commit_only_on_release() {
+    fn selectors_preview_then_commit_only_on_release() {
         use rune::TouchPhase::*;
         let mut s = State::new();
         s.page = 4;
@@ -1589,6 +1601,35 @@ mod tests {
         assert!(!rt.state.dark);
         touch(&mut rt, Ended, 1200., 168.);
         assert!(matches!(saved.try_recv(), Ok(Write::Settings(s)) if s.dark));
+
+        rt.update(|s, tx| {
+            s.enter_page(2);
+            s.status.xyz = Some([10.; 3]);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        let initial = rt.state.step;
+        touch(&mut rt, Started, 550., 60.);
+        touch(&mut rt, Moved, 1160., 60.);
+        assert_eq!(rt.state.selector_preview, Some((Selector::StepSize, 3)));
+        assert_eq!(rt.state.step, initial);
+        touch(&mut rt, Ended, 1160., 60.);
+        assert_eq!(rt.state.step, 3);
+
+        touch(&mut rt, Started, 120., 635.);
+        touch(&mut rt, Moved, 330., 635.);
+        touch(&mut rt, Ended, 330., 635.);
+        assert!(rt.state.hold_mode);
+        let speed = rt.state.hold_speed;
+        touch(&mut rt, Started, 550., 60.);
+        touch(&mut rt, Moved, 1160., 60.);
+        touch(&mut rt, Cancelled, 1160., 60.);
+        assert_eq!(rt.state.hold_speed, speed);
+        touch(&mut rt, Started, 1160., 60.);
+        touch(&mut rt, Moved, 550., 60.);
+        touch(&mut rt, Ended, 550., 60.);
+        assert_eq!((rt.state.hold_speed, rt.state.step), (0, 3));
+        assert!(rt.state.jogs.is_empty() && rt.state.continuous.is_none());
     }
 
     #[test]

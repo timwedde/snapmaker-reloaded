@@ -1,13 +1,13 @@
 use super::*;
 use crate::{
-    app::HoldAction,
-    machine::{Command, JOG_STEPS},
+    app::{HoldAction, Selector},
+    machine::Command,
 };
 
-pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
+pub(super) fn movement(s: &State, t: Theme, h: f32) -> El {
     let homed = s.status.xyz.is_some();
     let left_w = selector::POSITION_W;
-    let right_w = w - left_w - 14.;
+    let right_w = selector::JOG_W;
     let step_h = selector::MODE_H;
     let oled_h = h - step_h - selector::MODE_H - 28.;
 
@@ -73,33 +73,13 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
                 )
                 .child(axes),
         )
-        .child(selector(s, t, crate::app::Selector::JogMode));
+        .child(selector(s, t, Selector::JogMode));
 
-    let step_w = (right_w - 36.) / 4.;
-    let mut step_bar = row().size(right_w, step_h).gap(12.);
-    for (i, mm) in JOG_STEPS.into_iter().enumerate() {
-        let (title, selected) = if s.hold_mode {
-            (format!("{}%", crate::machine::HOLD_PERCENT[i]), s.hold_speed)
-        } else {
-            (format!("{mm} mm"), s.step)
-        };
-        step_bar = step_bar.child(key_button(
-            t,
-            format!("step-{i}"),
-            title,
-            step_w,
-            step_h,
-            if i == selected { KeyStyle::Pressed } else { KeyStyle::Normal },
-            true,
-            move |s| {
-                if s.hold_mode {
-                    if s.jog_configurable() { s.hold_speed = i; }
-                } else {
-                    s.step = i;
-                }
-            },
-        ));
-    }
+    let amount = if s.hold_mode {
+        Selector::HoldSpeed
+    } else {
+        Selector::StepSize
+    };
 
     let pad = 124.;
     let jog = |axis: usize, name: &str, sign: f32, style: KeyStyle| {
@@ -203,10 +183,10 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
     let right = col()
         .size(right_w, h)
         .gap(14.)
-        .child(step_bar)
+        .child(selector(s, t, amount))
         .child(well);
 
-    row().size(w, h).gap(14.).child(left).child(right)
+    row().size(FULL_W, h).gap(14.).child(left).child(right)
 }
 
 pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {

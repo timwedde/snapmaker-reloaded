@@ -1,11 +1,16 @@
 use super::*;
-use crate::{app::Selector, machine::JOG_SPEEDS};
+use crate::{
+    app::Selector,
+    machine::{HOLD_PERCENT, JOG_SPEEDS, JOG_STEPS},
+};
 
 pub(super) const POSITION_W: f32 = 420.;
+pub(super) const JOG_W: f32 = FULL_W - POSITION_W - 14.;
 pub(super) const MODE_H: f32 = 84.;
 
 pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
     use Selector::*;
+    let large = matches!(kind, JogMode | StepSize | HoldSpeed);
     let (key, count, width, gap, selected) = match kind {
         JogMode => (
             "jog-mode",
@@ -14,6 +19,15 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
             12.,
             Some(usize::from(s.hold_mode)),
         ),
+        StepSize | HoldSpeed => {
+            let (key, count, index) = if kind == StepSize {
+                ("step-size", JOG_STEPS.len(), s.step)
+            } else {
+                ("hold-speed", HOLD_PERCENT.len(), s.hold_speed)
+            };
+            let width = (JOG_W + 12.) / count as f32 - 12.;
+            (key, count, width, 12., Some(index))
+        }
         Theme => ("appearance", 2, 118., 8., Some(usize::from(s.dark))),
         Jog(group) => (
             if group == 0 { "xy-speed" } else { "z-speed" },
@@ -35,7 +49,7 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
         ),
     };
     let enabled = match kind {
-        JogMode => s.jog_configurable(),
+        JogMode | HoldSpeed => s.jog_configurable(),
         Light => s.status.ready() && s.status.has_light && !s.waiting_for_storage,
         _ => true,
     };
@@ -56,6 +70,8 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
         };
         let title = match kind {
             JogMode => ["Step", "Hold"][i].to_owned(),
+            StepSize => format!("{} mm", JOG_STEPS[i]),
+            HoldSpeed => format!("{}%", HOLD_PERCENT[i]),
             Theme => ["Bright", "Dark"][i].to_owned(),
             Jog(group) => JOG_SPEEDS[group][i].to_string(),
             Light if i == 0 => "Off".to_owned(),
@@ -65,19 +81,16 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
             el()
         } else {
             let (_, _, _, ink, _) = style.colors(t, show_enabled);
-            row().center().child(label(
-                title,
-                if kind == JogMode { 22. } else { 19. },
-                750.,
-                ink,
-            ))
+            row()
+                .center()
+                .child(label(title, if large { 22. } else { 19. }, 750., ink))
         };
         track = track.child(key_box_with(
             t,
             if i == 0 { first } else { width },
-            if kind == JogMode { MODE_H } else { 54. },
-            if kind == JogMode { 16. } else { 12. },
-            if kind == JogMode { 5. } else { 3. },
+            if large { MODE_H } else { 54. },
+            if large { 16. } else { 12. },
+            if large { 5. } else { 3. },
             style,
             show_enabled,
             false,
