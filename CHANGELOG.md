@@ -33,6 +33,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Scale oversized G-code previews to the panel before uploading them to the GPU.
 - Browse large folders in Artisan Panel while storage checks run in the background. Thumbnails load as you scroll, including past the first 128 files.
 - Reuse the initial G-code preview, load folder counts in the background and batch thumbnail refreshes in Artisan Panel.
 - Slide cached dialogs and keyboards over live content and restore spring timing to Settings. Cancel holds when touch leaves a control or the panel loses focus.

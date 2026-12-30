@@ -416,7 +416,15 @@ impl State {
         #[cfg(feature = "machine")] updates: Arc<Mutex<Status>>,
     ) -> Self {
         let previews = Reader::new(wake.clone(), |input| {
-            let preview = read_preview(input)?;
+            let mut preview = read_preview(input)?;
+            // The largest preview pane is 640 px. Keep full-size PNGs off
+            // the UI thread and out of Rune's CPU and GPU image atlases.
+            if let Some(img) = &mut preview.image
+                && img.info.width.max(img.info.height) > 640
+            {
+                (img.info.width, img.info.height, img.pixels) =
+                    downscale_rgba(img.info.width, img.info.height, &img.pixels, 640, 640);
+            }
             let tile = preview.tile();
             Ok((preview, tile))
         });
