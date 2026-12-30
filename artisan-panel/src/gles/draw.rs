@@ -15,6 +15,7 @@ pub(super) struct ImageTex {
 
 struct Target {
     previous: Vec<Instance>,
+    image_damage: Vec<Bounds>,
     clear: Option<[f32; 4]>,
     fbo: glow::Framebuffer,
     tex: glow::Texture,
@@ -49,15 +50,24 @@ impl Target {
                 tex,
                 fbo,
                 previous: Vec::new(),
+                image_damage: Vec::new(),
                 clear: None,
             })
         }
     }
 }
 
+#[derive(Clone, Copy)]
+struct Sheet {
+    mark: u32,
+    dim: [f32; 4],
+    closing: bool,
+}
+
 #[derive(Default)]
 struct Transition {
     category: Option<usize>,
+    sheet: Option<Sheet>,
     prior: Option<Target>,
     started: Option<Instant>,
 }
@@ -130,48 +140,118 @@ impl Painter {
         force: bool,
     ) -> Result<bool, String> {
         unsafe {
+            self.sync_atlases(gl, rt)?;
+            // A marked scrim separates two independently retained scenes. Rune
+            // still owns layout, clipping and input at the resting geometry.
+            let boundary = rt
+                .marks()
+                .iter()
+                .position(|&m| matches!(m, crate::view::MODAL_MARK | crate::view::KEYBOARD_MARK));
             let s = &rt.state;
-            let category = (s.page == 4
-                && !s.setup
-                && s.status.phase == crate::machine::Phase::Idle
-                && s.modal.is_none()
-                && s.osk.is_none()
-                && s.error.is_none()
-                && s.status.error.is_none())
-            .then_some(s.settings_cat);
-            let switch = category.is_some()
+            let category =
+                (s.page == 4 && !s.setup && s.status.phase == crate::machine::Phase::Idle)
+                    .then_some(s.settings_cat);
+            let switch = boundary.is_none()
+                && self.transition.sheet.is_none()
+                && category.is_some()
                 && self.transition.category.is_some()
-                && self.transition.category != category;
+                && category != self.transition.category;
             self.transition.category = category;
-            if switch {
+            let was_active = self.animating();
+            let mut start = switch;
+            if switch || boundary.is_some() {
                 if self.transition.prior.is_none() {
                     self.transition.prior = Some(Target::new(gl)?);
                 }
-                std::mem::swap(&mut self.frame, self.transition.prior.as_mut().unwrap());
+                if switch {
+                    std::mem::swap(&mut self.frame, self.transition.prior.as_mut().unwrap());
+                }
             }
-            let was_active = self.transition.started.is_some();
-            if category.is_none() {
+            let items = &rt.instances;
+            let mut changed = self.draw(
+                gl,
+                &items[..boundary.unwrap_or(items.len())],
+                rt.clear_color(),
+            )?;
+            if let Some(i) = boundary {
+                let mark = rt.marks()[i];
+                start = self
+                    .transition
+                    .sheet
+                    .is_none_or(|old| old.mark != mark || old.closing);
+                self.transition.sheet = Some(Sheet {
+                    mark,
+                    dim: items[i].fill,
+                    closing: false,
+                });
+                std::mem::swap(&mut self.frame, self.transition.prior.as_mut().unwrap());
+                changed |= self.draw(gl, &items[i + 1..], [0.; 4])?;
+                std::mem::swap(&mut self.frame, self.transition.prior.as_mut().unwrap());
+            } else if let Some(sheet) = &mut self.transition.sheet {
+                if !sheet.closing {
+                    sheet.closing = true;
+                    start = true;
+                }
+            } else if category.is_none() {
                 self.transition.started = None;
             }
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.frame.fbo));
-            let changed = self.draw(gl, rt)?;
-            if switch {
+            // Faults and connection changes must be visible immediately.
+            if s.status.error.is_some() || !s.status.connected {
+                self.transition.started = None;
+                if boundary.is_none() {
+                    self.transition.sheet = None;
+                }
+            } else if start {
                 self.transition.started = Some(Instant::now());
             }
-            if !changed && !force && !was_active && !switch {
+            if !changed && !force && !was_active && !start {
                 return Ok(false);
             }
-            let progress = self
+            let elapsed = self
                 .transition
                 .started
-                .map_or(1., |start| start.elapsed().as_secs_f32() / 0.15);
+                .map_or(1., |start| start.elapsed().as_secs_f32());
+            let duration = if self.transition.sheet.is_some() {
+                0.22
+            } else {
+                0.32
+            };
+            if elapsed >= duration {
+                self.transition.started = None;
+                if self.transition.sheet.is_some_and(|s| s.closing) {
+                    self.transition.sheet = None;
+                }
+            }
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
-            if progress < 1. {
-                gl.use_program(Some(self.programs.mix));
-                gl.uniform_1_f32(
-                    Some(&self.programs.progress),
-                    crate::view::TE_EASE.eval(progress),
-                );
+            if self.animating() || self.transition.sheet.is_some() {
+                if let Some(sheet) = self.transition.sheet {
+                    let t = crate::view::TE_EASE.eval((elapsed / duration).min(1.));
+                    let visible = if sheet.closing { 1. - t } else { t };
+                    let travel = if sheet.mark == crate::view::KEYBOARD_MARK {
+                        480.
+                    } else {
+                        760.
+                    };
+                    gl.use_program(Some(self.programs.sheet));
+                    gl.uniform_1_i32(
+                        Some(&self.programs.offset),
+                        ((1. - visible) * travel).round() as i32,
+                    );
+                    gl.uniform_4_f32_slice(
+                        Some(&self.programs.dim),
+                        &sheet.dim.map(|v| v * visible),
+                    );
+                } else {
+                    gl.use_program(Some(self.programs.mix));
+                    let rows = rune::Spring::new(0.30, 0.).sample(0., 0., 1., elapsed).0;
+                    let keys = crate::view::TE_EASE.eval((elapsed / 0.15).min(1.));
+                    gl.uniform_3_f32(
+                        Some(&self.programs.progress),
+                        keys,
+                        rows,
+                        20. + crate::view::SETTINGS_RAIL,
+                    );
+                }
                 gl.active_texture(glow::TEXTURE2);
                 gl.bind_texture(
                     glow::TEXTURE_2D,
@@ -203,6 +283,10 @@ impl Painter {
         }
     }
 
+    pub(super) fn sliding(&self) -> bool {
+        self.transition.sheet.is_some() && self.animating()
+    }
+
     pub(super) fn animating(&self) -> bool {
         self.transition.started.is_some()
     }
@@ -213,6 +297,12 @@ impl Painter {
         rt: &mut rune::Runtime<crate::app::State>,
     ) -> Result<(), String> {
         unsafe {
+            for slot in self
+                .images
+                .drain(rt.images.pages.len().min(self.images.len())..)
+            {
+                gl.delete_texture(slot.tex);
+            }
             while self.images.len() < rt.images.pages.len() {
                 let tex = gl.create_texture()?;
                 gl.active_texture(glow::TEXTURE1);
@@ -280,18 +370,33 @@ impl Painter {
                     slot.height = page.height;
                 }
                 slot.content_gen = page.content_gen();
-                self.invalidate();
+                // Unchanged image geometry can reference newly uploaded pixels.
+                // New or moved images are also covered by normal scene damage.
+                for target in
+                    std::iter::once(&mut self.frame).chain(self.transition.prior.iter_mut())
+                {
+                    for item in &target.previous {
+                        if item.kind() == Some(Kind::Image)
+                            && item.params[0] as usize == idx
+                            && dirty_rows.is_none_or(|(lo, hi)| {
+                                item.uv[1] < hi as f32 && item.uv[1] + item.uv[3] > lo as f32
+                            })
+                        {
+                            mark(item, &mut target.image_damage);
+                        }
+                    }
+                }
             }
             gl.active_texture(glow::TEXTURE0);
             Ok(())
         }
     }
 
-    unsafe fn draw(
+    unsafe fn sync_atlases(
         &mut self,
         gl: &Context,
         rt: &mut rune::Runtime<crate::app::State>,
-    ) -> Result<bool, String> {
+    ) -> Result<(), String> {
         let atlas = &mut rt.text.atlas;
         if atlas.page_count() > 1 {
             return Err(format!(
@@ -327,8 +432,20 @@ impl Painter {
                 self.invalidate();
                 self.resets = atlas.resets();
             }
+            Ok(())
+        }
+    }
+
+    unsafe fn draw(
+        &mut self,
+        gl: &Context,
+        mut items: &[Instance],
+        clear: [f32; 4],
+    ) -> Result<bool, String> {
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.frame.fbo));
             let mut has_layers = false;
-            for item in &rt.instances {
+            for item in items {
                 let kind = item.kind();
                 if matches!(kind, Some(Kind::Layer | Kind::LayerEnd)) {
                     has_layers = true;
@@ -353,9 +470,8 @@ impl Painter {
                 }
             }
 
-            let [r, g, b, a] = rt.clear_color();
+            let [r, g, b, a] = clear;
 
-            let mut items = rt.instances.as_slice();
             if let Some(first) = items.first()
                 && first.kind() == Some(Kind::Rect)
                 && first.rect == [0., 0., 1280., 800.]
@@ -366,9 +482,9 @@ impl Painter {
                 items = &items[1..];
             }
 
-            let clear = [r, g, b, a];
             let valid = !has_layers && self.frame.clear == Some(clear);
             self.damage.clear();
+            self.damage.append(&mut self.frame.image_damage);
             if valid {
                 differences(&self.frame.previous, items, &mut self.damage);
                 if self.damage.is_empty() {
@@ -376,7 +492,11 @@ impl Painter {
                 }
             }
             let area: f32 = self.damage.iter().map(|d| (d.2 - d.0) * (d.3 - d.1)).sum();
-            if has_layers || !valid || a != 1. || area > 1280. * 800. * 0.5 {
+            if has_layers
+                || !valid
+                || items.iter().any(|i| i.fade != [0; 4])
+                || area > 1280. * 800. * 0.5
+            {
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.frame.fbo));
                 gl.clear_color(r, g, b, a);
                 gl.clear(glow::COLOR_BUFFER_BIT);
@@ -404,14 +524,21 @@ impl Painter {
                         if x < r && right > l && y < b && bottom > t {
                             let [cl, ct, cr, cb] = item.clip;
                             self.batch.push(Instance {
-                                clip: [(l).max(cl), (t).max(ct), (r).min(cr), (b).min(cb)],
+                                clip: [l.max(cl), t.max(ct), r.min(cr), b.min(cb)],
                                 ..*item
                             });
                         }
                     }
                 }
                 Programs::upload(gl, &self.batch);
-                self.programs.paint(gl, &self.batch, 0, &self.images);
+                // Clear damaged pixels to transparent before redrawing sheet content.
+                let count = self.damage.len();
+                gl.disable(glow::BLEND);
+                self.programs
+                    .paint(gl, &self.batch[..count], 0, &self.images);
+                gl.enable(glow::BLEND);
+                self.programs
+                    .paint(gl, &self.batch[count..], count, &self.images);
             }
             self.frame.clear = if has_layers { None } else { Some(clear) };
             self.frame.previous.clear();
@@ -537,6 +664,13 @@ fn mark(item: &Instance, damage: &mut Vec<Bounds>) {
 
 fn differences(mut old: &[Instance], mut new: &[Instance], damage: &mut Vec<Bounds>) {
     let same = |a: &Instance, b: &Instance| bytemuck::bytes_of(a) == bytemuck::bytes_of(b);
+    while let (Some(a), Some(b)) = (old.last(), new.last()) {
+        if !same(a, b) {
+            break;
+        }
+        old = &old[..old.len() - 1];
+        new = &new[..new.len() - 1];
+    }
     while let (Some(a), Some(b)) = (old.first(), new.first()) {
         if same(a, b) {
             old = &old[1..];
@@ -546,9 +680,6 @@ fn differences(mut old: &[Instance], mut new: &[Instance], damage: &mut Vec<Boun
         // Resynchronize after short text insertions or removals. A missed
         // match just causes more repainting.
         let distance = |items: &[Instance], wanted: &Instance| {
-            if wanted.kind() != Some(Kind::Glyph) {
-                return 8;
-            }
             items[1..]
                 .iter()
                 .take(8)

@@ -87,37 +87,11 @@ float erfApprox(float x) {
     return s - s / (r * r);
 }
 
-float shadowGauss(float x, float sigma) {
-    return exp(-(x * x) / (2.0 * sigma * sigma)) / (2.5066282746 * sigma);
-}
-
-float shadowX(float x, float y, float sigma, vec4 r4, vec2 halfSize) {
-    vec2 c = y > 0.0 ? vec2(r4.w, r4.z) : vec2(r4.x, r4.y);
-    float dl = min(halfSize.y - c.x - abs(y), 0.0);
-    float dr = min(halfSize.y - c.y - abs(y), 0.0);
-    float left = halfSize.x - c.x + sqrt(max(c.x * c.x - dl * dl, 0.0));
-    float right = halfSize.x - c.y + sqrt(max(c.y * c.y - dr * dr, 0.0));
-    float k = 0.7071067812 / sigma;
-    return (0.5 + 0.5 * erfApprox((x + left) * k)) - (0.5 + 0.5 * erfApprox((x - right) * k));
-}
-
+// A rounded edge convolved with a Gaussian approximated along its normal.
+// Work per pixel stays constant even for large sheet and keyboard shadows.
 float shadowBox(vec2 q, vec2 halfSize, float sigma, vec4 r4) {
-    float corner = max(max(r4.x, r4.y), max(r4.z, r4.w));
-    if (abs(q.x) <= halfSize.x - 6.0 * sigma && abs(q.y) <= halfSize.y - corner - 6.0 * sigma) {
-        return 0.99863125;
-    }
-    float lo = q.y - halfSize.y;
-    float hi = q.y + halfSize.y;
-    float start = clamp(-3.0 * sigma, lo, hi);
-    float end = clamp(3.0 * sigma, lo, hi);
-    float stepY = (end - start) * 0.25;
-    float y = start + stepY * 0.5;
-    float v = 0.0;
-    for (int i = 0; i < 4; i++) {
-        v += shadowX(q.x, q.y - y, sigma, r4, halfSize) * shadowGauss(y, sigma) * stepY;
-        y += stepY;
-    }
-    return v;
+    float d = sdRounded(q, halfSize, r4);
+    return 0.5 - 0.5 * erfApprox(d * (0.70710678 / sigma));
 }
 
 float triEdge(vec2 p, vec2 a, vec2 b, vec2 c) {
@@ -257,6 +231,13 @@ void main() {
         vec2 ih = max(halfSize - spread, vec2(0.0));
         vec2 qs = q - source.xy;
         vec4 r4 = max(abs(corners) - spread, vec4(0.0));
+        // The middle of an inset contributes no color.
+        vec2 inner = ih - abs(qs);
+        if (min(inner.x, inner.y) > max(0.5, 5.5 * style.z)
+            && max(inner.x, inner.y) >= max(max(r4.x, r4.y), max(r4.z, r4.w))) {
+            color = vec4(0.0);
+            return;
+        }
         float lit;
         if (style.z < 0.3) {
             lit = clamp(0.5 - sdRounded(qs, ih, r4), 0.0, 1.0);

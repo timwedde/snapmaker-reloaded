@@ -19,6 +19,9 @@ use rune::{
 pub(crate) const TE_EASE: Easing = Easing::cubic(0.22, 1.0, 0.36, 1.0);
 const TE_KEY_DOWN: Curve = Curve::tween(0.09, TE_EASE);
 const TE_KEY_UP: Curve = Curve::tween(0.11, TE_EASE);
+pub(crate) const SETTINGS_RAIL: f32 = 340.;
+pub(crate) const MODAL_MARK:u32=1;
+pub(crate) const KEYBOARD_MARK:u32=2;
 const TE_OVERLAY_CURVE: Curve = Curve::tween(0.22, TE_EASE);
 
 pub(super) const FULL_W: f32 = 1240.;
@@ -288,7 +291,7 @@ pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + '
                 s.osk.is_some(),
                 s.modal.is_some() || s.error.is_some() || s.status.error.is_some(),
             );
-            if before != after {
+            if !cfg!(target_os = "android") && before != after {
                 tx.motion_curve(TE_OVERLAY_CURVE);
             } else {
                 tx.instant();
@@ -531,6 +534,7 @@ pub(super) fn hold_key(
     if enabled {
         box_el
             .on_press(|_: &mut State, _: &mut Tx| {})
+            .pressing_tracks_bounds()
             .on_pressing_change(move |s: &mut State, down: bool, tx: &mut Tx| {
                 s.set_hold(action, down, tx);
             })
@@ -650,7 +654,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 tap(
                     el().absolute(0., 0.)
                         .size(w, h)
-                        .fill(c(0x08090b).alpha(0.74)),
+                        .fill(c(0x08090b).alpha(0.74))
+                        .mark(KEYBOARD_MARK),
                     "dismiss-osk",
                     State::dismiss,
                 )
@@ -672,7 +677,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 tap(
                     el().absolute(0., 0.)
                         .size(w, h)
-                        .fill(c(0x08090b).alpha(0.78)),
+                        .fill(c(0x08090b).alpha(0.78))
+                        .mark(MODAL_MARK),
                     "dismiss",
                     State::dismiss,
                 )

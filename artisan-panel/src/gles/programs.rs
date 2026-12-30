@@ -5,10 +5,14 @@ use rune_paint::{Instance, Kind};
 pub(super) struct Programs {
     full: glow::Program,
     rect: glow::Program,
+    shadow: glow::Program,
     inset: glow::Program,
     glyph: glow::Program,
     image: glow::Program,
     layer: glow::Program,
+    pub(super) sheet: glow::Program,
+    pub(super) offset: glow::UniformLocation,
+    pub(super) dim: glow::UniformLocation,
     pub(super) mix: glow::Program,
     pub(super) progress: glow::UniformLocation,
 }
@@ -50,15 +54,26 @@ impl Programs {
                     &include_str!("panel.frag").replacen("// CLIP_MODE", kind, 1),
                 )
             };
+            let sheet = Self::program(gl, include_str!("mix.vert"), include_str!("sheet.frag"))?;
+            gl.uniform_1_i32(gl.get_uniform_location(sheet, "sheet").as_ref(), 2);
+            gl.uniform_1_i32(gl.get_uniform_location(sheet, "base").as_ref(), 3);
             let mix = Self::program(gl, include_str!("mix.vert"), include_str!("mix.frag"))?;
             gl.uniform_1_i32(gl.get_uniform_location(mix, "previous").as_ref(), 2);
             gl.uniform_1_i32(gl.get_uniform_location(mix, "current").as_ref(), 3);
             Ok(Self {
+                sheet,
+                offset: gl
+                    .get_uniform_location(sheet, "offset")
+                    .ok_or("Missing sheet offset")?,
+                dim: gl
+                    .get_uniform_location(sheet, "dim")
+                    .ok_or("Missing sheet dim")?,
                 mix,
                 progress: gl
                     .get_uniform_location(mix, "progress")
                     .ok_or("Missing mix uniform")?,
                 full: build("#define FULL_SHADER")?,
+                shadow: build("#define KIND 1.0")?,
                 rect: build("#define KIND 0.0")?,
                 glyph: build("#define KIND 2.0")?,
                 inset: build("#define KIND 3.0")?,
@@ -74,6 +89,7 @@ impl Programs {
         }
         match item.kind() {
             Some(Kind::Rect) => self.rect,
+            Some(Kind::Shadow) => self.shadow,
             Some(Kind::Glyph) => self.glyph,
             Some(Kind::Inset) => self.inset,
             Some(Kind::Image) => self.image,

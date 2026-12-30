@@ -827,7 +827,10 @@ impl State {
     pub(crate) fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
         let mut dirty = false;
         if let Some((action, start)) = self.hold {
-            if start.elapsed() >= action.duration() {
+            // Rune polls before dispatching queued release/cancel events.
+            if tx.input_waiting() {
+                tx.wake_after(Duration::ZERO);
+            } else if start.elapsed() >= action.duration() {
                 self.hold = None;
                 self.fire_hold(action);
             } else {
@@ -1093,9 +1096,14 @@ mod tests {
             matches!(rt.state.hold, Some((HoldAction::Home, _))),
             "hold-to-home should activate on pointer down"
         );
+        // An early release queued while rendering must win even if poll runs
+        // after the hold deadline.
+        rt.state.hold.as_mut().unwrap().1 -= Duration::from_secs(1);
+        let before = rt.state.status.xyz;
         rt.touch(2, rune::TouchPhase::Ended, 200., 610., 0.15);
         rt.frame(0.016);
         assert!(rt.state.hold.is_none());
+        assert_eq!(rt.state.status.xyz, before);
 
         rt.update(|s, tx| {
             s.page = 4;

@@ -52,7 +52,7 @@ fn switch_pill(t: Theme, id: &str, on: bool) -> El {
 }
 
 pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
-    let cat_w = 340.;
+    let cat_w = SETTINGS_RAIL;
     let right_w = w - cat_w - 14.;
     let cats: [(&str, u32, String); 4] = [
         ("General", ORANGE, s.machine_name.clone()),

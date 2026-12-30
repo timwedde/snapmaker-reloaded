@@ -43,19 +43,24 @@ fn runtime(state: State) -> Runtime<State> {
     rt.set_renderer_kind(rune::RendererKind::Gpu);
     // Resolve scroll clips in Rune so damage tracking and GLES share window coordinates.
     rt.set_spatial_nodes_enabled(false);
+    rt.track_marks = true;
     rt.images.set_backing(backing);
     attach_text(&mut rt.text.atlas);
     rt
 }
 
-fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>) -> InputStatus {
+fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>, sliding: bool) -> InputStatus {
     if let InputEvent::KeyEvent(key) = event
         && key.key_code() == android_activity::input::Keycode::Back
     {
         if key.action() == android_activity::input::KeyAction::Up {
             rt.update(|s, t| {
                 t.instant();
-                if s.modal.is_some() || s.status.error.is_some() || s.error.is_some() {
+                if s.osk.is_some()
+                    || s.modal.is_some()
+                    || s.status.error.is_some()
+                    || s.error.is_some()
+                {
                     s.dismiss()
                 } else if s.setup {
                     s.setup = false
@@ -82,6 +87,10 @@ fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>) -> InputStatus {
         MotionAction::Cancel => TouchPhase::Cancelled,
         _ => return InputStatus::Unhandled,
     };
+    // Hit testing uses the resting layout, not the sliding texture.
+    if sliding && matches!(phase, TouchPhase::Started) {
+        return InputStatus::Handled;
+    }
     for p in event.pointers() {
         if matches!(phase, TouchPhase::Moved | TouchPhase::Cancelled)
             || p.pointer_index() == event.pointer_index()
@@ -126,7 +135,7 @@ fn frame(
     force_present: bool,
 ) -> Result<Option<Duration>, String> {
     let start = Instant::now();
-    let moving = rt.frame(start.duration_since(*last).as_secs_f64());
+    let moving = rt.frame_after_gap(start.duration_since(*last).as_secs_f64());
     *last = start;
     fill_masks(&mut rt.text.atlas, 4);
     if unsafe { painter.present(&egl.gl, rt, force_present)? } {
@@ -175,6 +184,7 @@ fn run(app: &AndroidApp) -> Result<(), String> {
             }
             PollEvent::Main(MainEvent::WindowResized { .. }) => force_present = true,
             PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
+                rt.state.hold = None;
                 rt.window_focus(false);
                 surface = None;
             }
@@ -188,11 +198,14 @@ fn run(app: &AndroidApp) -> Result<(), String> {
                 if matches!(event, PollEvent::Main(MainEvent::Pause)) {
                     resumed = false;
                 }
+                rt.state.hold = None;
                 rt.window_focus(false);
             }
             PollEvent::Main(MainEvent::InputAvailable) => {
+                redrawn = false;
                 if let Ok(mut events) = app.input_events_iter() {
-                    while events.next(|e| input(&mut rt, e)) {}
+                    let sliding = surface.as_ref().is_some_and(|(_, p)| p.sliding());
+                    while events.next(|e| input(&mut rt, e, sliding)) {}
                 }
             }
             _ => {}
