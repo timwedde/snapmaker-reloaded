@@ -8,7 +8,7 @@ use rune::{App, AppSpec, Curve, Easing, Pixels, Tx};
 #[cfg(feature = "machine")]
 use std::sync::{Arc, Mutex};
 use std::{
-    collections::BTreeSet,
+    collections::BTreeMap,
     path::PathBuf,
     sync::mpsc::{self, Receiver},
     time::{Duration, Instant},
@@ -154,11 +154,20 @@ impl TilePreview {
     }
 }
 
+fn read_preview((_index, path): (usize, PathBuf)) -> Result<Preview, String> {
+    #[cfg(not(feature = "machine"))]
+    if path.is_relative() {
+        return Ok(Preview::decode(crate::simulator::example(
+            _index,
+            &path.to_string_lossy(),
+        )));
+    }
+    gcode::inspect(&path).map(Preview::decode)
+}
+
 struct TileBatch {
     generation: u64,
-    files: Vec<(usize, PathBuf)>,
-    folders: Vec<(usize, PathBuf)>,
-    first: Option<mpsc::Sender<PreviewResult>>,
+    entries: Vec<(usize, PathBuf, bool)>,
 }
 
 enum Tile {
@@ -175,38 +184,25 @@ fn tile_worker(
     std::thread::spawn(move || {
         let mut pending = None;
         while let Some(batch) = pending.take().or_else(|| rx.recv().ok()) {
-            let mut batch = rx.try_iter().last().unwrap_or(batch);
+            let batch = rx.try_iter().last().unwrap_or(batch);
             let mut last_wake = Instant::now();
-            let files = batch.files.into_iter().map(|(i, p)| (i, p, false));
-            let folders = batch.folders.into_iter().map(|(i, p)| (i, p, true));
-            for (idx, path, folder) in files.chain(folders) {
+            for (idx, path, folder) in batch.entries {
                 if let Ok(newer) = rx.try_recv() {
                     pending = Some(newer);
                     break;
                 }
-                let first = batch.first.is_some();
                 let tile = if folder {
                     Tile::Folder(gcode::child_count(&path))
                 } else {
-                    // Reuse the initial selection's PNG and metadata for its thumbnail.
-                    // Explicit taps have a separate worker so they never wait for the grid.
-                    let result = gcode::inspect(&path).map(Preview::decode);
-                    let tile = result.as_ref().ok().map(Preview::tile);
-                    if let Some(reply) = batch.first.take() {
-                        let _ = reply.send(result);
-                    }
-                    let Some(tile) = tile else {
-                        if first {
-                            wake();
-                        }
+                    let Ok(preview) = read_preview((idx, path)) else {
                         continue;
                     };
-                    Tile::File(tile)
+                    Tile::File(preview.tile())
                 };
                 if results.send((batch.generation, idx, tile)).is_err() {
                     return;
                 }
-                if first || last_wake.elapsed() >= Duration::from_millis(50) {
+                if last_wake.elapsed() >= Duration::from_millis(50) {
                     wake();
                     last_wake = Instant::now();
                 }
@@ -217,22 +213,67 @@ fn tile_worker(
     (tx, tiles)
 }
 
-type PreviewResult = Result<Preview, String>;
-type Request = (PathBuf, mpsc::Sender<PreviewResult>);
+// Each request owns its reply channel. Replacing it drops stale replies, even
+// when a previous USB call is still blocked in the kernel.
+struct Reader<I, O> {
+    requests: mpsc::Sender<(I, mpsc::Sender<O>)>,
+    pending: Option<Receiver<O>>,
+}
 
-fn preview_worker(wake: impl Fn() + Send + 'static) -> mpsc::Sender<Request> {
-    let (tx, rx) = mpsc::channel::<Request>();
-    std::thread::spawn(move || {
-        while let Ok(request) = rx.recv() {
-            // Coalesce taps while a slow USB read is in flight.
-            let (path, reply) = rx.try_iter().last().unwrap_or(request);
-            let result = gcode::inspect(&path).map(Preview::decode);
-            if reply.send(result).is_ok() {
-                wake();
+impl<I: Send + 'static, O: Send + 'static> Reader<I, O> {
+    fn new(wake: impl Fn() + Send + 'static, read: fn(I) -> O) -> Self {
+        let (requests, rx) = mpsc::channel::<(I, mpsc::Sender<O>)>();
+        std::thread::spawn(move || {
+            while let Ok(request) = rx.recv() {
+                let (input, reply) = rx.try_iter().last().unwrap_or(request);
+                if reply.send(read(input)).is_ok() {
+                    wake();
+                }
             }
+        });
+        Self {
+            requests,
+            pending: None,
         }
-    });
-    tx
+    }
+
+    fn request(&mut self, input: I) {
+        let (tx, rx) = mpsc::channel();
+        self.pending = Some(rx);
+        let _ = self.requests.send((input, tx));
+    }
+
+    fn take(&mut self) -> Option<O> {
+        let result = self.pending.as_ref()?.try_recv();
+        if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+            return None;
+        }
+        self.pending = None;
+        result.ok()
+    }
+}
+
+fn unchanged(entry: &Entry) -> bool {
+    entry.path.symlink_metadata().is_ok_and(|meta| {
+        meta.is_file() && meta.len() == entry.size && meta.modified().ok() == entry.modified
+    })
+}
+
+fn list_files((usb, dir): (bool, PathBuf)) -> Result<Vec<Entry>, String> {
+    let root = library(usb);
+    #[cfg(not(feature = "machine"))]
+    if !usb && !root.exists() {
+        return Ok(crate::simulator::examples());
+    }
+    if !usb {
+        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    }
+    gcode::entries(&root, &dir).map_err(|e| {
+        format!(
+            "{} storage unavailable. {e}",
+            if usb { "USB" } else { "Local" }
+        )
+    })
 }
 
 pub struct State {
@@ -261,19 +302,21 @@ pub struct State {
     pub waiting_for_storage: bool,
     pub dir: PathBuf,
     pub files: Vec<Entry>,
-    pub tiles: Vec<Option<TilePreview>>,
+    pub tiles: BTreeMap<usize, TilePreview>,
     pub selected: Option<usize>,
     pub batch_mode: bool,
-    pub batch_sel: BTreeSet<usize>,
+    pub batch_sel: Vec<usize>,
     pub info: Option<Info>,
     pub preview: Pixels,
     pub ratio: Option<f32>,
     pub error: Option<String>,
-    previews: mpsc::Sender<Request>,
-    loading: Option<Receiver<PreviewResult>>,
+    previews: Reader<(usize, PathBuf), Result<(Preview, TileRaw), String>>,
+    listing: Reader<(bool, PathBuf), Result<Vec<Entry>, String>>,
+    probe: Reader<Option<PathBuf>, (bool, bool)>,
+    tile_window: std::ops::Range<usize>,
     tile_req: mpsc::Sender<TileBatch>,
     tile_rx: Receiver<TileResult>,
-    tile_gen: u64,
+    pub tile_gen: u64,
     #[cfg(feature = "machine")]
     commands: mpsc::Sender<Command>,
     #[cfg(feature = "machine")]
@@ -372,7 +415,19 @@ impl State {
         #[cfg(feature = "machine")] commands: mpsc::Sender<Command>,
         #[cfg(feature = "machine")] updates: Arc<Mutex<Status>>,
     ) -> Self {
-        let previews = preview_worker(wake.clone());
+        let previews = Reader::new(wake.clone(), |input| {
+            let preview = read_preview(input)?;
+            let tile = preview.tile();
+            Ok((preview, tile))
+        });
+        let listing = Reader::new(wake.clone(), list_files);
+        let probe = Reader::new(wake.clone(), |dir: Option<PathBuf>| {
+            let available = usb_available();
+            (
+                available,
+                available && dir.is_none_or(|d| library(true).join(d).is_dir()),
+            )
+        });
         let (tile_req, tile_rx) = tile_worker(wake);
         let saved = if local_storage_ready() {
             settings::load()
@@ -400,21 +455,23 @@ impl State {
             draft: 0,
             fresh: true,
             usb: false,
-            usb_available: usb_available(),
-            next_usb_check: Instant::now() + USB_INTERVAL,
+            usb_available: false,
+            next_usb_check: Instant::now(),
             waiting_for_storage: false,
             dir: Default::default(),
             files: vec![],
-            tiles: vec![],
+            tiles: BTreeMap::new(),
             selected: None,
             batch_mode: false,
-            batch_sel: BTreeSet::new(),
+            batch_sel: Vec::new(),
             info: None,
             preview: Pixels::new(),
             ratio: None,
             error: None,
             previews,
-            loading: None,
+            listing,
+            probe,
+            tile_window: 0..0,
             tile_req,
             tile_rx,
             tile_gen: 0,
@@ -445,7 +502,7 @@ impl State {
         }
         self.usb = usb;
         self.dir = dir;
-        self.loading = None;
+        self.previews.pending = None;
         self.selected = None;
         self.batch_mode = false;
         self.batch_sel.clear();
@@ -454,63 +511,48 @@ impl State {
         self.ratio = None;
         self.waiting_for_storage = !usb && !local_storage_ready();
         self.tile_gen = self.tile_gen.wrapping_add(1);
-        if self.waiting_for_storage {
-            self.files.clear();
-            self.tiles.clear();
-            return;
+        self.files.clear();
+        self.tiles.clear();
+        self.hold = None;
+        self.probe.pending = None;
+        self.listing.pending = None;
+        self.request_tiles(0..0);
+        if !self.waiting_for_storage {
+            self.listing.request((usb, self.dir.clone()));
         }
-        let root = library(usb);
-        #[cfg(not(feature = "machine"))]
-        if !usb && !root.exists() {
-            self.files = crate::simulator::examples();
-            self.tiles = self
-                .files
-                .iter()
-                .enumerate()
-                .map(|(i, e)| {
-                    Some(TilePreview::from_raw(
-                        Preview::decode(crate::simulator::example(i, &e.name)).tile(),
-                    ))
-                })
-                .collect();
-            self.select(0);
-            return;
-        }
-        if !usb && let Err(e) = std::fs::create_dir_all(&root) {
-            self.files.clear();
-            self.tiles.clear();
-            self.error = Some(e.to_string());
-            return;
-        }
-        self.files = gcode::entries(&root, &self.dir).unwrap_or_else(|e| {
-            self.error = Some(format!(
-                "{} storage unavailable. {e}",
-                if usb { "USB" } else { "Local" }
-            ));
-            vec![]
-        });
-        self.tiles = (0..self.files.len()).map(|_| None).collect();
-        let paths = |folders: bool| {
-            self.files
-                .iter()
-                .enumerate()
-                .filter(move |(_, e)| e.folder == folders)
-                .map(|(i, e)| (i, e.path.clone()))
-        };
-        let files: Vec<_> = paths(false).take(128).collect();
-        let first = files.first().map(|(i, _)| {
-            let (tx, rx) = mpsc::channel();
-            self.selected = Some(*i);
-            self.loading = Some(rx);
-            tx
-        });
+    }
+
+    pub fn listing_files(&self) -> bool {
+        self.listing.pending.is_some()
+    }
+
+    pub fn request_tiles(&mut self, visible: std::ops::Range<usize>) {
+        // Keep a few screens for reverse scrolling. Decode visible entries first.
+        self.tile_window =
+            visible.start.saturating_sub(24)..(visible.end + 24).min(self.files.len());
+        self.tiles.retain(|i, _| self.tile_window.contains(i));
+        let before = visible.start.saturating_sub(6)..visible.start;
+        let after = visible.end..(visible.end + 6).min(self.files.len());
+        let entries = visible
+            .chain(after)
+            .chain(before.rev())
+            .filter_map(|i| {
+                let e = self.files.get(i)?;
+                if self.tiles.contains_key(&i)
+                    || e.children.is_some()
+                    || (self.selected == Some(i) && self.previews.pending.is_some())
+                {
+                    return None;
+                }
+                Some((i, e.path.clone(), e.folder))
+            })
+            .collect();
         let _ = self.tile_req.send(TileBatch {
             generation: self.tile_gen,
-            files,
-            folders: paths(true).collect(),
-            first,
+            entries,
         });
     }
+
     pub fn select(&mut self, i: usize) {
         if self.status.busy {
             return;
@@ -522,63 +564,58 @@ impl State {
             self.browse(self.usb, self.dir.join(&file.name));
             return;
         }
-        self.loading = None;
         self.selected = Some(i);
         self.info = None;
         self.ratio = None;
-        #[cfg(not(feature = "machine"))]
-        if file.path.is_relative() {
-            let name = file.name.clone();
-            self.set_info(Preview::decode(crate::simulator::example(i, &name)));
-            return;
-        }
-        let (tx, rx) = mpsc::channel();
-        if self.previews.send((file.path.clone(), tx)).is_ok() {
-            self.loading = Some(rx);
-        } else {
-            self.error = Some("File reader stopped".into());
-        }
+        self.hold = None;
+        self.previews.request((i, file.path.clone()));
     }
     pub fn enter_batch(&mut self, i: usize) {
         if self.status.busy || self.files.get(i).is_none_or(|e| e.folder) {
             return;
         }
+        self.hold = None;
         self.batch_mode = true;
         self.batch_sel.clear();
-        self.batch_sel.insert(i);
+        self.batch_sel.push(i);
     }
     pub fn toggle_batch_item(&mut self, i: usize) {
         if self.files.get(i).is_none_or(|e| e.folder) {
             return;
         }
-        if !self.batch_sel.insert(i) {
-            self.batch_sel.remove(&i);
+        self.hold = None;
+        match self.batch_sel.binary_search(&i) {
+            Ok(pos) => {
+                self.batch_sel.remove(pos);
+            }
+            Err(pos) => self.batch_sel.insert(pos, i),
         }
     }
+    pub fn file_indices(&self) -> std::ops::Range<usize> {
+        // Directory listings sort folders before files.
+        self.files.partition_point(|e| e.folder)..self.files.len()
+    }
     pub fn toggle_batch_all(&mut self) {
-        let all: BTreeSet<usize> = self
-            .files
-            .iter()
-            .enumerate()
-            .filter_map(|(i, e)| (!e.folder).then_some(i))
-            .collect();
-        if self.batch_sel.len() == all.len() {
+        self.hold = None;
+        let files = self.file_indices();
+        if self.batch_sel.len() == files.len() {
             self.batch_sel.clear();
         } else {
-            self.batch_sel = all;
+            self.batch_sel = files.collect();
         }
     }
     pub fn exit_batch(&mut self) {
+        self.hold = None;
         self.batch_mode = false;
         self.batch_sel.clear();
     }
     pub fn delete_selected_files(&mut self) {
-        if self.batch_sel.is_empty() {
+        if self.status.busy || !self.batch_mode || self.batch_sel.is_empty() {
             return;
         }
         let indices = std::mem::take(&mut self.batch_sel);
         let mut failed = None;
-        let mut changed_on_disk = false;
+        let on_disk = self.files.first().is_some_and(|e| e.path.is_absolute());
         for &i in indices.iter().rev() {
             let Some(entry) = self.files.get(i) else {
                 continue;
@@ -586,34 +623,33 @@ impl State {
             if entry.folder {
                 continue;
             }
-            if entry.path.is_absolute() {
-                if let Err(e) = std::fs::remove_file(&entry.path) {
+            if on_disk {
+                if !unchanged(entry) {
+                    failed = Some(format!(
+                        "{} changed or disappeared. Reload the folder.",
+                        entry.name
+                    ));
+                } else if let Err(e) = std::fs::remove_file(&entry.path) {
                     failed = Some(format!("Could not delete {}: {e}", entry.name));
-                    continue;
                 }
-            }
-            changed_on_disk |= entry.path.is_absolute();
-            self.files.remove(i);
-            if i < self.tiles.len() {
-                self.tiles.remove(i);
+            } else {
+                self.files.remove(i);
             }
         }
-        if changed_on_disk {
+        if on_disk {
             self.browse(self.usb, self.dir.clone());
-            if failed.is_some() {
-                self.error = failed;
-            }
+            self.error = failed;
             return;
         }
-        self.loading = None;
+        self.tile_gen += 1;
+        self.tile_window = 0..0;
+        self.tiles.clear();
+        self.previews.pending = None;
         self.batch_mode = false;
-        if let Some(err) = failed {
-            self.error = Some(err);
-        }
         self.selected = None;
         self.info = None;
         self.ratio = None;
-        if let Some(first) = self.files.iter().position(|e| !e.folder) {
+        if let Some(first) = self.file_indices().next() {
             self.select(first);
         }
     }
@@ -715,6 +751,9 @@ impl State {
         }
     }
     fn rename_file(&mut self, i: usize, raw_name: &str) {
+        if self.status.busy || !self.batch_mode || self.batch_sel != [i] {
+            return;
+        }
         let Some(entry) = self.files.get(i).cloned() else {
             return;
         };
@@ -735,6 +774,13 @@ impl State {
             format!("{raw_name}.{ext}")
         };
         if entry.path.is_absolute() {
+            if !unchanged(&entry) {
+                self.error = Some(format!(
+                    "{} changed or disappeared. Reload the folder.",
+                    entry.name
+                ));
+                return;
+            }
             let next_path = entry.path.with_file_name(&final_name);
             if next_path != entry.path {
                 if next_path.exists() {
@@ -754,6 +800,7 @@ impl State {
             slot.name = final_name.clone();
             slot.path = PathBuf::from(final_name);
         }
+        self.tile_gen += 1;
         self.batch_mode = false;
         self.batch_sel.clear();
         self.select(i);
@@ -898,15 +945,23 @@ impl State {
         // Only watch removable storage while browsing. A running job owns its snapshot.
         if self.page == 0 && self.status.phase == Phase::Idle && !self.status.busy {
             let now = Instant::now();
-            if now >= self.next_usb_check {
-                self.next_usb_check = now + USB_INTERVAL;
-                let available = usb_available();
+            if let Some((available, valid)) = self.probe.take() {
                 dirty |= self.usb_available != available;
                 self.usb_available = available;
-                if self.usb && (!available || !library(true).join(&self.dir).is_dir()) {
+                if self.usb && !valid {
                     self.browse(false, PathBuf::new());
                     dirty = true;
                 }
+            }
+            if now >= self.next_usb_check {
+                self.next_usb_check = now + USB_INTERVAL;
+                if self.probe.pending.is_none() {
+                    self.probe.request(self.usb.then(|| self.dir.clone()));
+                }
+            }
+            #[cfg(not(target_os = "android"))]
+            if self.probe.pending.is_some() {
+                tx.wake_after(Duration::from_millis(16));
             }
             tx.wake_after(self.next_usb_check.saturating_duration_since(now));
         }
@@ -914,45 +969,55 @@ impl State {
             if !self.status.busy && local_storage_ready() {
                 self.apply_saved(settings::load());
                 self.browse(false, PathBuf::new());
-                #[cfg(target_os = "android")]
-                crate::gles::log(format!(
-                    "Local storage mounted, {} entries",
-                    self.files.len()
-                ));
                 dirty = true;
             } else {
                 tx.wake_after(Duration::from_millis(250));
             }
         }
+        #[cfg(not(target_os = "android"))]
+        if self.listing_files() || self.previews.pending.is_some() {
+            tx.wake_after(Duration::from_millis(16));
+        }
+        if let Some(listing) = self.listing.take() {
+            match listing {
+                Ok(files) => {
+                    self.files = files;
+                    if let Some(i) = self.file_indices().next() {
+                        self.select(i);
+                    }
+                }
+                Err(e) => self.error = Some(e),
+            }
+            dirty = true;
+        }
+        if let Some(result) = self.previews.take() {
+            dirty = true;
+            match result {
+                Ok((preview, tile)) => {
+                    if let Some(i) = self.selected
+                        && (self.tile_window.is_empty() || self.tile_window.contains(&i))
+                    {
+                        self.tiles.insert(i, TilePreview::from_raw(tile));
+                    }
+                    self.set_info(preview);
+                }
+                Err(e) => {
+                    self.selected = None;
+                    self.error = Some(e)
+                }
+            }
+        }
         while let Ok((generation, idx, tile)) = self.tile_rx.try_recv() {
-            if generation != self.tile_gen || idx >= self.files.len() {
+            if generation != self.tile_gen || !self.tile_window.contains(&idx) {
                 continue;
             }
             match tile {
-                Tile::File(raw) => self.tiles[idx] = Some(TilePreview::from_raw(raw)),
+                Tile::File(raw) => {
+                    self.tiles.insert(idx, TilePreview::from_raw(raw));
+                }
                 Tile::Folder(count) => self.files[idx].children = count,
             }
             dirty |= self.page == 0 && self.status.phase == Phase::Idle;
-        }
-        if let Some(rx) = &self.loading {
-            match rx.try_recv() {
-                Err(mpsc::TryRecvError::Empty) => {
-                    #[cfg(not(target_os = "android"))]
-                    tx.wake_after(Duration::from_millis(16));
-                }
-                result => {
-                    self.loading = None;
-                    dirty = true;
-                    match result {
-                        Ok(Ok(info)) => self.set_info(info),
-                        Ok(Err(e)) => {
-                            self.selected = None;
-                            self.error = Some(e)
-                        }
-                        Err(_) => self.error = Some("File reader stopped".into()),
-                    }
-                }
-            }
         }
         let mut telemetry_changed = false;
         let previous = self.status.phase;
@@ -1033,17 +1098,71 @@ mod tests {
         let mut state = State::with_wake(move || {
             let _ = wake.send(());
         });
+        state.listing.pending = None;
         state.files = gcode::entries(dir.path(), std::path::Path::new("")).unwrap();
         state.select(0);
         state.select(1);
         let mut rt = Runtime::new(state, view::view, (1280., 800.), Env::new(true, 1.));
         rt.poll = Some(State::poll);
-        while rt.state.loading.is_some() {
+        while rt.state.previews.pending.is_some() {
             events.recv_timeout(Duration::from_secs(2)).unwrap();
             rt.frame(0.016);
         }
         assert_eq!(rt.state.info.as_ref().unwrap().name, "b.gcode");
         assert!(rt.state.error.is_none());
+    }
+
+    #[test]
+    fn replaced_file_is_neither_renamed_nor_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("part.gcode");
+        std::fs::write(&path, "G28").unwrap();
+        let mut state = State::new();
+        state.listing.pending = None;
+        state.files = gcode::entries(dir.path(), std::path::Path::new("")).unwrap();
+        state.enter_batch(0);
+        std::fs::write(&path, "G1 X10").unwrap();
+        state.rename_file(0, "new");
+        assert!(state.error.take().is_some());
+        state.delete_selected_files();
+        assert!(state.error.is_some());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "G1 X10");
+    }
+
+    #[test]
+    fn scrolling_loads_distant_thumbnails_and_releases_old_tiles() {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..151 {
+            std::fs::write(dir.path().join(format!("{index:03}.gcode")),
+                "G28\n; thumbnail begin 1x1 92\n; iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=\n; thumbnail end").unwrap();
+        }
+        let (wake, events) = mpsc::channel();
+        let mut state = State::with_wake(move || {
+            let _ = wake.send(());
+        });
+        state.listing.pending = None;
+        state.files = gcode::entries(dir.path(), std::path::Path::new("")).unwrap();
+        let mut rt = Runtime::new(state, view::view, (1280., 800.), Env::new(true, 1.));
+        rt.poll = Some(State::poll);
+        rt.frame(0.016);
+        for index in [0, 150] {
+            if index != 0 {
+                rt.update(|_, tx| {
+                    tx.instant();
+                    tx.scroll_to("entries-false-", 0., 20000.);
+                });
+                rt.frame(0.016);
+            }
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !rt.state.tiles.contains_key(&index) {
+                events
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .unwrap();
+                rt.frame(0.016);
+            }
+            assert!(rt.state.tiles[&index].thumb.is_some());
+        }
+        assert!(!rt.state.tiles.contains_key(&0));
     }
 
     #[test]

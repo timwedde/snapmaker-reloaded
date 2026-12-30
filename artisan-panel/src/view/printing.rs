@@ -64,21 +64,18 @@ fn preview_box(s: &State, t: Theme, w: f32, h: f32) -> El {
         let width = (w - 24.).min((h - 16.) * r);
         area = area.child(el().size(width, width / r).pixels(&s.preview));
     } else {
-        area = area
-            .gap(14.)
-            .child(icon(LAYERS, 76., ORANGE))
-            .child(label(
-                if s.info.is_some() {
-                    "No preview in file"
-                } else if s.selected.is_some() {
-                    "Reading G-code…"
-                } else {
-                    "Select a G-code file"
-                },
-                19.,
-                550.,
-                t.oled_dim,
-            ));
+        area = area.gap(14.).child(icon(LAYERS, 76., ORANGE)).child(label(
+            if s.info.is_some() {
+                "No preview in file"
+            } else if s.selected.is_some() {
+                "Reading G-code…"
+            } else {
+                "Select a G-code file"
+            },
+            19.,
+            550.,
+            t.oled_dim,
+        ));
     }
     area
 }
@@ -91,13 +88,135 @@ fn metric_col(w: f32, k: &str, v: impl Into<String>, k_rgb: u32, v_rgb: u32) -> 
         .child(mono(v, 20., 700., v_rgb).w(w).elide_middle())
 }
 
+fn file_tile(s: &State, t: Theme, i: usize, tile_w: f32) -> El {
+    let generation = s.tile_gen;
+    let tile_h = 172.;
+    let entry = &s.files[i];
+    let checked = s.batch_sel.binary_search(&i).is_ok();
+    let sel = if s.batch_mode {
+        checked
+    } else {
+        Some(i) == s.selected
+    };
+    let style = if sel {
+        KeyStyle::Pressed
+    } else {
+        KeyStyle::Normal
+    };
+    let enabled = !(s.batch_mode && entry.folder);
+    let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
+
+    let tile_info = s.tiles.get(&i);
+    let thumb_w = tile_w - 24.;
+    let thumb_h = 94.;
+    let thumb_inner = if let Some((px, ratio)) = tile_info.and_then(|ti| ti.thumb.as_ref()) {
+        let tw = (thumb_w - 8.).min((thumb_h - 8.) * *ratio);
+        el().size(tw, tw / *ratio).pixels(px)
+    } else {
+        icon(
+            if entry.folder { FOLDER } else { LAYERS },
+            42.,
+            if entry.folder {
+                BLUE
+            } else if sel {
+                ORANGE
+            } else {
+                t.oled_dim
+            },
+        )
+    };
+    let mut thumb = el()
+        .size(thumb_w, thumb_h)
+        .radius(10.)
+        .fill(c(t.tile_thumb))
+        .child(row().w_full().h_full().center().child(thumb_inner));
+    if s.batch_mode && !entry.folder {
+        thumb = thumb.child(
+            row()
+                .absolute(thumb_w - 36., 8.)
+                .size(28., 28.)
+                .radius(7.)
+                .center()
+                .fill(c(if checked { ORANGE } else { 0x1a1d24 }))
+                .border(2., c(if checked { ORANGE } else { 0x6b7280 }))
+                .child(label(if checked { "✓" } else { "" }, 17., 800., WHITE)),
+        );
+    }
+
+    let meta_text = if entry.folder {
+        match entry.children {
+            Some(1) => "FOLDER · 1 FILE".into(),
+            Some(n) => format!("FOLDER · {n} FILES"),
+            None => "FOLDER".into(),
+        }
+    } else if let Some(ti) = tile_info {
+        match (ti.seconds, ti.material.as_deref()) {
+            (Some(sec), Some(mat)) => format!("{} · {mat}", time(sec)),
+            (Some(sec), None) => time(sec),
+            (None, Some(mat)) => mat.to_owned(),
+            (None, None) => format_size(entry.size),
+        }
+    } else {
+        format_size(entry.size)
+    };
+    let mut footer = row()
+        .w(tile_w - 24.)
+        .center_y()
+        .child(
+            col()
+                .gap(2.)
+                .child(
+                    label(strip_ext(&entry.name), 18., 750., ink)
+                        .w(tile_w - 48.)
+                        .elide_middle(),
+                )
+                .child(
+                    mono(meta_text, 12., 600., sub_ink)
+                        .w(tile_w - 48.)
+                        .elide_middle(),
+                ),
+        )
+        .child(spacer());
+    if !s.batch_mode && sel {
+        footer = footer.child(dot(ORANGE));
+    }
+
+    let face = col().padding(12.).gap(8.).child(thumb).child(footer);
+    let mut tile = key_box(t, tile_w, tile_h, style, enabled, face);
+    if enabled {
+        tile = tap(tile, format!("file-{generation}-{i}"), move |s| {
+            if generation != s.tile_gen {
+                return;
+            }
+            if s.batch_mode {
+                s.toggle_batch_item(i);
+            } else {
+                s.select(i);
+            }
+        });
+        if !s.batch_mode && !entry.folder {
+            tile = tile
+                .long_press_delay(Duration::from_millis(420))
+                .on_long_press(move |s: &mut State, _, tx: &mut Tx| {
+                    if generation != s.tile_gen {
+                        return;
+                    }
+                    s.enter_batch(i);
+                    tx.instant();
+                });
+        }
+    }
+    tile
+}
+
 pub(super) fn files(s: &State, t: Theme) -> El {
     let left_w = 586.;
     let right_w = FULL_W - left_w - 14.;
-    let files_count = s.files.iter().filter(|e| !e.folder).count();
+    let generation = s.tile_gen;
 
     // Top bar of left pane
     let top_bar = if s.batch_mode {
+        let files_count = s.file_indices().len();
         let all_selected = files_count > 0 && s.batch_sel.len() == files_count;
         row().size(left_w, 74.).child(key_button(
             t,
@@ -178,157 +297,68 @@ pub(super) fn files(s: &State, t: Theme) -> El {
 
     // 2-column grid of chunky physical file tiles
     let grid_h = BODY_H - 74. - 14.;
-    let tile_w = (left_w - 12.) / 2.;
-    let tile_h = 172.;
+
     let mut grid = col()
-        .key(format!(
-            "entries-{}-{}-{}",
-            s.usb,
-            s.dir.display(),
-            s.batch_mode
-        ))
+        .key(format!("entries-{}-{}", s.usb, s.dir.display()))
         .size(left_w, grid_h)
         .gap(12.)
         .scroll(ScrollSpec::default());
 
-    if s.waiting_for_storage {
-        grid = grid.child(
-            oled(t, left_w, 160.)
-                .center()
-                .child(label("Waiting for local storage…", 20., 600., t.oled_dim)),
-        );
+    if s.waiting_for_storage || s.listing_files() {
+        grid = grid.child(oled(t, left_w, 160.).center().child(label(
+            if s.waiting_for_storage {
+                "Waiting for local storage…"
+            } else {
+                "Loading files…"
+            },
+            20.,
+            600.,
+            t.oled_dim,
+        )));
     } else if s.files.is_empty() {
-        grid = grid.child(
-            oled(t, left_w, 160.)
-                .center()
-                .child(label("No G-code files found", 20., 600., t.oled_dim)),
-        );
+        grid = grid.child(oled(t, left_w, 160.).center().child(label(
+            "No G-code files found",
+            20.,
+            600.,
+            t.oled_dim,
+        )));
     } else {
-        for chunk_start in (0..s.files.len()).step_by(2) {
-            let mut line = row().w(left_w).gap(12.);
-            for i in chunk_start..(chunk_start + 2).min(s.files.len()) {
-                let entry = &s.files[i];
-                let checked = s.batch_sel.contains(&i);
-                let sel = if s.batch_mode {
-                    checked
-                } else {
-                    Some(i) == s.selected
-                };
-                let style = if sel {
-                    KeyStyle::Pressed
-                } else {
-                    KeyStyle::Normal
-                };
-                let enabled = !(s.batch_mode && entry.folder);
-                let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
-
-                let tile_info = s.tiles.get(i).and_then(|t| t.as_ref());
-                let thumb_w = tile_w - 24.;
-                let thumb_h = 94.;
-                let thumb_inner = if let Some((px, ratio)) =
-                    tile_info.and_then(|ti| ti.thumb.as_ref())
-                {
-                    let tw = (thumb_w - 8.).min((thumb_h - 8.) * *ratio);
-                    el().size(tw, tw / *ratio).pixels(px)
-                } else {
-                    icon(
-                        if entry.folder { FOLDER } else { LAYERS },
-                        42.,
-                        if entry.folder {
-                            BLUE
-                        } else if sel {
-                            ORANGE
-                        } else {
-                            t.oled_dim
-                        },
-                    )
-                };
-                let mut thumb = el()
-                    .size(thumb_w, thumb_h)
-                    .radius(10.)
-                    .fill(c(t.tile_thumb))
-                    .child(row().w_full().h_full().center().child(thumb_inner));
-                if s.batch_mode && !entry.folder {
-                    thumb = thumb.child(
-                        row()
-                            .absolute(thumb_w - 36., 8.)
-                            .size(28., 28.)
-                            .radius(7.)
-                            .center()
-                            .fill(c(if checked { ORANGE } else { 0x1a1d24 }))
-                            .border(2., c(if checked { ORANGE } else { 0x6b7280 }))
-                            .child(label(if checked { "✓" } else { "" }, 17., 800., WHITE)),
-                    );
-                }
-
-                let meta_text = if entry.folder {
-                    match entry.children {
-                        Some(1) => "FOLDER · 1 FILE".into(),
-                        Some(n) => format!("FOLDER · {n} FILES"),
-                        None => "FOLDER".into(),
-                    }
-                } else if let Some(ti) = tile_info {
-                    match (ti.seconds, ti.material.as_deref()) {
-                        (Some(sec), Some(mat)) => format!("{} · {mat}", time(sec)),
-                        (Some(sec), None) => time(sec),
-                        (None, Some(mat)) => mat.to_owned(),
-                        (None, None) => format_size(entry.size),
-                    }
-                } else {
-                    format_size(entry.size)
-                };
-                let mut footer = row()
-                    .w(tile_w - 24.)
-                    .center_y()
-                    .child(
-                        col()
-                            .gap(2.)
-                            .child(
-                                label(strip_ext(&entry.name), 18., 750., ink)
-                                    .w(tile_w - 48.)
-                                    .elide_middle(),
-                            )
-                            .child(mono(meta_text, 12., 600., sub_ink).w(tile_w - 48.).elide_middle()),
-                    )
-                    .child(spacer());
-                if !s.batch_mode && sel {
-                    footer = footer.child(dot(ORANGE));
-                }
-
-                let face = col().padding(12.).gap(8.).child(thumb).child(footer);
-                let mut tile = key_box(t, tile_w, tile_h, style, enabled, face);
-                if enabled {
-                    tile = tap(tile, format!("file-{i}"), move |s| {
-                        if s.batch_mode {
-                            s.toggle_batch_item(i);
-                        } else {
-                            s.select(i);
+        grid = grid.child(
+            col()
+                .key("file-rows")
+                .w_full()
+                .gap(12.)
+                .virtual_rows(
+                    s.files.len().div_ceil(2),
+                    172.,
+                    |s: &State, r| s.files[2 * r].name.as_str().into(),
+                    move |s: &State, r| {
+                        let mut line = row().size(left_w, 172.).gap(12.);
+                        for i in 2 * r..(2 * r + 2).min(s.files.len()) {
+                            line = line.child(file_tile(s, t, i, (left_w - 12.) / 2.));
                         }
-                    });
-                    if !s.batch_mode && !entry.folder {
-                        tile = tile
-                            .long_press_delay(Duration::from_millis(420))
-                            .on_long_press(move |s: &mut State, _, tx: &mut Tx| {
-                                s.enter_batch(i);
-                                tx.instant();
-                            });
+                        line
+                    },
+                )
+                .virtual_rows_version(generation)
+                .on_visible_rows(move |s: &mut State, rows| {
+                    if generation == s.tile_gen {
+                        s.request_tiles(2 * rows.start..(2 * rows.end).min(s.files.len()));
                     }
-                }
-                line = line.child(tile);
-            }
-            grid = grid.child(line);
-        }
+                    false
+                }),
+        );
     }
 
-    let left = col().size(left_w, BODY_H).gap(14.).child(top_bar).child(grid);
+    let left = col()
+        .size(left_w, BODY_H)
+        .gap(14.)
+        .child(top_bar)
+        .child(grid);
 
     // Right pane: Batch selection mode OR Normal preview + zone + hold-to-print
     let right = if s.batch_mode {
-        let chosen: Vec<(usize, &crate::gcode::Entry)> = s
-            .batch_sel
-            .iter()
-            .filter_map(|&idx| s.files.get(idx).map(|e| (idx, e)))
-            .collect();
+        let chosen = &s.batch_sel;
         let has_rename = chosen.len() == 1;
         let rename_h = if has_rename { 82. + 14. } else { 0. };
         let oled_h = BODY_H - 124. - 14. - rename_h;
@@ -344,8 +374,12 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                 t.oled_dim,
             ));
         } else {
-            for &(_, entry) in &chosen {
-                sel_list = sel_list.child(
+            sel_list = sel_list.child(col().key("selected-files").w_full().gap(10.).virtual_rows(
+                chosen.len(),
+                54.,
+                |s: &State, r| s.files[s.batch_sel[r]].name.as_str().into(),
+                move |s: &State, r| {
+                    let entry = &s.files[s.batch_sel[r]];
                     row()
                         .w(right_w - 44.)
                         .h(54.)
@@ -359,9 +393,9 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                                 .elide_middle(),
                         )
                         .child(spacer())
-                        .child(label(format_size(entry.size), 15., 600., t.oled_dim)),
-                );
-            }
+                        .child(label(format_size(entry.size), 15., 600., t.oled_dim))
+                },
+            ));
         }
         let mut pane = col().size(right_w, BODY_H).gap(14.).child(
             oled(t, right_w, oled_h)
@@ -381,8 +415,8 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                 .child(oled_rule(t))
                 .child(sel_list),
         );
-        if let [(idx, entry)] = chosen.as_slice() {
-            let idx = *idx;
+        if let &[idx] = chosen.as_slice() {
+            let entry = &s.files[idx];
             let current = strip_ext(&entry.name).to_owned();
             let rename_box = key_box(
                 t,
@@ -402,6 +436,9 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                     .child(label("EDIT →", 16., 700., BLUE)),
             );
             pane = pane.child(tap(rename_box, "batch-rename", move |s| {
+                if generation != s.tile_gen || s.batch_sel != [idx] {
+                    return;
+                }
                 s.open_osk(OskField::RenameFile(idx), "Rename file", current.clone());
             }));
         }
@@ -599,7 +636,13 @@ pub(super) fn files(s: &State, t: Theme) -> El {
             .size(right_w, BODY_H)
             .gap(14.)
             .child(preview_oled)
-            .child(row().size(right_w, 124.).gap(14.).child(zone_btn).child(start_btn))
+            .child(
+                row()
+                    .size(right_w, 124.)
+                    .gap(14.)
+                    .child(zone_btn)
+                    .child(start_btn),
+            )
     } else {
         oled(t, right_w, BODY_H)
             .center()
@@ -648,7 +691,13 @@ pub(super) fn job(s: &State, t: Theme) -> El {
                 row()
                     .w_full()
                     .gap(20.)
-                    .child(metric_col(260., "PRINT TIME", time(st.elapsed), t.oled_dim, t.oled_ink))
+                    .child(metric_col(
+                        260.,
+                        "PRINT TIME",
+                        time(st.elapsed),
+                        t.oled_dim,
+                        t.oled_ink,
+                    ))
                     .child(metric_col(260., "BED ZONE", zone, t.oled_dim, t.oled_ink)),
             )
             .child(
@@ -725,29 +774,25 @@ pub(super) fn job(s: &State, t: Theme) -> El {
         } else {
             back_box
         };
-        return col()
-            .size(FULL_W, FULL_H)
-            .gap(16.)
-            .child(top)
-            .child(
-                row()
-                    .size(FULL_W, 168.)
-                    .gap(14.)
-                    .child(hold_key(
-                        s,
-                        t,
-                        "hold-print-again",
-                        HoldAction::PrintAgain,
-                        "HOLD",
-                        "Hold to print again",
-                        None,
-                        btn_w,
-                        168.,
-                        KeyStyle::Normal,
-                        ready && s.info.is_some(),
-                    ))
-                    .child(back_btn),
-            );
+        return col().size(FULL_W, FULL_H).gap(16.).child(top).child(
+            row()
+                .size(FULL_W, 168.)
+                .gap(14.)
+                .child(hold_key(
+                    s,
+                    t,
+                    "hold-print-again",
+                    HoldAction::PrintAgain,
+                    "HOLD",
+                    "Hold to print again",
+                    None,
+                    btn_w,
+                    168.,
+                    KeyStyle::Normal,
+                    ready && s.info.is_some(),
+                ))
+                .child(back_btn),
+        );
     }
 
     // Active print: full-width OLED cockpit + unified 5-key bottom deck
@@ -784,17 +829,13 @@ pub(super) fn job(s: &State, t: Theme) -> El {
             0 => "/Off".into(),
             v => format!("/{v}"),
         };
-        col()
-            .w(m_w)
-            .gap(4.)
-            .child(mono(k, 12., 600., k_rgb))
-            .child(
-                row()
-                    .w(m_w)
-                    .items_baseline()
-                    .child(mono(format!("{:.0}°", st.actual[i]), 19., 700., t.oled_ink))
-                    .child(mono(goal, 19., 400., t.oled_dim)),
-            )
+        col().w(m_w).gap(4.).child(mono(k, 12., 600., k_rgb)).child(
+            row()
+                .w(m_w)
+                .items_baseline()
+                .child(mono(format!("{:.0}°", st.actual[i]), 19., 700., t.oled_ink))
+                .child(mono(goal, 19., 400., t.oled_dim)),
+        )
     };
 
     let telemetry = col()
@@ -821,15 +862,12 @@ pub(super) fn job(s: &State, t: Theme) -> El {
                 ),
         )
         .child(
-            el().size(bar_w, 16.)
-                .radius(5.)
-                .fill(c(0x1d2026))
-                .child(
-                    el().key("job-bar-fill")
-                        .size(bar_w * st.progress.clamp(0., 1.), 16.)
-                        .radius(5.)
-                        .fill(c(accent)),
-                ),
+            el().size(bar_w, 16.).radius(5.).fill(c(0x1d2026)).child(
+                el().key("job-bar-fill")
+                    .size(bar_w * st.progress.clamp(0., 1.), 16.)
+                    .radius(5.)
+                    .fill(c(accent)),
+            ),
         )
         .child(
             row()
@@ -922,7 +960,11 @@ pub(super) fn job(s: &State, t: Theme) -> El {
                 .child(ring(ink))
                 .child(spacer())
                 .child(label(title_txt, 22., 750., ink))
-                .child(mono(sub_txt, 15., 600., sub_ink).w(key_w - 36.).elide_middle()),
+                .child(
+                    mono(sub_txt, 15., 600., sub_ink)
+                        .w(key_w - 36.)
+                        .elide_middle(),
+                ),
         );
         if enabled {
             tap(box_el, id, move |s| action(s))
@@ -961,7 +1003,12 @@ pub(super) fn job(s: &State, t: Theme) -> El {
             .padding(18.)
             .child(dot(if paused { GREEN } else { t.oled_ink }))
             .child(spacer())
-            .child(label(if paused { "Resume" } else { "Pause" }, 28., 800., p_ink))
+            .child(label(
+                if paused { "Resume" } else { "Pause" },
+                28.,
+                800.,
+                p_ink,
+            ))
             .child(label(
                 if paused { "Continue" } else { "Hold" },
                 16.,
