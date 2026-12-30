@@ -20,6 +20,8 @@ mod sacp;
 mod settings;
 #[cfg(not(feature = "machine"))]
 mod simulator;
+#[cfg(any(target_os = "android", all(test, not(feature = "machine"))))]
+mod trees;
 mod view;
 
 pub use app::start;

@@ -343,6 +343,8 @@ pub struct State {
     pub status: Status,
     pub dark: bool,
     pub page: usize,
+    #[cfg(target_os = "android")]
+    pub next_page: Option<usize>,
     pub settings_cat: usize,
     pub machine_name: String,
     pub tool: usize,
@@ -514,6 +516,8 @@ impl State {
             status: Status::default(),
             dark: saved.dark,
             page: 0,
+            #[cfg(target_os = "android")]
+            next_page: None,
             settings_cat: 0,
             machine_name: saved.machine_name,
             tool: 0,
@@ -700,6 +704,28 @@ impl State {
             self.batch_sel = files.collect();
         }
     }
+
+    pub fn navigate(&mut self, page: usize, tx: &mut Tx) {
+        if self.status.busy {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        if self.page != page {
+            // Complete the input dispatch on the old tree before changing tabs.
+            self.next_page = Some(page);
+            tx.live_only();
+            return;
+        }
+        self.enter_page(page);
+        tx.instant();
+    }
+
+    pub fn enter_page(&mut self, page: usize) {
+        self.exit_batch();
+        self.page = page;
+        self.tool = self.status.tool;
+    }
+
     pub fn exit_batch(&mut self) {
         self.hold = None;
         self.batch_mode = false;

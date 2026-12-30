@@ -576,13 +576,11 @@ fn dock(s: &State, t: Theme) -> El {
                 .child(spacer())
                 .child(dot(d_rgb)),
         );
-        bar = bar.child(tap(item, format!("dock-{i}"), move |s| {
-            if !s.status.busy {
-                s.page = i;
-                s.exit_batch();
-                s.tool = s.status.tool;
-            }
-        }));
+        bar = bar.child(
+            item.key(format!("dock-{i}"))
+                .role("button")
+                .on_press(move |s: &mut State, tx: &mut Tx| s.navigate(i, tx)),
+        );
     }
     bar
 }

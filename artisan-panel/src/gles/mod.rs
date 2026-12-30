@@ -70,7 +70,7 @@ fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>, sliding: bool) -> Inpu
                         d.pop();
                         s.browse(s.usb, d)
                     } else {
-                        s.page = 0
+                        s.navigate(0, t)
                     }
                 }
             });
@@ -135,7 +135,13 @@ fn frame(
     force_present: bool,
 ) -> Result<Option<Duration>, String> {
     let start = Instant::now();
-    let moving = rt.frame_after_gap(start.duration_since(*last).as_secs_f64());
+    let mut moving = rt.frame_after_gap(start.duration_since(*last).as_secs_f64());
+    if let Some(page) = rt.state.next_page.take()
+        && !rt.state.status.busy
+        && rt.state.status.phase == crate::machine::Phase::Idle
+    {
+        moving = painter.activate(rt, page);
+    }
     *last = start;
     painter.text.fill_masks(&mut rt.text.atlas);
     if unsafe { painter.present(&egl.gl, rt, force_present)? } {

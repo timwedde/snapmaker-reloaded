@@ -1,6 +1,7 @@
 //! GLES 3 painter for Artisan Panel. Each surface owns a dedicated
 //! context, so bindings stay live and context teardown releases all GL objects.
 use super::programs::Programs;
+use crate::trees::Tree;
 use glow::{Context, HasContext, PixelUnpackData};
 use rune_paint::{Blend, Instance, Kind};
 use rune_text::ATLAS_SIZE;
@@ -72,60 +73,26 @@ struct Transition {
     started: Option<Instant>,
 }
 
-struct Prepared {
-    page: usize,
-    clear: [f32; 4],
-    items: Vec<Instance>,
-}
-
-impl Prepared {
-    fn build(rt: &mut rune::Runtime<crate::app::State>, page: usize) -> Self {
-        // Borrow the state and font cache only. The scratch tree has no input,
-        // controller polling, focus, scroll state or animations from the live tree.
-        let (live, mut app) = rt.split_mut();
-        app.poll = None;
-        let old_page = std::mem::replace(&mut app.state.page, page);
-        let tool = std::mem::replace(&mut app.state.tool, app.state.status.tool);
-        let placeholder = rune_text::TextSystem::with_config(
-            rune_text::FontConfig::new()
-                .bundled_fonts(false)
-                .system_fonts(false),
-        );
-        let mut scratch = rune::runtime::RuntimeCore::new_scratch(
-            (1280., 800.),
-            rune::Env::new(true, 1.),
-            placeholder,
-        );
-        scratch.set_renderer_kind(rune::RendererKind::Gpu);
-        scratch.set_spatial_nodes_enabled(false);
-        std::mem::swap(&mut scratch.text, &mut live.text);
-        scratch.frame_after_gap(&mut app, 0.);
-        std::mem::swap(&mut scratch.text, &mut live.text);
-        app.state.page = old_page;
-        app.state.tool = tool;
-
-        Self {
-            page,
-            clear: scratch.clear_color(),
-            items: std::mem::take(&mut scratch.instances),
-        }
-    }
+#[derive(Default)]
+struct Page {
+    tree: Option<Box<Tree>>,
+    target: Option<Target>,
+    images: Vec<ImageTex>,
 }
 
 pub(super) struct Painter {
     programs: Programs,
     pub(super) text: rune::render::cpu_boot::CpuPainter,
     frame: Target,
-    // The active page lives in frame. Each parked page owns its damage history.
-    pages: [Option<Target>; 5],
+    // The active tree and target live in the host runtime and frame.
+    pages: [Page; 5],
     page: usize,
     dark: Option<bool>,
-    prepared: Option<Prepared>,
+    prepared: Option<usize>,
     transition: Transition,
     damage: Vec<Bounds>,
     batch: Vec<Instance>,
     order: Vec<(u32, usize)>,
-    images: Vec<ImageTex>,
     layers: Vec<Target>,
     resets: u64,
 }
@@ -158,7 +125,6 @@ impl Painter {
                 damage: Vec::new(),
                 batch: Vec::new(),
                 order: Vec::new(),
-                images: Vec::new(),
                 layers: Vec::new(),
                 resets: 0,
             })
@@ -166,7 +132,7 @@ impl Painter {
     }
 
     unsafe fn take_page(&mut self, gl: &Context, page: usize) -> Result<Target, String> {
-        match self.pages[page].take() {
+        match self.pages[page].target.take() {
             Some(target) => Ok(target),
             None => unsafe { Target::new(gl) },
         }
@@ -174,7 +140,7 @@ impl Painter {
 
     fn targets(&mut self) -> impl Iterator<Item = &mut Target> {
         std::iter::once(&mut self.frame)
-            .chain(self.pages.iter_mut().flatten())
+            .chain(self.pages.iter_mut().filter_map(|p| p.target.as_mut()))
             .chain(&mut self.transition.prior)
     }
 
@@ -187,9 +153,25 @@ impl Painter {
         }
     }
 
+    pub(super) fn activate(
+        &mut self,
+        rt: &mut rune::Runtime<crate::app::State>,
+        page: usize,
+    ) -> bool {
+        let previous = rt.state.page;
+        let mut tree = self.pages[page].tree.take().unwrap_or_else(Tree::new);
+        let moving = tree.activate(rt, page);
+        self.pages[previous].tree = Some(tree);
+        moving
+    }
+
     pub(super) fn cold_page(&self) -> Option<usize> {
         (1..self.pages.len()).find(|&i| {
-            i != self.page && self.pages[i].as_ref().is_none_or(|t| t.previous.is_empty())
+            i != self.page
+                && self.pages[i]
+                    .target
+                    .as_ref()
+                    .is_none_or(|t| t.previous.is_empty())
         })
     }
 
@@ -201,19 +183,23 @@ impl Painter {
         rt: &mut rune::Runtime<crate::app::State>,
         page: usize,
     ) -> Result<Duration, String> {
-        if let Some(scene) = self.prepared.take().filter(|s| s.page == page) {
+        if self.prepared.take() == Some(page)
+            && let Some(scene) = self.pages[page].tree.take()
+        {
             unsafe {
                 let mut target = self.take_page(gl, page)?;
                 std::mem::swap(&mut self.frame, &mut target);
-                self.draw(gl, &scene.items, scene.clear)?;
+                self.draw(gl, &scene.core.instances, scene.core.clear_color())?;
+                self.pages[page].tree = Some(scene);
                 std::mem::swap(&mut self.frame, &mut target);
-                self.pages[page] = Some(target);
+                self.pages[page].target = Some(target);
                 gl.flush();
             }
             return Ok(Duration::from_millis(350));
         }
 
-        self.prepared = Some(Prepared::build(rt, page));
+        self.pages[page].tree = Some(Tree::warm(rt, page));
+        self.prepared = Some(page);
         self.text.fill_masks(&mut rt.text.atlas);
         // The next live frame uploads new masks and invalidates prepared
         // geometry if Rune recycled an atlas page in the meantime.
@@ -237,7 +223,7 @@ impl Painter {
             if switched {
                 self.prepared = None;
                 let next = self.take_page(gl, page)?;
-                self.pages[self.page] = Some(std::mem::replace(&mut self.frame, next));
+                self.pages[self.page].target = Some(std::mem::replace(&mut self.frame, next));
                 self.page = page;
                 self.transition.started = None;
                 self.transition.sheet = None;
@@ -400,20 +386,18 @@ impl Painter {
         rt: &mut rune::Runtime<crate::app::State>,
     ) -> Result<(), String> {
         unsafe {
-            for slot in self
-                .images
-                .drain(rt.images.pages.len().min(self.images.len())..)
-            {
+            let images = &mut self.pages[self.page].images;
+            for slot in images.drain(rt.images.pages.len().min(images.len())..) {
                 gl.delete_texture(slot.tex);
             }
-            while self.images.len() < rt.images.pages.len() {
+            while images.len() < rt.images.pages.len() {
                 let tex = gl.create_texture()?;
                 gl.active_texture(glow::TEXTURE1);
                 gl.bind_texture(glow::TEXTURE_2D, Some(tex));
                 for param in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
                     gl.tex_parameter_i32(glow::TEXTURE_2D, param, glow::LINEAR as i32);
                 }
-                self.images.push(ImageTex {
+                images.push(ImageTex {
                     tex,
                     width: 0,
                     height: 0,
@@ -424,7 +408,7 @@ impl Painter {
                 if page.width == 0 || page.height == 0 {
                     continue;
                 }
-                let slot = &mut self.images[idx];
+                let slot = &mut images[idx];
                 let dirty_rows = page.dirty.take();
                 if slot.content_gen == page.content_gen()
                     && slot.width == page.width
@@ -475,7 +459,7 @@ impl Painter {
                 slot.content_gen = page.content_gen();
                 // Unchanged image geometry can reference newly uploaded pixels.
                 // New or moved images are also covered by normal scene damage.
-                for target in self.targets() {
+                for target in std::iter::once(&mut self.frame).chain(&mut self.transition.prior) {
                     for item in &target.previous {
                         if item.kind() == Some(Kind::Image)
                             && item.params[0] as usize == idx
@@ -675,10 +659,14 @@ impl Painter {
                 let count = self.damage.len();
                 gl.disable(glow::BLEND);
                 self.programs
-                    .paint(gl, &self.batch[..count], 0, &self.images);
+                    .paint(gl, &self.batch[..count], 0, &self.pages[self.page].images);
                 gl.enable(glow::BLEND);
-                self.programs
-                    .paint(gl, &self.batch[count..], count, &self.images);
+                self.programs.paint(
+                    gl,
+                    &self.batch[count..],
+                    count,
+                    &self.pages[self.page].images,
+                );
             }
             self.frame.clear = if has_layers { None } else { Some(clear) };
             self.frame.previous.clear();
@@ -728,7 +716,8 @@ impl Painter {
         self.batch.extend(self.order.iter().map(|&(_, i)| items[i]));
         unsafe {
             Programs::upload(gl, &self.batch);
-            self.programs.paint(gl, &self.batch, 0, &self.images);
+            self.programs
+                .paint(gl, &self.batch, 0, &self.pages[self.page].images);
         }
     }
 
@@ -739,8 +728,12 @@ impl Painter {
             for (idx, item) in items.iter().enumerate() {
                 match item.kind() {
                     Some(Kind::Layer) => {
-                        self.programs
-                            .paint(gl, &items[run_start..idx], run_start, &self.images);
+                        self.programs.paint(
+                            gl,
+                            &items[run_start..idx],
+                            run_start,
+                            &self.pages[self.page].images,
+                        );
                         let depth = stack.len();
                         if self.layers.len() == depth {
                             self.layers.push(Target::new(gl)?);
@@ -768,8 +761,12 @@ impl Painter {
                         run_start = idx + 1;
                     }
                     Some(Kind::LayerEnd) => {
-                        self.programs
-                            .paint(gl, &items[run_start..idx], run_start, &self.images);
+                        self.programs.paint(
+                            gl,
+                            &items[run_start..idx],
+                            run_start,
+                            &self.pages[self.page].images,
+                        );
                         if let Some(active) = stack.pop() {
                             let depth = stack.len();
                             let parent = if depth == 0 {
@@ -784,8 +781,12 @@ impl Painter {
                             if items[active].layer_blend() == Blend::PlusLighter {
                                 gl.blend_func(glow::ONE, glow::ONE);
                             }
-                            self.programs
-                                .paint(gl, &items[active..=active], active, &self.images);
+                            self.programs.paint(
+                                gl,
+                                &items[active..=active],
+                                active,
+                                &self.pages[self.page].images,
+                            );
                             if items[active].layer_blend() == Blend::PlusLighter {
                                 gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
                             }
@@ -796,8 +797,12 @@ impl Painter {
                     _ => {}
                 }
             }
-            self.programs
-                .paint(gl, &items[run_start..], run_start, &self.images);
+            self.programs.paint(
+                gl,
+                &items[run_start..],
+                run_start,
+                &self.pages[self.page].images,
+            );
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.frame.fbo));
             Ok(())
         }
