@@ -352,6 +352,10 @@ pub struct State {
     pub jog_speed: [u16; 2],
     pub z_step: usize,
     pub whole_bed: bool,
+    brightness: u8,
+    restore_light: bool,
+    active_jog: Option<(usize, Instant)>,
+    next_jog: Option<(usize, f32)>,
     pub setup: bool,
     pub grid: usize,
     pub bed_temp: u16,
@@ -524,7 +528,11 @@ impl State {
             step: 2,
             jog_speed: saved.jog_speed,
             z_step: 0,
-            whole_bed: saved.whole_bed,
+            whole_bed: false,
+            brightness: saved.brightness,
+            restore_light: true,
+            active_jog: None,
+            next_jog: None,
             setup: false,
             grid: saved.grid,
             bed_temp: saved.bed_temp,
@@ -569,6 +577,8 @@ impl State {
         #[cfg(not(feature = "machine"))]
         {
             s.status.connected = true;
+            s.status.has_light = true;
+            s.status.brightness = Some(s.brightness);
             s.status.actual = [24., 24., 23.];
         }
         s.browse(false, PathBuf::new());
@@ -771,7 +781,7 @@ impl State {
         self.grid = saved.grid;
         self.bed_temp = saved.bed_temp;
         self.jog_speed = saved.jog_speed;
-        self.whole_bed = saved.whole_bed;
+        self.brightness = saved.brightness;
     }
     fn save_settings(&mut self) {
         if self
@@ -782,7 +792,7 @@ impl State {
                 grid: self.grid,
                 bed_temp: self.bed_temp,
                 jog_speed: self.jog_speed,
-                whole_bed: self.whole_bed,
+                brightness: self.brightness,
             }))
             .is_err()
         {
@@ -816,7 +826,6 @@ impl State {
     }
     pub fn toggle_whole_bed(&mut self) {
         self.whole_bed = !self.whole_bed;
-        self.save_settings();
     }
     pub fn open_osk(
         &mut self,
@@ -1006,6 +1015,38 @@ impl State {
             self.modal = None
         }
     }
+    pub fn can_jog(&self, axis: usize) -> bool {
+        let st = &self.status;
+        st.connected
+            && !st.read_only
+            && st.phase == Phase::Idle
+            && st.xyz.is_some()
+            && st.error.is_none()
+            && self.next_jog.is_none()
+            && (!st.busy
+                || self
+                    .active_jog
+                    .is_some_and(|(active, _)| (active == 2) != (axis == 2)))
+    }
+
+    pub fn jog(&mut self, axis: usize, mm: f32) {
+        if !self.can_jog(axis) {
+            return;
+        }
+        // Only the other pad can reserve one step. Never pipeline moves on the UART.
+        if self.status.busy {
+            self.next_jog = Some((axis, mm));
+            return;
+        }
+        let started = Instant::now();
+        self.send(Command::Jog {
+            axis,
+            mm,
+            speed: self.jog_speed[usize::from(axis == 2)],
+        });
+        self.active_jog = self.status.busy.then_some((axis, started));
+    }
+
     pub fn send(&mut self, cmd: Command) {
         if self.listing_files() && matches!(cmd, Command::Start { .. }) {
             return;
@@ -1169,6 +1210,7 @@ impl State {
             }
             if self.status != *next {
                 if !next.connected {
+                    self.restore_light = true;
                     self.modal = None;
                 }
                 self.status.clone_from(&*next);
@@ -1187,6 +1229,39 @@ impl State {
             if self.sim.tick(&mut self.status, tx) {
                 dirty = true;
                 telemetry_changed = true;
+            }
+        }
+        if !self.status.busy
+            && let Some((_, started)) = self.active_jog.take()
+        {
+            if let Some((axis, mm)) = self.next_jog.take()
+                && self.status.jog_completed.is_some_and(|done| {
+                    done >= started && done.elapsed() < Duration::from_millis(250)
+                })
+                && self.page == 2
+                && self.error.is_none()
+            {
+                self.jog(axis, mm);
+            }
+            dirty = true;
+        }
+        if self.status.has_light
+            && !self.waiting_for_storage
+            && self.status.ready()
+            && self.status.phase == Phase::Idle
+            && self.status.error.is_none()
+        {
+            match self.status.brightness {
+                None if self.restore_light => {
+                    self.restore_light = false;
+                    self.send(Command::Light(self.brightness));
+                    dirty = true;
+                }
+                Some(level) if level != self.brightness => {
+                    self.brightness = level;
+                    self.save_settings();
+                }
+                _ => {}
             }
         }
         if previous != self.status.phase
@@ -1223,6 +1298,33 @@ pub fn start() {
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
+    #[test]
+    fn jog_pads_allow_one_cross_axis_step_only_after_confirmed_motion() {
+        for confirmed in [false, true] {
+            let mut s = State::new();
+            s.page = 2;
+            s.status.xyz = Some([0.; 3]);
+            s.jog(0, 10.);
+            s.jog(1, 10.);
+            s.jog(2, 1.);
+            s.jog(2, 10.);
+            assert_eq!(s.status.xyz, Some([10., 0., 0.]));
+            s.status.busy = false;
+            if !confirmed {
+                s.status.jog_completed = None;
+                s.status.error = Some("Move readback mismatch".into());
+            }
+            let mut rt = Runtime::new(s, view::view, (1280., 800.), Env::new(true, 1.));
+            rt.poll = Some(State::poll);
+            rt.frame(0.016);
+            assert_eq!(
+                rt.state.status.xyz.unwrap()[2],
+                if confirmed { 1. } else { 0. }
+            );
+            assert!(rt.state.next_jog.is_none());
+        }
+    }
+
     #[test]
     fn rapid_selection_only_displays_the_latest_preview() {
         let dir = tempfile::tempdir().unwrap();
@@ -1457,7 +1559,7 @@ mod tests {
             tx.instant();
         });
         rt.frame(0.016);
-        rt.touch(2, rune::TouchPhase::Started, 200., 610., 0.10);
+        rt.touch(2, rune::TouchPhase::Started, 200., 58., 0.10);
         rt.frame(0.016);
         assert!(
             matches!(rt.state.hold, Some((HoldAction::Home, _))),
@@ -1467,7 +1569,7 @@ mod tests {
         // after the hold deadline.
         rt.state.hold.as_mut().unwrap().1 -= Duration::from_secs(1);
         let before = rt.state.status.xyz;
-        rt.touch(2, rune::TouchPhase::Ended, 200., 610., 0.15);
+        rt.touch(2, rune::TouchPhase::Ended, 200., 58., 0.15);
         rt.frame(0.016);
         assert!(rt.state.hold.is_none());
         assert_eq!(rt.state.status.xyz, before);

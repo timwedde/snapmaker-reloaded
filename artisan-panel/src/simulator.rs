@@ -81,12 +81,14 @@ impl Simulation {
             s.targets[2] = 0;
         }
         match cmd {
+            Light(level) => s.brightness = Some(level),
             Home => s.xyz = Some([0.; 3]),
             Jog { axis, mm, speed } => {
                 if let Some(xyz) = &mut s.xyz {
                     let target = (xyz[axis] + mm).clamp(0., 400.);
                     let seconds = (target - xyz[axis]).abs() / f32::from(speed);
                     xyz[axis] = target;
+                    s.jog_completed = Some(Instant::now());
                     s.busy = true;
                     self.schedule((seconds * 1000.) as u64);
                 }
@@ -174,6 +176,7 @@ impl Simulation {
             }
             Save if s.phase == MeshReady => {
                 self.saved = s.mesh.take();
+                s.has_mesh = self.saved.is_some();
                 self.start_z(s);
             }
             CalibrateZ => self.start_z(s),

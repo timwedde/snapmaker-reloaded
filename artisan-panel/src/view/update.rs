@@ -14,7 +14,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32) -> El {
             .child(
                 col()
                     .gap(4.)
-                    .child(label("Controller firmware", 22., 750., t.ink))
+                    .child(label("Firmware update", 22., 750., t.ink))
                     .child(label(
                         "Review a signed update sent over ADB.",
                         16.,

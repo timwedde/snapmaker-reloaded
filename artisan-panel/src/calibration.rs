@@ -54,6 +54,11 @@ fn parse_mesh(data: &[u8], pending: Option<usize>) -> Result<Mesh, String> {
     })
 }
 
+pub(crate) fn check_saved_mesh(s: &mut Session) {
+    // A missing grid is normal on a fresh machine. Only enable viewing a validated grid.
+    s.status.has_mesh = mesh(s, None).is_ok();
+}
+
 fn mesh(s: &mut Session, pending: Option<usize>) -> Result<Mesh, String> {
     let start = Instant::now();
     loop {
@@ -256,7 +261,7 @@ fn exit(s: &mut Session, save: bool, bed: bool) -> Result<(), String> {
     result?;
     if save && bed {
         let saved = mesh(s, None)?;
-
+        s.status.has_mesh = true;
         if pending.as_ref() != Some(&saved) {
             return Err("Saved mesh differs from the probed grid".into());
         }
@@ -282,7 +287,7 @@ fn read_mesh(s: &mut Session) -> Result<(), String> {
     s.status.mesh = None;
     s.status.phase = Phase::Idle;
 
-    let saved = mesh(s, None)?;
+    let saved = mesh(s, None).inspect_err(|_| s.status.has_mesh = false)?;
     s.status.grid = saved.nx;
     s.status.mesh = Some(saved);
 

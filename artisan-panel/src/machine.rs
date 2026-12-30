@@ -53,6 +53,11 @@ pub struct Status {
     pub connected: bool,
     pub read_only: bool,
     pub busy: bool,
+    pub jog_completed: Option<std::time::Instant>,
+    pub firmware: Option<String>,
+    pub has_mesh: bool,
+    pub has_light: bool,
+    pub brightness: Option<u8>,
     pub error: Option<String>,
     pub phase: Phase,
     pub xyz: Option<[f32; 3]>,
@@ -83,6 +88,7 @@ pub enum Command {
     RecoverUpdate,
     #[cfg(feature = "machine")]
     CheckController,
+    Light(u8),
     Home,
     Jog {
         axis: usize,

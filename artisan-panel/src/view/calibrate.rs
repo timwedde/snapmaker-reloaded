@@ -238,7 +238,7 @@ fn choices(s: &State, t: Theme, w: f32, h: f32) -> El {
                     186.,
                     112.,
                     KeyStyle::Dark,
-                    ready,
+                    ready && s.status.has_mesh,
                     |s| {
                         s.surface = false;
                         s.send(Command::ReadMesh);

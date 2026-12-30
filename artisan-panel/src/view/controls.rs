@@ -9,7 +9,8 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
     let homed = s.status.xyz.is_some();
     let left_w = 420.;
     let right_w = w - left_w - 14.;
-    let oled_h = h - 118. - 14.;
+    let step_h = 84.;
+    let oled_h = h - step_h - 14.;
 
     let mut axes = col().w_full().grow(1.).gap(0.);
     for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
@@ -34,6 +35,27 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
     let left = col()
         .size(left_w, h)
         .gap(14.)
+        .child(hold_key(
+            s,
+            t,
+            "hold-home",
+            HoldAction::Home,
+            if homed {
+                "HOLD TO RE-HOME"
+            } else {
+                "HOLD TO HOME"
+            },
+            "Home all axes",
+            None,
+            left_w,
+            step_h,
+            if homed {
+                KeyStyle::Dark
+            } else {
+                KeyStyle::Blue
+            },
+            ready,
+        ))
         .child(
             oled(t, left_w, oled_h)
                 .gap(14.)
@@ -61,31 +83,9 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
                     600.,
                     t.oled_dim,
                 )),
-        )
-        .child(hold_key(
-            s,
-            t,
-            "hold-home",
-            HoldAction::Home,
-            if homed {
-                "HOLD TO RE-HOME"
-            } else {
-                "HOLD TO HOME"
-            },
-            "Home all axes",
-            None,
-            left_w,
-            118.,
-            if homed {
-                KeyStyle::Dark
-            } else {
-                KeyStyle::Blue
-            },
-            s.status.connected && !s.status.read_only,
-        ));
+        );
 
     // Top step bar (0.1, 1, 10, 100 mm)
-    let step_h = 84.;
     let step_w = (right_w - 36.) / 4.;
     let mut step_bar = row().size(right_w, step_h).gap(12.);
     for (i, mm) in JOG_STEPS.into_iter().enumerate() {
@@ -116,14 +116,8 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
             pad,
             pad,
             style,
-            ready && homed,
-            move |s| {
-                s.send(Command::Jog {
-                    axis,
-                    mm: sign * step,
-                    speed: s.jog_speed[usize::from(axis == 2)],
-                });
-            },
+            s.can_jog(axis),
+            move |s| s.jog(axis, sign * step),
         )
     };
 

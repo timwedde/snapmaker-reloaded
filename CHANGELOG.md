@@ -6,6 +6,9 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Set enclosure brightness in Artisan Panel’s Hardware settings and restore it on reconnect.
+- See the connected controller’s firmware version below Panel build in System settings.
+
 - Stage signed controller firmware over ADB and confirm installation or recovery in Artisan Panel.
 - Turn the printer’s startup video and sound on or off in Artisan Panel settings.
 - Install Artisan Panel alongside Reloaded with optional Home support, controller handover, idle reconnect, USB access and enclosure lighting. Controls stay locked without a clear versioned fault report.
@@ -32,6 +35,10 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Remember Basic or Advanced origin setup across flat CNC and laser jobs. Show the preferred method first in manual CNC tool setup.
 
 ### Changed
+
+- Start Artisan Panel with the inner bed selected.
+- Align Home with the step selector and show coordinates beside the jog pads.
+- Allow one step on the other jog pad while XY or Z is moving. It runs only after the current move is confirmed.
 
 - Retain each Artisan Panel tab’s layout and file scroll position across switches. Refresh controls from current printer state on return.
 - Pre-render Artisan Panel tabs while idle and reuse their graphics on return, refreshing live controls before display.
@@ -63,6 +70,9 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Improved touchscreen UI responsiveness by shipping an ART baseline profile, replacing the animated Home background with a static cached render, pre-rendering heavy static illustrations as lossless WebP, moving button press feedback to the draw phase, and tightening root and keyboard recomposition scopes.
 
 ### Fixed
+
+- Disable View mesh when the controller has no saved mesh.
+- Center the knob in Artisan Panel’s startup video switch.
 
 - Open refreshed folders at the top even when the previous selection moved to the end of the list.
 - Keep the panel running when large character sets need additional font textures.

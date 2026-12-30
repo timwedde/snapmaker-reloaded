@@ -26,6 +26,7 @@ pub(crate) struct Session<'a> {
     last_event: Vec<(u8, u8, u16)>,
     state: Option<(u8, bool, Instant)>,
     probe_seq: Option<u16>,
+    lights: Vec<u8>,
     head: u8,
     bed: u8,
     fault: Option<String>,
@@ -111,6 +112,7 @@ fn connect<'a>(
         last_event: vec![],
         state: None,
         probe_seq: None,
+        lights: vec![],
         head: 0,
         bed: 0,
         fault: None,
@@ -126,20 +128,14 @@ fn connect<'a>(
     for set in [1, 0xac] {
         s.ok(1, 0, &[set, 0xa0, 244, 1])?;
     }
-    let lights = s.inventory()?;
+    s.lights = s.inventory()?;
+    s.status.has_light = !s.lights.is_empty();
     // A non-versioned or non-empty report can never authorize machine controls.
     s.status.read_only = !s.clear_inventory()?;
     s.poll()?;
     s.require_state(0)?;
-    for key in lights {
-        s.ok(0x15, 2, &[key, 100])?;
-        let data = s.request(0x15, 1, &[key])?;
-        if !matches!(data.as_slice(), [0, k, _, 100, ..] if *k == key) {
-            return Err(format!("Enclosure light not confirmed ({data:?})"));
-        }
-        #[cfg(target_os = "android")]
-        crate::gles::log(format!("Enclosure {key}: 100% confirmed"));
-    }
+    s.status.firmware = crate::flash::product(&s.request(1, 0x21, &[])?).map(|p| p.version);
+    crate::calibration::check_saved_mesh(&mut s);
     #[cfg(target_os = "android")]
     crate::gles::log(format!(
         "Idle controller, head {}, bed {}, temperatures {:?}, targets {:?}, offsets {:?}",
@@ -435,6 +431,18 @@ impl Session<'_> {
                 self.verify_faults()?;
                 self.status.error = None;
             }
+            Light(level) if level <= 100 && !self.lights.is_empty() => {
+                for i in 0..self.lights.len() {
+                    let key = self.lights[i];
+                    self.ok(0x15, 2, &[key, level])?;
+                    let data = self.request(0x15, 1, &[key])?;
+                    if !matches!(data.as_slice(), [0, k, _, value, ..] if *k == key && *value == level)
+                    {
+                        return Err(format!("Enclosure light not confirmed ({data:?})"));
+                    }
+                }
+                self.status.brightness = Some(level);
+            }
             Home => self.home()?,
             Jog { axis, mm, speed } => {
                 if axis > 2
@@ -463,6 +471,7 @@ impl Session<'_> {
                 if finished.is_none() || self.position()? != finished {
                     return Err("Move readback mismatch".into());
                 }
+                self.status.jog_completed = Some(Instant::now());
             }
             Switch(tool) if tool < 2 => {
                 self.idle()?;

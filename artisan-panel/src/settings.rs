@@ -8,7 +8,7 @@ pub struct Saved {
     pub grid: usize,
     pub bed_temp: u16,
     pub jog_speed: [u16; 2],
-    pub whole_bed: bool,
+    pub brightness: u8,
 }
 
 impl Default for Saved {
@@ -19,7 +19,7 @@ impl Default for Saved {
             grid: 5,
             bed_temp: 70,
             jog_speed: [120, 60],
-            whole_bed: true,
+            brightness: 100,
         }
     }
 }
@@ -101,9 +101,9 @@ pub fn load_from(path: &Path) -> Saved {
                     out.jog_speed[1] = s;
                 }
             }
-            "whole_bed" => {
-                if let Ok(b) = v.parse() {
-                    out.whole_bed = b;
+            "brightness" => {
+                if let Ok(b @ 0..=100) = v.parse() {
+                    out.brightness = b;
                 }
             }
             _ => {}
@@ -125,14 +125,14 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
         .take(36)
         .collect();
     let body = format!(
-        "dark={}\nmachine_name={}\ngrid={}\nbed_temp={}\njog_speed_xy={}\njog_speed_z={}\nwhole_bed={}\n",
+        "dark={}\nmachine_name={}\ngrid={}\nbed_temp={}\njog_speed_xy={}\njog_speed_z={}\nbrightness={}\n",
         saved.dark,
         clean_name.trim(),
         saved.grid,
         saved.bed_temp.clamp(50, 80),
         saved.jog_speed[0],
         saved.jog_speed[1],
-        saved.whole_bed,
+        saved.brightness,
     );
     let tmp = path.with_extension("conf.tmp");
     std::fs::write(&tmp, body)?;

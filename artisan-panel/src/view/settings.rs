@@ -44,7 +44,7 @@ fn switch_pill(t: Theme, id: &str, on: bool) -> El {
         .border(2., c(if on { GREEN_BORDER } else { t.seam }))
         .child(
             el().key(format!("sw-knob-{id}"))
-                .absolute(if on { 48. } else { 4. }, 4.)
+                .absolute(if on { 50. } else { 6. }, 6.)
                 .size(36., 36.)
                 .radius(18.)
                 .fill(c(WHITE)),
@@ -181,6 +181,35 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             ));
         }
         1 => {
+            let current = s.status.brightness;
+            let mut lights = row().gap(8.);
+            for level in [0, 20, 40, 60, 80, 100] {
+                let lit = current.is_some_and(|b| level > 0 && b >= level);
+                lights = lights.child(mini_key_button(
+                    t,
+                    format!("light-{level}"),
+                    if level == 0 { "Off" } else { "" },
+                    if level == 0 { 68. } else { 52. },
+                    54.,
+                    if lit {
+                        KeyStyle::Orange
+                    } else if current == Some(level) {
+                        KeyStyle::Pressed
+                    } else {
+                        KeyStyle::Normal
+                    },
+                    s.status.ready() && s.status.has_light && !s.waiting_for_storage,
+                    move |s| s.send(crate::machine::Command::Light(level)),
+                ));
+            }
+            rows = rows.child(setting_row(
+                t,
+                right_w,
+                "Enclosure light",
+                &current.map_or_else(|| "Unavailable".into(), |b| format!("{b}% brightness")),
+                false,
+                lights,
+            ));
             for (group, (title, sub)) in [
                 ("XY jog speed", "Manual gantry feed rate in mm/s"),
                 ("Z jog speed", "Manual bed height feed rate in mm/s"),
@@ -295,14 +324,42 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     switch_pill(t, "startup-video", false),
                 ));
             }
-            rows = rows.child(setting_row(
-                t,
-                right_w,
-                "Panel build",
-                "Artisan Panel · TE Field · GLES 3",
-                false,
-                label("v1.0.0", 20., 700., t.dim),
-            ));
+            rows = rows
+                .child(setting_row(
+                    t,
+                    right_w,
+                    "Panel build",
+                    "Artisan Panel · TE Field · GLES 3",
+                    false,
+                    label("v1.0.0", 20., 700., t.dim),
+                ))
+                .child(setting_row(
+                    t,
+                    right_w,
+                    "Controller firmware",
+                    if !cfg!(feature = "machine") {
+                        "Simulator"
+                    } else if s.status.connected {
+                        "Online"
+                    } else {
+                        "Offline"
+                    },
+                    false,
+                    mono(
+                        if s.status.connected {
+                            s.status.firmware.as_deref().unwrap_or("—")
+                        } else {
+                            "—"
+                        },
+                        20.,
+                        700.,
+                        if s.status.firmware.is_some() && s.status.connected {
+                            GREEN
+                        } else {
+                            t.dim
+                        },
+                    ),
+                ));
         }
     }
 
