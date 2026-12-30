@@ -34,25 +34,8 @@ pub enum HoldAction {
     ClearOsk,
 }
 
-const HOLD_FEEDBACK: Duration = Duration::from_millis(350);
-
-impl HoldAction {
-    fn fill_duration(self) -> Duration {
-        // Leave the full sweep visible before the action can replace this screen.
-        let lead = match self {
-            Self::ClearOsk => Duration::from_millis(100),
-            _ => Duration::from_millis(200),
-        };
-        self.duration() - lead
-    }
-
-    fn duration(self) -> Duration {
-        match self {
-            Self::ClearOsk => Duration::from_millis(380),
-            _ => Duration::from_millis(750),
-        }
-    }
-}
+const HOLD_DURATION: Duration = Duration::from_millis(550);
+const HOLD_FEEDBACK: Duration = Duration::from_millis(400);
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum OskField {
@@ -1019,7 +1002,7 @@ impl State {
     pub fn hold_progress(&self, action: HoldAction) -> f32 {
         match self.hold {
             Some((a, start)) if a == action => {
-                (start.elapsed().as_secs_f32() / action.fill_duration().as_secs_f32()).clamp(0., 1.)
+                (start.elapsed().as_secs_f32() / HOLD_DURATION.as_secs_f32()).clamp(0., 1.)
             }
             _ => 0.,
         }
@@ -1276,18 +1259,13 @@ impl State {
                 tx.wake_after(Duration::ZERO);
             } else {
                 let elapsed = start.elapsed();
-                if elapsed >= action.duration() {
+                if elapsed >= HOLD_DURATION {
                     self.hold = None;
                     let phase = self.status.phase;
                     self.fire_hold(action);
                     self.completed_hold = Some((action, Instant::now(), phase));
-                } else if elapsed >= action.fill_duration() {
-                    // The full sweep is still cancellable. No more animation frames needed.
-                    tx.wake_after(action.duration() - elapsed);
                 } else {
-                    tx.wake_after(
-                        (action.fill_duration() - elapsed).min(Duration::from_millis(16)),
-                    );
+                    tx.wake_after((HOLD_DURATION - elapsed).min(Duration::from_millis(16)));
                 }
             }
             dirty = true;
@@ -1862,10 +1840,6 @@ mod tests {
             matches!(rt.state.hold, Some((HoldAction::Home, _))),
             "hold-to-home should activate on pointer down"
         );
-        // Full progress is not confirmation. A release must still cancel.
-        rt.state.hold.as_mut().unwrap().1 = Instant::now() - HoldAction::Home.fill_duration();
-        assert_eq!(rt.state.hold_progress(HoldAction::Home), 1.);
-        assert!(!rt.state.hold_completed(HoldAction::Home));
         // An early release queued while rendering must win even if poll runs
         // after the hold deadline.
         rt.state.hold.as_mut().unwrap().1 -= Duration::from_secs(1);
@@ -1878,7 +1852,7 @@ mod tests {
 
         rt.touch(3, rune::TouchPhase::Started, 200., 58., 0.20);
         rt.frame(0.016);
-        rt.state.hold.as_mut().unwrap().1 -= HoldAction::Home.duration();
+        rt.state.hold.as_mut().unwrap().1 -= HOLD_DURATION;
         rt.frame(0.016);
         assert!(rt.state.hold_completed(HoldAction::Home));
         assert_eq!(rt.state.status.xyz, Some([0.; 3]));

@@ -409,8 +409,8 @@ pub(super) fn key_button(
     }
 }
 
-pub(super) fn hold_ring(progress: f32, rgb: u32) -> El {
-    if progress >= 1. {
+pub(super) fn hold_ring(progress: f32, rgb: u32, done: bool) -> El {
+    if done {
         return icon("M4 12L10 18L20 6", 28., rgb);
     }
     let mut shape = Shape::new().view_box(32., 32.).stroke_svg(
@@ -488,7 +488,7 @@ pub(super) fn hold_key(
             row()
                 .w_full()
                 .center_y()
-                .child(hold_ring(progress, ink))
+                .child(hold_ring(progress, ink, done))
                 .child(spacer())
                 .child(mono(tag_text, 13., 700., ink)),
         )

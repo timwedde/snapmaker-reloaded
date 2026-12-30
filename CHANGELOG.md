@@ -77,7 +77,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
-- Show the full sweep and checkmark, then keep DONE visible for 350 ms when a hold action fires, including Print and Stop. Releasing before the deadline still cancels the action.
+- Trigger hold actions when the sweep fills at 550 ms, then show a checkmark and DONE for 400 ms. Releasing early still cancels the action.
 - Keep the file preview and controls in place while the next G-code file loads. Printing stays locked until the selection is ready.
 - Make hold progress visible on dark buttons, including Home after homing.
 - Keep Home visually steady while jogging and block homing until motion finishes.
