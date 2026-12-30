@@ -4,7 +4,7 @@ use super::programs::Programs;
 use glow::{Context, HasContext, PixelUnpackData};
 use rune_paint::{Blend, Instance, Kind};
 use rune_text::ATLAS_SIZE;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub(super) struct ImageTex {
     pub(super) tex: glow::Texture,
@@ -72,10 +72,55 @@ struct Transition {
     started: Option<Instant>,
 }
 
+struct Prepared {
+    page: usize,
+    clear: [f32; 4],
+    items: Vec<Instance>,
+}
+
+impl Prepared {
+    fn build(rt: &mut rune::Runtime<crate::app::State>, page: usize) -> Self {
+        // Borrow the state and font cache only. The scratch tree has no input,
+        // controller polling, focus, scroll state or animations from the live tree.
+        let (live, mut app) = rt.split_mut();
+        app.poll = None;
+        let old_page = std::mem::replace(&mut app.state.page, page);
+        let tool = std::mem::replace(&mut app.state.tool, app.state.status.tool);
+        let placeholder = rune_text::TextSystem::with_config(
+            rune_text::FontConfig::new()
+                .bundled_fonts(false)
+                .system_fonts(false),
+        );
+        let mut scratch = rune::runtime::RuntimeCore::new_scratch(
+            (1280., 800.),
+            rune::Env::new(true, 1.),
+            placeholder,
+        );
+        scratch.set_renderer_kind(rune::RendererKind::Gpu);
+        scratch.set_spatial_nodes_enabled(false);
+        std::mem::swap(&mut scratch.text, &mut live.text);
+        scratch.frame_after_gap(&mut app, 0.);
+        std::mem::swap(&mut scratch.text, &mut live.text);
+        app.state.page = old_page;
+        app.state.tool = tool;
+
+        Self {
+            page,
+            clear: scratch.clear_color(),
+            items: std::mem::take(&mut scratch.instances),
+        }
+    }
+}
+
 pub(super) struct Painter {
     programs: Programs,
     pub(super) text: rune::render::cpu_boot::CpuPainter,
     frame: Target,
+    // The active page lives in frame. Each parked page owns its damage history.
+    pages: [Option<Target>; 5],
+    page: usize,
+    dark: Option<bool>,
+    prepared: Option<Prepared>,
     transition: Transition,
     damage: Vec<Bounds>,
     batch: Vec<Instance>,
@@ -104,6 +149,10 @@ impl Painter {
                 programs,
                 text: rune::render::cpu_boot::CpuPainter::new(4),
                 frame,
+                pages: Default::default(),
+                page: 0,
+                dark: None,
+                prepared: None,
                 transition: Transition::default(),
 
                 damage: Vec::new(),
@@ -116,15 +165,62 @@ impl Painter {
         }
     }
 
-    fn invalidate(&mut self) {
-        self.frame.clear = None;
-        if let Some(old) = &mut self.transition.prior {
-            old.clear = None;
+    unsafe fn take_page(&mut self, gl: &Context, page: usize) -> Result<Target, String> {
+        match self.pages[page].take() {
+            Some(target) => Ok(target),
+            None => unsafe { Target::new(gl) },
         }
     }
 
-    // Keep the last two screens, including their damage histories. A category
-    // change renders its destination once. Later frames only mix two textures.
+    fn targets(&mut self) -> impl Iterator<Item = &mut Target> {
+        std::iter::once(&mut self.frame)
+            .chain(self.pages.iter_mut().flatten())
+            .chain(&mut self.transition.prior)
+    }
+
+    fn invalidate(&mut self) {
+        self.prepared = None;
+        for target in self.targets() {
+            target.clear = None;
+            target.previous.clear();
+            target.image_damage.clear();
+        }
+    }
+
+    pub(super) fn cold_page(&self) -> Option<usize> {
+        (1..self.pages.len()).find(|&i| {
+            i != self.page && self.pages[i].as_ref().is_none_or(|t| t.previous.is_empty())
+        })
+    }
+
+    // Leave an event-loop turn between layout and submission so queued
+    // touches get priority. Only the live tree can present to the display.
+    pub(super) unsafe fn warm_turn(
+        &mut self,
+        gl: &Context,
+        rt: &mut rune::Runtime<crate::app::State>,
+        page: usize,
+    ) -> Result<Duration, String> {
+        if let Some(scene) = self.prepared.take().filter(|s| s.page == page) {
+            unsafe {
+                let mut target = self.take_page(gl, page)?;
+                std::mem::swap(&mut self.frame, &mut target);
+                self.draw(gl, &scene.items, scene.clear)?;
+                std::mem::swap(&mut self.frame, &mut target);
+                self.pages[page] = Some(target);
+                gl.flush();
+            }
+            return Ok(Duration::from_millis(350));
+        }
+
+        self.prepared = Some(Prepared::build(rt, page));
+        self.text.fill_masks(&mut rt.text.atlas);
+        // The next live frame uploads new masks and invalidates prepared
+        // geometry if Rune recycled an atlas page in the meantime.
+        Ok(Duration::from_millis(60))
+    }
+
+    // Reconcile the live scene before presenting even a fully warmed page.
     pub(super) unsafe fn present(
         &mut self,
         gl: &Context,
@@ -132,6 +228,20 @@ impl Painter {
         force: bool,
     ) -> Result<bool, String> {
         unsafe {
+            let page = rt.state.page;
+            let switched = page != self.page;
+            if self.dark != Some(rt.state.dark) {
+                self.dark = Some(rt.state.dark);
+                self.invalidate();
+            }
+            if switched {
+                self.prepared = None;
+                let next = self.take_page(gl, page)?;
+                self.pages[self.page] = Some(std::mem::replace(&mut self.frame, next));
+                self.page = page;
+                self.transition.started = None;
+                self.transition.sheet = None;
+            }
             self.sync_atlases(gl, rt)?;
             // A marked scrim separates two independently retained scenes. Rune
             // still owns layout, clipping and input at the resting geometry.
@@ -196,7 +306,7 @@ impl Painter {
             } else if start {
                 self.transition.started = Some(Instant::now());
             }
-            if !changed && !force && !was_active && !start {
+            if !changed && !switched && !force && !was_active && !start {
                 return Ok(false);
             }
             let elapsed = self
@@ -365,9 +475,7 @@ impl Painter {
                 slot.content_gen = page.content_gen();
                 // Unchanged image geometry can reference newly uploaded pixels.
                 // New or moved images are also covered by normal scene damage.
-                for target in
-                    std::iter::once(&mut self.frame).chain(self.transition.prior.iter_mut())
-                {
+                for target in self.targets() {
                     for item in &target.previous {
                         if item.kind() == Some(Kind::Image)
                             && item.params[0] as usize == idx

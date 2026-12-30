@@ -149,6 +149,22 @@ fn frame(
     })
 }
 
+fn can_warm(s: &State) -> bool {
+    #[cfg(feature = "machine")]
+    if s.status.update.is_some() {
+        return false;
+    }
+    s.status.ready()
+        && s.status.phase == crate::machine::Phase::Idle
+        && !s.setup
+        && !s.batch_mode
+        && s.hold.is_none()
+        && s.osk.is_none()
+        && s.modal.is_none()
+        && s.error.is_none()
+        && s.status.error.is_none()
+}
+
 fn run(app: &AndroidApp) -> Result<(), String> {
     app.set_window_flags(
         android_activity::WindowManagerFlags::KEEP_SCREEN_ON,
@@ -160,6 +176,9 @@ fn run(app: &AndroidApp) -> Result<(), String> {
         runtime(State::with_wake(move || waker.wake()))
     };
     rt.poll = Some(State::poll);
+    let mut focused = false;
+    let mut touching = false;
+    let mut warm_at = Instant::now() + Duration::from_secs(2);
     let mut resumed = false;
     let mut quit = false;
     let mut wait = None;
@@ -168,8 +187,11 @@ fn run(app: &AndroidApp) -> Result<(), String> {
         let mut result = Ok(());
         let mut force_present = false;
         let mut redrawn = false;
+        let mut timeout = false;
         app.poll_events(wait, |event| match event {
+            PollEvent::Timeout => timeout = true,
             PollEvent::Main(MainEvent::InitWindow { .. }) => {
+                warm_at = Instant::now() + Duration::from_secs(2);
                 // Tear down the old default display before initializing it again.
                 surface = None;
                 rt.text.atlas.widen_dirty_rows();
@@ -184,6 +206,8 @@ fn run(app: &AndroidApp) -> Result<(), String> {
             }
             PollEvent::Main(MainEvent::WindowResized { .. }) => force_present = true,
             PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
+                touching = false;
+                focused = false;
                 rt.state.hold = None;
                 rt.window_focus(false);
                 surface = None;
@@ -193,19 +217,31 @@ fn run(app: &AndroidApp) -> Result<(), String> {
                 resumed = true;
                 force_present = true;
             }
-            PollEvent::Main(MainEvent::GainedFocus) => rt.window_focus(true),
+            PollEvent::Main(MainEvent::GainedFocus) => {
+                focused = true;
+                rt.window_focus(true);
+            }
             PollEvent::Main(MainEvent::Pause | MainEvent::LostFocus) => {
                 if matches!(event, PollEvent::Main(MainEvent::Pause)) {
                     resumed = false;
                 }
+                touching = false;
+                focused = false;
                 rt.state.hold = None;
                 rt.window_focus(false);
             }
             PollEvent::Main(MainEvent::InputAvailable) => {
+                warm_at = Instant::now() + Duration::from_secs(1);
                 redrawn = false;
                 if let Ok(mut events) = app.input_events_iter() {
                     let sliding = surface.as_ref().is_some_and(|(_, p)| p.sliding());
-                    while events.next(|e| input(&mut rt, e, sliding)) {}
+                    while events.next(|e| {
+                        if let InputEvent::MotionEvent(m) = e {
+                            touching =
+                                !matches!(m.action(), MotionAction::Up | MotionAction::Cancel);
+                        }
+                        input(&mut rt, e, sliding)
+                    }) {}
                 }
             }
             _ => {}
@@ -220,6 +256,22 @@ fn run(app: &AndroidApp) -> Result<(), String> {
         {
             if !redrawn {
                 wait = frame(surface, &mut rt, &mut last, force_present)?;
+            }
+            if focused
+                && !touching
+                && can_warm(&rt.state)
+                && !surface.1.animating()
+                && wait.is_none_or(|delay| delay > Duration::from_millis(50))
+                && let Some(page) = surface.1.cold_page()
+            {
+                if timeout && Instant::now() >= warm_at {
+                    let start = Instant::now();
+                    let pause = unsafe { surface.1.warm_turn(&surface.0.gl, &mut rt, page)? };
+                    wait = wait.map(|delay| delay.saturating_sub(start.elapsed()));
+                    warm_at = Instant::now() + pause;
+                }
+                let delay = warm_at.saturating_duration_since(Instant::now());
+                wait = Some(wait.unwrap_or(delay).min(delay));
             }
         } else {
             wait = None;
