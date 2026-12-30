@@ -29,7 +29,29 @@ void main() {
     float pad = kind == 2.0 ? 0.0 : (kind == 1.0 ? 1.0 + 3.0 * params.z : 1.0);
     vec2 lo = max(rect.xy - pad, clip.xy);
     vec2 hi = min(rect.xy + rect.zw + pad, clip.zw);
-    vec2 pixel = mix(lo, max(lo, hi), corner);
+    // Rune splits large border rings and shadows into non-overlapping bands.
+    // Keep the full box for distance calculations, rasterize only this band.
+    if (kind < 1.5 && uv.z < 0.0) {
+        lo = max(lo, rect.xy + uv.xy);
+        hi = min(hi, rect.xy + vec2(-uv.z, uv.w));
+    }
+    hi = max(lo, hi);
+    // Alternate outer and inner corners, closing the strip at the top left.
+    // The omitted center satisfies the inset shader's zero-coverage test.
+    if (kind == 3.0) {
+        int i = (gl_VertexID >> 1) & 3;
+        corner = vec2(i == 1 || i == 2, i >= 2);
+        if ((gl_VertexID & 1) != 0) {
+            float radius = max(max(abs(radii.x), abs(radii.y)), max(abs(radii.z), abs(radii.w)));
+            float margin = max(radius, params.x + max(0.5, 5.5 * params.z)) + 1.0;
+            vec2 center = rect.xy + uv.xy + rect.zw * 0.5;
+            vec2 extent = max(rect.zw * 0.5 - margin, vec2(0));
+            vec2 a = clamp(center - extent, lo, hi);
+            hi = clamp(center + extent, lo, hi);
+            lo = a;
+        }
+    }
+    vec2 pixel = mix(lo, hi, corner);
     gl_Position = vec4(pixel * vec2(1.0 / 640.0, -1.0 / 400.0) + vec2(-1, 1), 0, 1);
 
     box = rect;

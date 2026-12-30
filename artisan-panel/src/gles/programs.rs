@@ -122,11 +122,12 @@ impl Programs {
             let key = |i: &Instance| {
                 (
                     self.select(i),
+                    i.kind() == Some(Kind::Inset),
                     (i.kind() == Some(Kind::Image)).then(|| i.params[0] as usize),
                 )
             };
             for run in items.chunk_by(|a, b| key(a) == key(b)) {
-                let (program, page) = key(&run[0]);
+                let (program, inset, page) = key(&run[0]);
                 gl.use_program(Some(program));
                 if let Some(slot) = page.and_then(|idx| images.get(idx)) {
                     gl.active_texture(glow::TEXTURE1);
@@ -147,7 +148,8 @@ impl Programs {
                 }
                 gl.vertex_attrib_pointer_i32(7, 4, glow::UNSIGNED_INT, stride, offset + 7 * 16);
                 first += run.len();
-                gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, run.len() as i32);
+                let vertices = if inset { 10 } else { 4 };
+                gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, vertices, run.len() as i32);
             }
         }
     }

@@ -623,17 +623,12 @@ impl Painter {
 struct Bounds(f32, f32, f32, f32);
 
 fn bounds(item: &Instance) -> Option<Bounds> {
-    let [x, y, w, h] = item.rect;
+    let [x0, y0, x1, y1] = item.quad_bounds()?;
     let [l, t, r, b] = item.clip;
-    let pad = match item.kind() {
-        Some(Kind::Glyph) => 0.,
-        Some(Kind::Shadow) => 1. + 3. * item.params[2],
-        _ => 1.,
-    };
-    let left = (x - pad).max(l).max(0.);
-    let top = (y - pad).max(t).max(0.);
-    let right = (x + w + pad).min(r).min(1280.);
-    let bottom = (y + h + pad).min(b).min(800.);
+    let left = x0.max(l).max(0.);
+    let top = y0.max(t).max(0.);
+    let right = x1.min(r).min(1280.);
+    let bottom = y1.min(b).min(800.);
     (left < right && top < bottom).then_some(Bounds(
         left.floor(),
         top.floor(),
