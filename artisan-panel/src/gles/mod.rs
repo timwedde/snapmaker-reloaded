@@ -1,6 +1,7 @@
 //! Android host for the interactive panel.
 mod draw;
 mod egl;
+mod programs;
 
 use crate::{app::State, view};
 use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent};
@@ -40,6 +41,8 @@ fn runtime(state: State) -> Runtime<State> {
     // Rune's native GPU backend owns its uploads. GLES needs the atlas bytes instead.
     let backing = rt.images.backing();
     rt.set_renderer_kind(rune::RendererKind::Gpu);
+    // Resolve scroll clips in Rune so damage tracking and GLES share window coordinates.
+    rt.set_spatial_nodes_enabled(false);
     rt.images.set_backing(backing);
     attach_text(&mut rt.text.atlas);
     rt
@@ -126,10 +129,10 @@ fn frame(
     let moving = rt.frame(start.duration_since(*last).as_secs_f64());
     *last = start;
     fill_masks(&mut rt.text.atlas, 4);
-    if unsafe { painter.draw(&egl.gl, rt)? } || force_present {
+    if unsafe { painter.present(&egl.gl, rt, force_present)? } {
         egl.swap()?;
     }
-    Ok(if moving {
+    Ok(if moving || painter.animating() {
         Some(Duration::ZERO)
     } else {
         rt.next_wake()

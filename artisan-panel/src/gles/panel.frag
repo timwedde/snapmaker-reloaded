@@ -1,19 +1,10 @@
 #version 300 es
 // CLIP_MODE
+#ifndef KIND
+#define KIND style.y
+#endif
 precision highp float;
 precision highp int;
-
-struct SpatialNode {
-    vec2 offset;
-    float opacity;
-    uint meta;
-    vec4 clip;
-    uvec4 fade;
-};
-
-layout(std140) uniform SpatialTable {
-    SpatialNode spatial_nodes[256];
-};
 
 uniform highp sampler2D masks;
 uniform highp sampler2D preview;
@@ -25,8 +16,6 @@ flat in vec4 style;
 flat in vec4 source;
 flat in vec4 clipRect;
 flat in uvec4 instFade;
-flat in uint spatialId;
-flat in float opacity;
 out vec4 color;
 
 float sdRounded(vec2 p, vec2 extent, vec4 r4) {
@@ -231,7 +220,7 @@ void main() {
     vec2 pixel = vec2(gl_FragCoord.x, 800.0 - gl_FragCoord.y);
     vec2 local = pixel - box.xy;
     vec4 col;
-    if (style.y == 0.0 && spatialId == 0u && (instFade.x | instFade.y | instFade.w) == 0u) {
+    if (KIND == 0.0 && (instFade.x | instFade.y | instFade.w) == 0u) {
         vec2 minEdge = min(local, box.zw - local);
         float radius = max(max(corners.x, corners.y), max(corners.z, corners.w));
         if (min(minEdge.x, minEdge.y) >= max(style.z, 0.5) + max(style.x, 0.0) && max(minEdge.x, minEdge.y) >= radius) {
@@ -239,7 +228,7 @@ void main() {
             return;
         }
     }
-    if (style.y == 1.0) {
+    if (KIND == 1.0) {
         vec2 halfSize = box.zw * 0.5;
         float m = min(halfSize.x, halfSize.y);
         vec4 r4 = min(abs(source.z > 0.0 ? vec4(corners.x) : corners), vec4(m));
@@ -251,7 +240,7 @@ void main() {
             cov *= clamp(0.5 + sdRounded(at, hole, vec4(corners.w)), 0.0, 1.0);
         }
         col = ink * cov;
-    } else if (style.y == 2.0) {
+    } else if (KIND == 2.0) {
         // Press animations scale glyphs. At rest use the exact mask texel.
         float coverage;
         if (source.z > 0.0) {
@@ -261,7 +250,7 @@ void main() {
             coverage = texelFetch(masks, ivec2(source.xy + floor(local)), 0).r;
         }
         col = ink * (style.w == 1.0 ? coverage : pow(coverage, style.w));
-    } else if (style.y == 3.0) {
+    } else if (KIND == 3.0) {
         vec2 halfSize = box.zw * 0.5;
         vec2 q = local - halfSize;
         float spread = style.x;
@@ -276,7 +265,7 @@ void main() {
         }
         float outer = clamp(0.5 - sdRounded(q, halfSize, corners), 0.0, 1.0);
         col = ink * (outer * (1.0 - clamp(lit, 0.0, 1.0)));
-    } else if (style.y == 4.0) {
+    } else if (KIND == 4.0) {
         float soft = max(style.z, 0.5);
         float d = roundedBox(local);
         float t = clamp(local.y / max(box.w, 1.0), 0.0, 1.0);
@@ -286,24 +275,24 @@ void main() {
         } else {
             col = mix(ink, source, t) * clamp(0.5 - d / (soft * 2.0), 0.0, 1.0);
         }
-    } else if (style.y == 5.0) {
+    } else if (KIND == 5.0) {
         col = ink * clamp(0.5 - stroke(pixel), 0.0, 1.0);
 #ifdef FULL_SHADER
-    } else if (style.y == 6.0) {
+    } else if (KIND == 6.0) {
         col = ink * triangleCov(pixel, corners.xy, corners.zw, source.xy, uint(style.x + 0.5));
 #endif
-    } else if (style.y == 7.0) {
+    } else if (KIND == 7.0) {
         vec2 pos = clamp(local * source.zw / box.zw, vec2(0.5), source.zw - 0.5);
         vec2 uv = (source.xy + pos) / vec2(textureSize(preview, 0));
         vec4 rgba = textureLod(preview, uv, 0.0);
         col = vec4(rgba.rgb * rgba.a, rgba.a) * ink.a
             * clamp(0.5 - roundedBox(local), 0.0, 1.0);
-    } else if (style.y == 8.0) {
+    } else if (KIND == 8.0) {
         // Offscreen FBO layer composite: exact 1:1 premultiplied texel at current pixel.
         vec4 rgba = texelFetch(preview, ivec2(gl_FragCoord.xy), 0);
         col = rgba * ink.a * clamp(0.5 - roundedBox(local), 0.0, 1.0);
 #ifdef FULL_SHADER
-    } else if (style.y == 10.0) {
+    } else if (KIND == 10.0) {
         float soft = max(style.z, 0.5);
         if (source.w > 0.5) {
             float period = max(source.x, 1.0);
@@ -339,22 +328,10 @@ void main() {
         }
     }
 
-    float mask = opacity;
+    float mask = 1.0;
 #ifdef FULL_SHADER
     if ((instFade.x | instFade.y | instFade.w) != 0u) {
         mask *= evalClipMask(pixel, clipRect, instFade);
-    }
-    if (spatialId != 0u) {
-        uint cur = spatialId;
-        for (int step = 0; step < 4; step++) {
-            SpatialNode sn = spatial_nodes[cur];
-            if ((sn.fade.x | sn.fade.y | sn.fade.w) != 0u) {
-                mask *= evalClipMask(pixel, sn.clip, sn.fade);
-            }
-            uint parent = (sn.meta >> 8u) & 0xFFu;
-            if (parent == 0u) break;
-            cur = parent;
-        }
     }
 #endif
     color = col * mask;

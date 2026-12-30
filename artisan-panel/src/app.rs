@@ -979,6 +979,7 @@ mod tests {
     fn screens_use_only_gles_supported_instances() {
         use rune::render::Kind;
         let mut rt = Runtime::new(State::new(), view::view, (1280., 800.), Env::new(true, 1.));
+        rt.set_spatial_nodes_enabled(false);
         rt.text.add_font_bytes(MONO_BOLD);
         rt.text.set_families("Inter", "IBM Plex Mono");
         rt.poll = Some(State::poll);
@@ -1016,7 +1017,7 @@ mod tests {
             instances
                 .iter()
                 .filter(|item| {
-                    !matches!(
+                    item.spatial_id() != 0 || !matches!(
                         item.kind(),
                         Some(
                             Kind::Rect

@@ -16,7 +16,7 @@ use rune::{
     el, row, spacer, text, tok::TextStyle,
 };
 
-const TE_EASE: Easing = Easing::cubic(0.22, 1.0, 0.36, 1.0);
+pub(crate) const TE_EASE: Easing = Easing::cubic(0.22, 1.0, 0.36, 1.0);
 const TE_KEY_DOWN: Curve = Curve::tween(0.09, TE_EASE);
 const TE_KEY_UP: Curve = Curve::tween(0.11, TE_EASE);
 const TE_OVERLAY_CURVE: Curve = Curve::tween(0.22, TE_EASE);

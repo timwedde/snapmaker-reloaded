@@ -1,17 +1,12 @@
-use glow::HasContext;
 use khronos_egl::{self as egl, API};
 use std::ffi::c_void;
 
 #[link(name = "EGL")]
 unsafe extern "C" {}
 
-const WIDTH: i32 = 1280;
-const HEIGHT: i32 = 800;
-
 pub(super) struct Egl {
     pub(super) gl: glow::Context,
     native: Native,
-    frame: glow::Framebuffer,
 }
 
 // Own each handle as soon as it is created, including during failed setup.
@@ -75,45 +70,10 @@ impl Egl {
                     .map_or(std::ptr::null(), |f| f as *const c_void)
             })
         };
-        // A window back buffer can lose its contents between sparse UI updates.
-        let frame = unsafe {
-            let frame = gl.create_framebuffer()?;
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(frame));
-            let color = gl.create_renderbuffer()?;
-            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(color));
-            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, WIDTH, HEIGHT);
-            gl.framebuffer_renderbuffer(
-                glow::FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::RENDERBUFFER,
-                Some(color),
-            );
-            if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
-                return Err("Incomplete frame buffer".into());
-            }
-            frame
-        };
-        Ok(Self { gl, native, frame })
+        Ok(Self { gl, native })
     }
 
     pub(super) fn swap(&self) -> Result<(), String> {
-        unsafe {
-            self.gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
-            self.gl.blit_framebuffer(
-                0,
-                0,
-                WIDTH,
-                HEIGHT,
-                0,
-                0,
-                WIDTH,
-                HEIGHT,
-                glow::COLOR_BUFFER_BIT,
-                glow::NEAREST,
-            );
-            self.gl
-                .bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(self.frame));
-        }
         API.swap_buffers(self.native.display, self.native.surface.unwrap())
             .map_err(error)
     }

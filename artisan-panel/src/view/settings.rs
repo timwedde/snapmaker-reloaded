@@ -104,6 +104,10 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .role("button")
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.settings_cat = i;
+                    // GLES crossfades retained frames instead of animating individual rows.
+                    #[cfg(target_os = "android")]
+                    tx.instant();
+                    #[cfg(not(target_os = "android"))]
                     tx.motion_curve(Curve::tween(0.15, TE_EASE));
                 }),
         );
