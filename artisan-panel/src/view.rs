@@ -473,13 +473,18 @@ pub(super) fn hold_key(
 
     let mut face = el();
     if progress > 0.005 {
-        let sweep_w = (w * progress).min(w);
-        let right_r = (sweep_w - (w - 16.)).clamp(0., 16.);
+        let inner_w = (w - 3.).max(1.);
+        let inner_h = (face_h - 3.).max(1.);
+        let sweep_w = (inner_w * progress).min(inner_w);
         face = face.child(
-            el().absolute(0., 0.)
-                .size(sweep_w, face_h)
-                .corners([16., right_r, right_r, 16.])
-                .fill(sweep_color),
+            el().absolute(1.5, 1.5)
+                .size(sweep_w, inner_h)
+                .clip_x()
+                .child(
+                    el().size(inner_w, inner_h)
+                        .radius(14.5)
+                        .fill(sweep_color),
+                ),
         );
     }
     let face = face.child(content);
