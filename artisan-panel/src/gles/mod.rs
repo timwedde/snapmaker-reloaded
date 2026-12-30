@@ -35,6 +35,8 @@ fn android_main(app: AndroidApp) {
 
 fn runtime(state: State) -> Runtime<State> {
     let mut rt = Runtime::new(state, view::view, (1280., 800.), rune::Env::new(true, 1.));
+    rt.text.add_font_bytes(crate::app::MONO_BOLD);
+    rt.text.set_families("Inter", "IBM Plex Mono");
     // Rune's native GPU backend owns its uploads. GLES needs the atlas bytes instead.
     let backing = rt.images.backing();
     rt.set_renderer_kind(rune::RendererKind::Gpu);

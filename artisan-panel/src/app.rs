@@ -13,6 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub const MONO_BOLD: &[u8] = include_bytes!("../assets/IBMPlexMono-Bold.ttf");
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Modal {
     Temperature(usize),
@@ -77,6 +79,125 @@ impl Preview {
     }
 }
 
+pub struct TilePreview {
+    pub seconds: Option<u32>,
+    pub material: Option<String>,
+    pub thumb: Option<(Pixels, f32)>,
+}
+
+struct TileRaw {
+    seconds: Option<u32>,
+    material: Option<String>,
+    thumb: Option<(u32, u32, Vec<u8>)>,
+}
+
+fn downscale_rgba(w: u32, h: u32, src: &[u8], max_w: u32, max_h: u32) -> (u32, u32, Vec<u8>) {
+    if w <= max_w && h <= max_h {
+        return (w, h, src.to_vec());
+    }
+    let scale = (max_w as f32 / w as f32).min(max_h as f32 / h as f32);
+    let dw = ((w as f32 * scale).round() as u32).max(1);
+    let dh = ((h as f32 * scale).round() as u32).max(1);
+    let mut dst = vec![0u8; (dw * dh * 4) as usize];
+    for y in 0..dh {
+        let y0 = (y * h) / dh;
+        let y1 = (((y + 1) * h) / dh).max(y0 + 1).min(h);
+        for x in 0..dw {
+            let x0 = (x * w) / dw;
+            let x1 = (((x + 1) * w) / dw).max(x0 + 1).min(w);
+            let mut sum = [0u32; 4];
+            let mut n = 0u32;
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let p = ((sy * w + sx) * 4) as usize;
+                    for c in 0..4 {
+                        sum[c] += u32::from(src[p + c]);
+                    }
+                    n += 1;
+                }
+            }
+            let out = ((y * dw + x) * 4) as usize;
+            for c in 0..4 {
+                dst[out + c] = (sum[c] / n) as u8;
+            }
+        }
+    }
+    (dw, dh, dst)
+}
+
+fn decode_tile(info: Info) -> TileRaw {
+    let thumb = info.thumbnail.and_then(|png| {
+        let dec = rune_codecs::png::decode_rgba8(
+            &png,
+            rune_codecs::DecodeLimits {
+                max_width: 2048,
+                max_height: 2048,
+                ..Default::default()
+            },
+        )
+        .ok()?;
+        Some(downscale_rgba(
+            dec.info.width,
+            dec.info.height,
+            &dec.pixels,
+            144,
+            96,
+        ))
+    });
+    TileRaw {
+        seconds: info.seconds,
+        material: info.material,
+        thumb,
+    }
+}
+
+impl TilePreview {
+    fn from_raw(raw: TileRaw) -> Self {
+        let thumb = raw.thumb.map(|(w, h, rgba)| {
+            let px = Pixels::new();
+            px.set(w, h, rgba);
+            (px, w as f32 / h.max(1) as f32)
+        });
+        Self {
+            seconds: raw.seconds,
+            material: raw.material,
+            thumb,
+        }
+    }
+}
+
+type TileBatch = (u64, Vec<(usize, PathBuf)>);
+type TileResult = (u64, usize, TileRaw);
+
+fn tile_worker(
+    wake: impl Fn() + Send + 'static,
+) -> (mpsc::Sender<TileBatch>, mpsc::Receiver<TileResult>) {
+    let (req_tx, req_rx) = mpsc::channel::<TileBatch>();
+    let (res_tx, res_rx) = mpsc::channel::<TileResult>();
+    std::thread::spawn(move || {
+        let mut pending: Option<TileBatch> = None;
+        'outer: loop {
+            let Some((gen_id, jobs)) = pending.take().or_else(|| req_rx.recv().ok()) else {
+                break;
+            };
+            // Always jump to the newest directory scan if another arrived.
+            let (gen_id, jobs) = req_rx.try_iter().last().unwrap_or((gen_id, jobs));
+            for (idx, path) in jobs {
+                if let Ok(newer) = req_rx.try_recv() {
+                    pending = Some(newer);
+                    continue 'outer;
+                }
+                if let Ok(info) = gcode::inspect(&path) {
+                    if res_tx.send((gen_id, idx, decode_tile(info))).is_ok() {
+                        wake();
+                    }
+                }
+            }
+        }
+    });
+    (req_tx, res_rx)
+}
+
 type PreviewResult = Result<Preview, String>;
 type Request = (PathBuf, mpsc::Sender<PreviewResult>);
 
@@ -121,6 +242,7 @@ pub struct State {
     pub waiting_for_storage: bool,
     pub dir: PathBuf,
     pub files: Vec<Entry>,
+    pub tiles: Vec<Option<TilePreview>>,
     pub selected: Option<usize>,
     pub batch_mode: bool,
     pub batch_sel: Vec<usize>,
@@ -130,6 +252,9 @@ pub struct State {
     pub error: Option<String>,
     previews: mpsc::Sender<Request>,
     loading: Option<Receiver<PreviewResult>>,
+    tile_req: mpsc::Sender<TileBatch>,
+    tile_rx: Receiver<TileResult>,
+    tile_gen: u64,
     #[cfg(feature = "machine")]
     commands: mpsc::Sender<Command>,
     #[cfg(feature = "machine")]
@@ -183,6 +308,7 @@ impl State {
     }
     pub fn with_wake(wake: impl Fn() + Clone + Send + 'static) -> Self {
         let previews = preview_worker(wake.clone());
+        let (tile_req, tile_rx) = tile_worker(wake.clone());
         #[cfg(feature = "machine")]
         let (commands, updates) = {
             let (commands, rx) = mpsc::channel();
@@ -245,6 +371,7 @@ impl State {
             waiting_for_storage: false,
             dir: Default::default(),
             files: vec![],
+            tiles: vec![],
             selected: None,
             batch_mode: false,
             batch_sel: vec![],
@@ -254,6 +381,9 @@ impl State {
             error: None,
             previews,
             loading: None,
+            tile_req,
+            tile_rx,
+            tile_gen: 0,
             #[cfg(feature = "machine")]
             commands,
             #[cfg(feature = "machine")]
@@ -283,19 +413,32 @@ impl State {
         self.error = None;
         self.ratio = None;
         self.waiting_for_storage = !usb && !local_storage_ready();
+        self.tile_gen = self.tile_gen.wrapping_add(1);
         if self.waiting_for_storage {
             self.files.clear();
+            self.tiles.clear();
             return;
         }
         let root = library(usb);
         #[cfg(not(feature = "machine"))]
         if !usb && !root.exists() {
             self.files = crate::simulator::examples();
+            self.tiles = self
+                .files
+                .iter()
+                .enumerate()
+                .map(|(i, e)| {
+                    Some(TilePreview::from_raw(decode_tile(
+                        crate::simulator::example(i, &e.name),
+                    )))
+                })
+                .collect();
             self.select(0);
             return;
         }
         if !usb && let Err(e) = std::fs::create_dir_all(&root) {
             self.files.clear();
+            self.tiles.clear();
             self.error = Some(e.to_string());
             return;
         }
@@ -306,6 +449,19 @@ impl State {
             ));
             vec![]
         });
+        self.tiles = (0..self.files.len()).map(|_| None).collect();
+        // Cap background thumbnail decoding to 24 files so the 1024×1024 GLES image atlas stays on 1 page.
+        let jobs: Vec<(usize, PathBuf)> = self
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| !e.folder && e.path.is_absolute())
+            .take(24)
+            .map(|(i, e)| (i, e.path.clone()))
+            .collect();
+        if !jobs.is_empty() {
+            let _ = self.tile_req.send((self.tile_gen, jobs));
+        }
         if let Some(first) = self.files.iter().position(|e| !e.folder) {
             self.select(first);
         }
@@ -395,6 +551,9 @@ impl State {
                 }
             }
             self.files.remove(i);
+            if i < self.tiles.len() {
+                self.tiles.remove(i);
+            }
         }
         self.batch_mode = false;
         if let Some(err) = failed {
@@ -583,7 +742,11 @@ impl State {
                 self.modal = None;
                 self.send(Command::Stop);
             }
-            HoldAction::Home => self.send(Command::Home),
+            HoldAction::Home => {
+                if self.status.ready() {
+                    self.send(Command::Home);
+                }
+            }
             HoldAction::DeleteSelected => self.delete_selected_files(),
             HoldAction::ClearOsk => {
                 if let Some(osk) = &mut self.osk {
@@ -702,6 +865,14 @@ impl State {
                 tx.wake_after(Duration::from_millis(250));
             }
         }
+        while let Ok((gen_id, idx, raw)) = self.tile_rx.try_recv() {
+            if gen_id == self.tile_gen
+                && let Some(slot) = self.tiles.get_mut(idx)
+            {
+                *slot = Some(TilePreview::from_raw(raw));
+                dirty = true;
+            }
+        }
         if let Some(rx) = &self.loading {
             match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => {
@@ -770,6 +941,8 @@ impl State {
 }
 pub fn start() {
     App::new(AppSpec {
+        fonts: &[MONO_BOLD],
+        families: ("Inter", "IBM Plex Mono"),
         poll: Some(State::poll),
         min_size: Some((1280., 800.)),
         ..AppSpec::new("Artisan Panel", (1280., 800.), State::new, view::view)
@@ -807,6 +980,8 @@ mod tests {
     fn screens_use_only_gles_supported_instances() {
         use rune::render::Kind;
         let mut rt = Runtime::new(State::new(), view::view, (1280., 800.), Env::new(true, 1.));
+        rt.text.add_font_bytes(MONO_BOLD);
+        rt.text.set_families("Inter", "IBM Plex Mono");
         rt.set_spatial_nodes_enabled(false);
         rt.poll = Some(State::poll);
         rt.frame(0.016);

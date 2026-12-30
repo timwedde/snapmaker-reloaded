@@ -335,6 +335,7 @@ pub(super) fn key_box_with(
         face_el = face_el
             .group_press()
             .press_offset(0., press_drop)
+            .press_brightness(0.97)
             .press_motion(TE_KEY_DOWN, TE_KEY_UP);
     }
 
@@ -617,7 +618,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             | Phase::Stopped
             | Phase::Failed
     ) {
-        printing::job(s, t).key(format!("job-{:?}-{}", s.status.phase, s.dark))
+        let done = matches!(
+            s.status.phase,
+            Phase::Complete | Phase::Stopped | Phase::Failed
+        );
+        printing::job(s, t).key(format!("job-{done}-{}", s.dark))
     } else {
         calibrate::calibrate(s, t, FULL_W, FULL_H)
             .key(format!("cal-{}-{:?}-{}", s.setup, s.status.phase, s.dark))

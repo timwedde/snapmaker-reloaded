@@ -13,6 +13,7 @@ pub struct Entry {
     pub folder: bool,
     pub size: u64,
     pub modified: Option<std::time::SystemTime>,
+    pub children: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -62,12 +63,33 @@ pub fn entries(root: &Path, dir: &Path) -> Result<Vec<Entry>, String> {
         let kind = item.file_type().map_err(error)?;
         if !name.starts_with('.') && (kind.is_dir() || (kind.is_file() && fdm(&item.path()))) {
             let meta = item.metadata().ok();
+            let children = kind.is_dir().then(|| {
+                item.path()
+                    .read_dir()
+                    .ok()
+                    .map(|rd| {
+                        rd.flatten()
+                            .filter(|c| {
+                                let hidden = c
+                                    .file_name()
+                                    .to_str()
+                                    .is_none_or(|n| n.starts_with('.'));
+                                !hidden
+                                    && c.file_type().is_ok_and(|ft| {
+                                        ft.is_dir() || (ft.is_file() && fdm(&c.path()))
+                                    })
+                            })
+                            .count()
+                    })
+                    .unwrap_or(0)
+            });
             items.push(Entry {
                 name,
                 path: item.path(),
                 folder: kind.is_dir(),
                 size: meta.as_ref().map_or(0, |m| m.len()),
                 modified: meta.and_then(|m| m.modified().ok()),
+                children,
             });
         }
     }

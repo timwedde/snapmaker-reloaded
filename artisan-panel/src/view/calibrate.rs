@@ -77,42 +77,36 @@ impl Heights<'_> {
 
     fn surface(&self) -> El {
         let Mesh { nx, ny, heights } = self.mesh;
-        let project = |x: usize, y: usize| {
-            let i = y * nx + x;
-            let fx = x as f32 / (nx - 1) as f32;
-            let fy = 1. - y as f32 / (ny - 1) as f32;
+        let project = |i: usize| {
+            let x = (i % nx) as f32 / (nx - 1) as f32;
+            let y = 1. - (i / nx) as f32 / (ny - 1) as f32;
             let z = (heights[i] - self.low) / (self.high - self.low).max(0.05);
-            [310. + (fx - fy) * 250., 160. + (fx + fy) * 130. - z * 110.]
+            [310. + (x - y) * 260., 155. + (x + y) * 132. - z * 115.]
         };
-        let mut shape = Shape::new()
-            .view_box(620., 470.)
-            .fill(
-                [[60., 290.], [310., 160.], [560., 290.], [310., 420.]],
-                c(0x12141a),
-            )
-            .stroke_svg(
-                "M60 290L310 160L560 290L310 420Z",
-                2.5,
-                LineCap::Round,
-                c(0x3a404d),
-            );
-        for y in (0..ny - 1).rev() {
-            for x in 0..nx - 1 {
-                let avg = (heights[y * nx + x]
-                    + heights[y * nx + x + 1]
-                    + heights[(y + 1) * nx + x + 1]
-                    + heights[(y + 1) * nx + x])
-                    * 0.25;
-                let quad = [
-                    project(x, y),
-                    project(x + 1, y),
-                    project(x + 1, y + 1),
-                    project(x, y + 1),
-                ];
-                shape = shape
-                    .fill(quad, c(self.color(avg)))
-                    .stroke([quad[0], quad[1], quad[2], quad[3], quad[0]], 1.6, c(0x0b0c0e));
+        let mut shape = Shape::new().view_box(620., 470.).stroke_svg(
+            "M50 315L310 183L570 315L310 447Z",
+            3.,
+            LineCap::Round,
+            c(0x3a404d),
+        );
+        for (i, &height) in heights.iter().enumerate() {
+            let p = project(i);
+            let ink = c(self.color(height));
+            for j in [i + 1, i + nx] {
+                if j >= heights.len() || (j == i + 1 && j % nx == 0) {
+                    continue;
+                }
+                let q = project(j);
+                let mid = [(p[0] + q[0]) / 2., (p[1] + q[1]) / 2.];
+                shape = shape.line(p, mid, 4., LineCap::Round, ink).line(
+                    mid,
+                    q,
+                    4.,
+                    LineCap::Round,
+                    c(self.color(heights[j])),
+                );
             }
+            shape = shape.rounded_rect([p[0] - 6., p[1] - 6., 12., 12.], 6., ink);
         }
         canvas(shape).size(620., 470.)
     }
@@ -744,7 +738,7 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                             .center_y()
                             .child(label("Range", 21., 600., t.oled_dim))
                             .child(spacer())
-                            .child(label(format!("{:.3} mm", high - low), 30., 800., t.oled_ink)),
+                            .child(mono(format!("{:.3} mm", high - low), 28., 700., t.oled_ink)),
                     )
                     .child(oled_rule(t))
                     .child(
@@ -753,7 +747,7 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                             .center_y()
                             .child(label("Lowest", 21., 600., t.oled_dim))
                             .child(spacer())
-                            .child(label(format!("{low:.3} mm"), 24., 750., BLUE)),
+                            .child(mono(format!("{low:.3} mm"), 23., 700., BLUE)),
                     )
                     .child(
                         row()
@@ -761,7 +755,7 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                             .center_y()
                             .child(label("Highest", 21., 600., t.oled_dim))
                             .child(spacer())
-                            .child(label(format!("{high:.3} mm"), 24., 750., ORANGE)),
+                            .child(mono(format!("{high:.3} mm"), 23., 700., ORANGE)),
                     );
 
                 right = right.child(mode_bar).child(stats_oled);

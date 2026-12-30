@@ -181,7 +181,7 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                             .w_full()
                             .grow(1.)
                             .center()
-                            .child(label(format!("{value:+.2} mm"), 58., 800., BLUE)),
+                            .child(mono(format!("{value:+.2} mm"), 56., 700., BLUE)),
                     ),
             )
             .child(steps)
@@ -259,14 +259,14 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                                     )),
                             )
                             .child(spacer())
-                            .child(label(
+                            .child(mono(
                                 if s.draft == 0 {
                                     "Off".into()
                                 } else {
                                     format!("{}°", s.draft)
                                 },
                                 48.,
-                                800.,
+                                700.,
                                 if over { ORANGE } else { t.oled_ink },
                             )),
                     ),
@@ -372,10 +372,10 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                                     .child(label("Range 50–80 °C", 16., 550., t.oled_dim)),
                             )
                             .child(spacer())
-                            .child(label(
+                            .child(mono(
                                 format!("{}°", s.draft),
                                 48.,
-                                800.,
+                                700.,
                                 if over { ORANGE } else { t.oled_ink },
                             )),
                     ),

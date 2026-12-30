@@ -24,7 +24,7 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .center_y()
                 .child(mono(name, 26., 700., BLUE))
                 .child(spacer())
-                .child(label(value, 54., 800., t.oled_ink)),
+                .child(mono(value, 52., 700., t.oled_ink)),
         );
         if axis < 2 {
             axes = axes.child(oled_rule(t));
@@ -80,7 +80,7 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
             } else {
                 KeyStyle::Blue
             },
-            ready,
+            s.status.connected && !s.status.read_only,
         ));
 
     // Top step bar (0.1, 1, 10, 100 mm)
@@ -276,10 +276,10 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
                     .w_full()
                     .items_baseline()
                     .gap(12.)
-                    .child(label(
+                    .child(mono(
                         reading,
-                        78.,
-                        800.,
+                        76.,
+                        700.,
                         if is_sel { t.oled_ink } else { 0x7e8490 },
                     ))
                     .child(mono(goal, 24., 600., t.oled_dim)),

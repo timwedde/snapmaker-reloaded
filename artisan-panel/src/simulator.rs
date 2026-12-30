@@ -27,6 +27,7 @@ pub fn examples() -> Vec<Entry> {
                 folder: false,
                 size: *size,
                 modified: now.checked_sub(Duration::from_secs((i as u64 + 1) * 14_400)),
+                children: None,
             }
         })
         .collect()
@@ -100,7 +101,9 @@ impl Simulation {
             }
             Target { heater, celsius } => {
                 s.targets[heater] = celsius;
-                s.actual[heater] = celsius.max(24) as f32
+                // Apply actual temp on the next poll tick so the heat bar glides smoothly
+                // after modal dismissal instead of snapping in the instant close commit.
+                self.schedule(24);
             }
             LiveZ { tool, mm } => s.offsets[tool] = mm,
             Start {
@@ -230,6 +233,12 @@ impl Simulation {
                 self.schedule(1500)
             }
             MeasuringRight => s.phase = ZReady,
+            Idle => {
+                s.busy = false;
+                for i in 0..3 {
+                    s.actual[i] = s.targets[i].max(24) as f32;
+                }
+            }
             _ => s.busy = false,
         }
         if let Some(at) = self.next {

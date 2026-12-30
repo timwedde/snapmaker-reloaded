@@ -3,7 +3,7 @@ use crate::{
     app::{HoldAction, Modal, OskField},
     machine::{Command, Phase},
 };
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 fn time(seconds: u32) -> String {
     let seconds = if seconds >= 3600 {
@@ -88,7 +88,7 @@ fn metric_col(w: f32, k: &str, v: impl Into<String>, k_rgb: u32, v_rgb: u32) -> 
         .w(w)
         .gap(4.)
         .child(mono(k, 12., 600., k_rgb))
-        .child(label(v, 21., 800., v_rgb).w(w).elide_middle())
+        .child(mono(v, 20., 700., v_rgb).w(w).elide_middle())
 }
 
 pub(super) fn files(s: &State, t: Theme) -> El {
@@ -222,11 +222,16 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                 let enabled = !(s.batch_mode && entry.folder);
                 let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
 
-                let mut thumb = el()
-                    .size(tile_w - 24., 94.)
-                    .radius(10.)
-                    .fill(c(t.tile_thumb))
-                    .child(row().w_full().h_full().center().child(icon(
+                let tile_info = s.tiles.get(i).and_then(|t| t.as_ref());
+                let thumb_w = tile_w - 24.;
+                let thumb_h = 94.;
+                let thumb_inner = if let Some((px, ratio)) =
+                    tile_info.and_then(|ti| ti.thumb.as_ref())
+                {
+                    let tw = (thumb_w - 8.).min((thumb_h - 8.) * *ratio);
+                    el().size(tw, tw / *ratio).pixels(px)
+                } else {
+                    icon(
                         if entry.folder { FOLDER } else { LAYERS },
                         42.,
                         if entry.folder {
@@ -236,11 +241,17 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                         } else {
                             t.oled_dim
                         },
-                    )));
+                    )
+                };
+                let mut thumb = el()
+                    .size(thumb_w, thumb_h)
+                    .radius(10.)
+                    .fill(c(t.tile_thumb))
+                    .child(row().w_full().h_full().center().child(thumb_inner));
                 if s.batch_mode && !entry.folder {
                     thumb = thumb.child(
                         row()
-                            .absolute(tile_w - 24. - 36., 8.)
+                            .absolute(thumb_w - 36., 8.)
                             .size(28., 28.)
                             .radius(7.)
                             .center()
@@ -251,7 +262,18 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                 }
 
                 let meta_text = if entry.folder {
-                    "FOLDER".into()
+                    match entry.children {
+                        Some(1) => "FOLDER · 1 FILE".into(),
+                        Some(n) => format!("FOLDER · {n} FILES"),
+                        None => "FOLDER".into(),
+                    }
+                } else if let Some(ti) = tile_info {
+                    match (ti.seconds, ti.material.as_deref()) {
+                        (Some(sec), Some(mat)) => format!("{} · {mat}", time(sec)),
+                        (Some(sec), None) => time(sec),
+                        (None, Some(mat)) => mat.to_owned(),
+                        (None, None) => format_size(entry.size),
+                    }
                 } else {
                     format_size(entry.size)
                 };
@@ -266,7 +288,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                                     .w(tile_w - 48.)
                                     .elide_middle(),
                             )
-                            .child(label(meta_text, 13., 600., sub_ink)),
+                            .child(mono(meta_text, 12., 600., sub_ink).w(tile_w - 48.).elide_middle()),
                     )
                     .child(spacer());
                 if !s.batch_mode && sel {
@@ -284,10 +306,12 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                         }
                     });
                     if !s.batch_mode && !entry.folder {
-                        tile = tile.on_long_press(move |s: &mut State, _, tx: &mut Tx| {
-                            s.enter_batch(i);
-                            tx.instant();
-                        });
+                        tile = tile
+                            .long_press_delay(Duration::from_millis(420))
+                            .on_long_press(move |s: &mut State, _, tx: &mut Tx| {
+                                s.enter_batch(i);
+                                tx.instant();
+                            });
                     }
                 }
                 line = line.child(tile);
@@ -755,14 +779,14 @@ pub(super) fn job(s: &State, t: Theme) -> El {
             row()
                 .w_full()
                 .items_end()
-                .child(label(format!("{pct:.0}%"), 78., 800., t.oled_ink))
+                .child(mono(format!("{pct:.0}%"), 76., 700., t.oled_ink))
                 .child(spacer())
                 .child(
                     col()
                         .items_end()
                         .pb(10.)
                         .gap(4.)
-                        .child(label(rem_text, 24., 750., t.oled_ink))
+                        .child(mono(rem_text, 24., 700., t.oled_ink))
                         .child(mono(
                             format!("Elapsed {}", time(st.elapsed)),
                             15.,
