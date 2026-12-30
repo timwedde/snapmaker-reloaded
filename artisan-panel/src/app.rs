@@ -386,9 +386,11 @@ pub struct State {
     pub files: Vec<Entry>,
     pub tiles: BTreeMap<usize, TilePreview>,
     pub selected: Option<usize>,
+    preview_deadline: Option<Instant>,
     pub batch_mode: bool,
     pub batch_sel: Vec<usize>,
     pub info: Option<Info>,
+    pub previous_info: Option<Info>,
     pub preview: Pixels,
     pub ratio: Option<f32>,
     pub error: Option<String>,
@@ -565,9 +567,11 @@ impl State {
             files: vec![],
             tiles: BTreeMap::new(),
             selected: None,
+            preview_deadline: None,
             batch_mode: false,
             batch_sel: Vec::new(),
             info: None,
+            previous_info: None,
             preview: Pixels::new(),
             ratio: None,
             error: None,
@@ -625,6 +629,7 @@ impl State {
         self.batch_mode = false;
         self.batch_sel.clear();
         self.info = None;
+        self.previous_info = None;
         self.error = None;
         self.ratio = None;
         self.tile_gen = self.tile_gen.wrapping_add(1);
@@ -678,6 +683,14 @@ impl State {
         });
     }
 
+    pub fn preview_pending(&self) -> bool {
+        self.previews.pending.is_some()
+    }
+
+    pub fn show_loading(&self) -> bool {
+        self.preview_pending() && self.preview_deadline.is_none()
+    }
+
     pub fn select(&mut self, i: usize) {
         if self.status.busy {
             return;
@@ -689,9 +702,12 @@ impl State {
             self.browse(self.usb, self.dir.join(&file.name));
             return;
         }
+        // Keep the last complete preview visible until the latest read finishes.
+        if let Some(info) = self.info.take() {
+            self.previous_info = Some(info);
+        }
         self.selected = Some(i);
-        self.info = None;
-        self.ratio = None;
+        self.preview_deadline = Some(Instant::now() + Duration::from_millis(150));
         self.hold = None;
         self.previews.request((i, file.path.clone()));
     }
@@ -785,6 +801,7 @@ impl State {
         self.batch_mode = false;
         self.selected = None;
         self.info = None;
+        self.previous_info = None;
         self.ratio = None;
         if let Some(first) = self.file_indices().next() {
             self.select(first);
@@ -956,6 +973,9 @@ impl State {
         }
     }
     pub fn set_hold(&mut self, action: HoldAction, pressing: bool, tx: &mut Tx) {
+        if pressing && action == HoldAction::StartPrint && self.preview_pending() {
+            return;
+        }
         if pressing {
             self.hold = Some((action, Instant::now()));
             tx.wake_after(Duration::from_millis(16));
@@ -1000,6 +1020,7 @@ impl State {
         }
     }
     fn set_info(&mut self, Preview { info, image }: Preview) {
+        self.ratio = None;
         if let Some(img) = image {
             self.ratio = Some(img.info.width as f32 / img.info.height as f32);
             self.preview
@@ -1197,6 +1218,7 @@ impl State {
             dirty = true;
         }
         if let Some(result) = self.previews.take() {
+            self.previous_info = None;
             dirty = true;
             match result {
                 Ok((preview, tile)) => {
@@ -1209,8 +1231,19 @@ impl State {
                 }
                 Err(e) => {
                     self.selected = None;
+                    self.ratio = None;
                     self.error = Some(e)
                 }
+            }
+        } else if self.preview_pending()
+            && let Some(deadline) = self.preview_deadline
+        {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                self.preview_deadline = None;
+                dirty = true;
+            } else {
+                tx.wake_after(remaining);
             }
         }
         while let Ok((generation, idx, tile)) = self.tile_rx.try_recv() {
@@ -1419,8 +1452,16 @@ mod tests {
         });
         state.listing.pending = None;
         state.files = gcode::entries(dir.path(), std::path::Path::new("")).unwrap();
+        state.set_info(Preview::decode(crate::simulator::example(
+            0,
+            "previous.gcode",
+        )));
         state.select(0);
         state.select(1);
+        assert!(state.info.is_none() && state.ratio.is_some());
+        assert_eq!(state.previous_info.as_ref().unwrap().name, "previous.gcode");
+        state.fire_hold(HoldAction::StartPrint);
+        assert_eq!(state.status.phase, Phase::Idle);
         let mut rt = Runtime::new(state, view::view, (1280., 800.), Env::new(true, 1.));
         rt.poll = Some(State::poll);
         while rt.state.previews.pending.is_some() {
@@ -1428,6 +1469,7 @@ mod tests {
             rt.frame(0.016);
         }
         assert_eq!(rt.state.info.as_ref().unwrap().name, "b.gcode");
+        assert!(rt.state.ratio.is_none() && rt.state.previous_info.is_none());
         assert!(rt.state.error.is_none());
     }
 

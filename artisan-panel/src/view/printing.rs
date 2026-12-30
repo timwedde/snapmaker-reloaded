@@ -63,12 +63,10 @@ fn preview_box(s: &State, t: Theme, w: f32, h: f32) -> El {
     if let Some(r) = s.ratio {
         let width = (w - 24.).min((h - 16.) * r);
         area = area.child(el().size(width, width / r).pixels(&s.preview));
-    } else {
+    } else if s.info.is_some() || s.previous_info.is_some() || s.selected.is_none() {
         area = area.gap(14.).child(icon(LAYERS, 76., ORANGE)).child(label(
-            if s.info.is_some() {
+            if s.selected.is_some() {
                 "No preview in file"
-            } else if s.selected.is_some() {
-                "Reading G-code…"
             } else {
                 "Select a G-code file"
             },
@@ -490,13 +488,26 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                     )
                 }),
         )
-    } else if let Some(info) = &s.info {
+    } else if let Some(entry) = s.selected.and_then(|i| s.files.get(i)) {
+        // Reserve the same panel and controls even for the first read.
+        let initial;
+        let info = if let Some(info) = s.info.as_ref().or(s.previous_info.as_ref()) {
+            info
+        } else {
+            initial = crate::gcode::Info {
+                name: entry.name.clone(),
+                revision: (entry.size, entry.modified),
+                ..Default::default()
+            };
+            &initial
+        };
         let oled_h = BODY_H - 124. - 14.;
-        let entry = s.selected.and_then(|i| s.files.get(i));
-        let size_str = entry.map_or_else(|| "—".into(), |e| format_size(e.size));
-        let mod_str = entry.map_or_else(String::new, |e| format_modified(e.modified));
+        let size_str = format_size(info.revision.0);
+        let mod_str = format_modified(info.revision.1);
         let mat = info.material.as_deref().unwrap_or("FDM");
-        let head_right = if info.dual {
+        let head_right = if s.info.is_none() && s.previous_info.is_none() {
+            String::new()
+        } else if info.dual {
             format!("{mat} · DUAL NOZZLE")
         } else {
             format!("{mat} · SINGLE NOZZLE")
@@ -515,7 +526,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                 row()
                     .w_full()
                     .child(
-                        mono(display_name(s).to_ascii_uppercase(), 14., 600., t.oled_dim)
+                        mono(strip_ext(&info.name).to_ascii_uppercase(), 14., 600., t.oled_dim)
                             .w(right_w - 280.)
                             .elide_middle(),
                     )
@@ -606,13 +617,15 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                     t.dim,
                 )),
         );
-        let zone_btn = if whole_limited {
+        let zone_btn = if whole_limited || s.preview_pending() {
             zone_box
         } else {
             tap(zone_box, "toggle-zone", State::toggle_whole_bed)
         };
 
-        let start_title = if s.status.read_only {
+        let start_title = if s.show_loading() {
+            "Reading G-code…"
+        } else if s.status.read_only {
             "Controls locked"
         } else if s.status.busy {
             "Preparing…"
@@ -630,7 +643,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
             print_w,
             124.,
             KeyStyle::Orange,
-            s.status.connected && !s.status.busy,
+            s.status.connected && !s.status.busy && !s.show_loading(),
         );
 
         col()

@@ -75,6 +75,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Keep the file preview and controls in place while the next G-code file loads. Printing stays locked until the selection is ready.
 - Make hold progress visible on dark buttons, including Home after homing.
 - Keep Home visually steady while jogging and block homing until motion finishes.
 - Show sample jobs in the desktop simulator when the default Gcode folder is empty.
