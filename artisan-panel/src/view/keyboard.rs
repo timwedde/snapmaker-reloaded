@@ -1,6 +1,36 @@
 use super::*;
 use crate::app::HoldAction;
 
+fn osk_key(
+    t: Theme,
+    id: impl Into<String>,
+    title: impl Into<String>,
+    font_size: f32,
+    w: f32,
+    h: f32,
+    style: KeyStyle,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let (_, _, _, ink, _) = style.colors(t, enabled);
+    let box_el = key_box_with(
+        t,
+        w,
+        h,
+        13.,
+        5.,
+        style,
+        enabled,
+        true,
+        row().center().child(label(title, font_size, 750., ink)),
+    );
+    if enabled {
+        tap(box_el, id, action)
+    } else {
+        box_el
+    }
+}
+
 pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
     let osk = s.osk.as_ref()?;
     let deck_w = FULL_W;
@@ -37,7 +67,7 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
         osk.value.clone()
     };
 
-    let top_h = 100.;
+    let top_h = 104.;
     let clear_w = 166.;
     let input_oled = oled(t, inner_w - clear_w - 12., top_h)
         .padding(16.)
@@ -54,7 +84,7 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
                 .w_full()
                 .center_y()
                 .gap(4.)
-                .child(label(shown, 32., 750., t.oled_ink).elide_middle())
+                .child(mono(shown, 32., 700., t.oled_ink).elide_middle())
                 .child(el().size(3., 34.).radius(1.5).fill(c(ORANGE))),
         );
 
@@ -82,10 +112,11 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
         for &k in keys {
             let text_val = ch(k);
             let insert = text_val.clone();
-            r = r.child(key_button(
+            r = r.child(osk_key(
                 t,
                 format!("osk-{k}-{}", osk.symbols),
                 text_val,
+                27.,
                 kw,
                 key_h,
                 KeyStyle::Normal,
@@ -126,7 +157,7 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
             .child(icon("M12 4L4 13H9V20H15V13H20Z", 26., lm_ink)),
     };
     let left_mod = tap(
-        key_box(t, mod_w, key_h, left_mod_style, true, left_mod_face),
+        key_box_with(t, mod_w, key_h, 13., 5., left_mod_style, true, true, left_mod_face),
         "osk-shift",
         |s| {
             if let Some(o) = &mut s.osk {
@@ -142,10 +173,11 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
     for &k in r2_keys {
         let text_val = ch(k);
         let insert = text_val.clone();
-        row2 = row2.child(key_button(
+        row2 = row2.child(osk_key(
             t,
             format!("osk2-{k}-{}", osk.symbols),
             text_val,
+            27.,
             r2_kw,
             key_h,
             KeyStyle::Normal,
@@ -164,11 +196,14 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
     }
     let (_, _, _, bsp_ink, _) = KeyStyle::Dark.colors(t, true);
     row2 = row2.child(tap(
-        key_box(
+        key_box_with(
             t,
             mod_w,
             key_h,
+            13.,
+            5.,
             KeyStyle::Dark,
+            true,
             true,
             row().center().child(label("⌫", 28., 750., bsp_ink)),
         ),
@@ -187,10 +222,11 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
     let row3 = row()
         .w_full()
         .gap(gap)
-        .child(key_button(
+        .child(osk_key(
             t,
             "osk-sym",
             if osk.symbols > 0 { "ABC" } else { "123" },
+            23.,
             sym_w,
             key_h,
             KeyStyle::Dark,
@@ -201,10 +237,11 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
                 }
             },
         ))
-        .child(key_button(
+        .child(osk_key(
             t,
             "osk-space",
             "Space",
+            23.,
             space_w,
             key_h,
             KeyStyle::Normal,
@@ -217,10 +254,11 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
                 }
             },
         ))
-        .child(key_button(
+        .child(osk_key(
             t,
             "osk-done",
             "Done",
+            23.,
             done_w,
             key_h,
             KeyStyle::Orange,

@@ -151,6 +151,7 @@ impl Painter {
                             Kind::Rect
                                 | Kind::Shadow
                                 | Kind::Glyph
+                                | Kind::Inset
                                 | Kind::Segment
                                 | Kind::Triangle
                                 | Kind::Image

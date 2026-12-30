@@ -556,8 +556,8 @@ impl State {
             tx.wake_after(Duration::from_millis(16));
         } else if self.hold.is_some_and(|(a, _)| a == action) {
             self.hold = None;
+            tx.instant();
         }
-        tx.instant();
     }
     fn fire_hold(&mut self, action: HoldAction) {
         match action {
@@ -839,14 +839,8 @@ mod tests {
                 s.open_osk(OskField::MachineName, "Machine name", "Artisan A400");
             }),
         ];
-        for (name, setup) in checks {
-            rt.update(|s, tx| {
-                setup(s);
-                tx.instant();
-            });
-            rt.frame(0.016);
-            let bad = rt
-                .instances
+        let unsupported = |instances: &[rune::render::Instance]| {
+            instances
                 .iter()
                 .filter(|item| {
                     item.spatial_id() != 0
@@ -856,13 +850,22 @@ mod tests {
                                 Kind::Rect
                                     | Kind::Shadow
                                     | Kind::Glyph
+                                    | Kind::Inset
                                     | Kind::Segment
                                     | Kind::Triangle
                                     | Kind::Image
                             )
                         )
                 })
-                .count();
+                .count()
+        };
+        for (name, setup) in checks {
+            rt.update(|s, tx| {
+                setup(s);
+                tx.instant();
+            });
+            rt.frame(0.016);
+            let bad = unsupported(&rt.instances);
             assert_eq!(bad, 0, "screen {name} emitted {bad} unsupported GLES instances");
         }
 
@@ -882,52 +885,10 @@ mod tests {
         });
         rt.touch(1, rune::TouchPhase::Started, 120., 660., 0.02);
         rt.frame(0.05);
-        let bad_anim = rt
-            .instances
-            .iter()
-            .filter(|item| {
-                item.spatial_id() != 0
-                    || !matches!(
-                        item.kind(),
-                        Some(
-                            Kind::Rect
-                                | Kind::Shadow
-                                | Kind::Glyph
-                                | Kind::Segment
-                                | Kind::Triangle
-                                | Kind::Image
-                        )
-                    )
-            })
-            .count();
-        assert_eq!(
-            bad_anim, 0,
-            "mid-animation frame emitted {bad_anim} unsupported GLES instances"
-        );
+        assert_eq!(unsupported(&rt.instances), 0, "mid-animation frame emitted unsupported GLES instances");
         rt.touch(1, rune::TouchPhase::Ended, 120., 660., 0.06);
         rt.frame(0.016);
-        let bad_modal = rt
-            .instances
-            .iter()
-            .filter(|item| {
-                item.spatial_id() != 0
-                    || !matches!(
-                        item.kind(),
-                        Some(
-                            Kind::Rect
-                                | Kind::Shadow
-                                | Kind::Glyph
-                                | Kind::Segment
-                                | Kind::Triangle
-                                | Kind::Image
-                        )
-                    )
-            })
-            .count();
-        assert_eq!(
-            bad_modal, 0,
-            "tapping into modal emitted {bad_modal} unsupported GLES instances"
-        );
+        assert_eq!(unsupported(&rt.instances), 0, "tapping into modal emitted unsupported GLES instances");
         rt.update(|s, tx| {
             s.modal = None;
             tx.instant();

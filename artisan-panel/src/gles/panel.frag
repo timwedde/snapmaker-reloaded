@@ -141,6 +141,21 @@ void main() {
             coverage = texelFetch(masks, ivec2(source.xy + floor(local)), 0).r;
         }
         color = ink * (style.w == 1.0 ? coverage : pow(coverage, style.w));
+    } else if (style.y == 3.0) {
+        vec2 halfSize = box.zw * 0.5;
+        vec2 q = local - halfSize;
+        float spread = style.x;
+        vec2 ih = max(halfSize - spread, vec2(0.0));
+        vec2 qs = q - source.xy;
+        vec4 r4 = max(abs(corners) - spread, vec4(0.0));
+        float lit;
+        if (style.z < 0.3) {
+            lit = clamp(0.5 - sdRounded(qs, ih, r4), 0.0, 1.0);
+        } else {
+            lit = shadowBox(qs, ih, style.z, min(r4, vec4(min(ih.x, ih.y))));
+        }
+        float outer = clamp(0.5 - sdRounded(q, halfSize, corners), 0.0, 1.0);
+        color = ink * (outer * (1.0 - clamp(lit, 0.0, 1.0)));
     } else if (style.y == 5.0) {
         color = ink * clamp(0.5 - stroke(pixel), 0.0, 1.0);
     } else if (style.y == 6.0) {

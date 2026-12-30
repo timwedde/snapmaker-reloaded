@@ -169,6 +169,13 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
         .radius(20.)
         .fill(c(t.well))
         .border(1.5, c(t.seam))
+        .box_shadow(Shadow {
+            y: 2.,
+            blur: 6.,
+            color: c(0x000000).alpha(0.14),
+            inset: true,
+            ..Shadow::default()
+        })
         .center()
         .gap(36.)
         .child(xy)

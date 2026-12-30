@@ -4,13 +4,23 @@ use crate::{
     machine::JOG_SPEEDS,
 };
 
-fn setting_row(t: Theme, w: f32, title: &str, subtitle: &str, right: El) -> El {
-    key_box(
+fn setting_row(
+    t: Theme,
+    w: f32,
+    title: &str,
+    subtitle: &str,
+    interactive: bool,
+    right: El,
+) -> El {
+    key_box_with(
         t,
         w,
         92.,
+        16.,
+        4.,
         KeyStyle::Normal,
         true,
+        interactive,
         row()
             .padding(20.)
             .center_y()
@@ -108,6 +118,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     right_w,
                     "Machine name",
                     "Tap to edit with on-screen keyboard",
+                    true,
                     row()
                         .gap(12.)
                         .center_y()
@@ -156,6 +167,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                 right_w,
                 "Appearance",
                 "Bright aluminum or dark obsidian",
+                false,
                 theme_btns,
             ));
         }
@@ -184,7 +196,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                         move |s| s.set_jog_speed(group, speed),
                     ));
                 }
-                rows = rows.child(setting_row(t, right_w, title, sub, seg));
+                rows = rows.child(setting_row(t, right_w, title, sub, false, seg));
             }
         }
         2 => {
@@ -211,6 +223,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     right_w,
                     "Default leveling bed temp",
                     "Tap to adjust target (50–80 °C)",
+                    true,
                     label(format!("{} °C", s.bed_temp), 24., 800., ORANGE),
                 ),
                 "edit-def-level-temp",
@@ -226,6 +239,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     right_w,
                     "Default probe grid",
                     "Used for heated bed leveling",
+                    false,
                     grids,
                 ))
                 .child(temp_row);
@@ -244,6 +258,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                         .err()
                         .copied()
                         .unwrap_or("Play the Snapmaker animation and sound on the next boot."),
+                    current.is_ok(),
                     switch_pill(t, "startup-video", on),
                 );
                 rows = rows.child(if current.is_ok() {
@@ -267,6 +282,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     right_w,
                     "Startup video",
                     "Available on Artisan Android hardware",
+                    false,
                     switch_pill(t, "startup-video", false),
                 ));
             }
@@ -275,6 +291,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                 right_w,
                 "Panel build",
                 "Artisan Panel · TE Field · GLES 3",
+                false,
                 label("v1.0.0", 20., 700., t.dim),
             ));
         }

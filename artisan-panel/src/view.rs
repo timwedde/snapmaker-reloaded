@@ -12,8 +12,8 @@ use crate::{
     machine::Phase,
 };
 use rune::{
-    Color, Curve, Cx, Easing, El, LineCap, ScrollSpec, Shape, Tx, canvas, col, el, row, spacer,
-    text, tok::TextStyle,
+    Color, Curve, Cx, Easing, El, LineCap, ScrollSpec, Shadow, Shape, Tx, canvas, col, el, row,
+    spacer, text, tok::TextStyle,
 };
 
 const TE_EASE: Easing = Easing::cubic(0.22, 1.0, 0.36, 1.0);
@@ -45,7 +45,6 @@ pub(super) const LAYERS: &str = "M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 
 
 #[derive(Clone, Copy)]
 pub(super) struct Theme {
-    pub dark: bool,
     pub chassis: u32,
     pub well: u32,
     pub seam: u32,
@@ -60,6 +59,7 @@ pub(super) struct Theme {
     pub key: u32,
     pub key_edge: u32,
     pub key_border: u32,
+    pub key_hi: u32,
     pub pressed_bg: u32,
     pub pressed_ink: u32,
     pub pressed_dim: u32,
@@ -68,6 +68,7 @@ pub(super) struct Theme {
     pub dark_key: u32,
     pub dark_edge: u32,
     pub dark_border: u32,
+    pub dark_hi: u32,
     pub dark_ink: u32,
     pub tile_thumb: u32,
     pub stop_bg: u32,
@@ -81,7 +82,6 @@ pub(super) struct Theme {
 pub(super) fn theme(dark: bool) -> Theme {
     if dark {
         Theme {
-            dark: true,
             chassis: 0x131417,
             well: 0x0b0c0e,
             seam: 0x343842,
@@ -96,6 +96,7 @@ pub(super) fn theme(dark: bool) -> Theme {
             key: 0x2a2d34,
             key_edge: 0x07080a,
             key_border: 0x434753,
+            key_hi: 0x525766,
             pressed_bg: 0xf4f3ee,
             pressed_ink: 0x121316,
             pressed_dim: 0x555860,
@@ -104,6 +105,7 @@ pub(super) fn theme(dark: bool) -> Theme {
             dark_key: 0x3b3f4a,
             dark_edge: 0x0a0b0d,
             dark_border: 0x555b69,
+            dark_hi: 0x676e7f,
             dark_ink: 0xf6f6f2,
             tile_thumb: 0x090a0c,
             stop_bg: 0x351b1b,
@@ -115,7 +117,6 @@ pub(super) fn theme(dark: bool) -> Theme {
         }
     } else {
         Theme {
-            dark: false,
             chassis: 0xdcdbd5,
             well: 0xd0cfc8,
             seam: 0xbfbdb4,
@@ -130,6 +131,7 @@ pub(super) fn theme(dark: bool) -> Theme {
             key: 0xf4f3ee,
             key_edge: 0xb3b1a8,
             key_border: 0xc5c3ba,
+            key_hi: 0xffffff,
             pressed_bg: 0x18191c,
             pressed_ink: 0xf4f4f0,
             pressed_dim: 0xa0a4ae,
@@ -138,6 +140,7 @@ pub(super) fn theme(dark: bool) -> Theme {
             dark_key: 0x25262a,
             dark_edge: 0x111214,
             dark_border: 0x17181b,
+            dark_hi: 0x3f4148,
             dark_ink: 0xf4f4f0,
             tile_thumb: 0x121418,
             stop_bg: 0xf4f3ee,
@@ -191,6 +194,22 @@ impl KeyStyle {
             Self::Danger => (DANGER, DANGER_EDGE, DANGER_BORDER, WHITE, 0xffc7c2),
         }
     }
+
+    pub(super) fn top_highlight(self, t: Theme, enabled: bool) -> Option<Color> {
+        if !enabled {
+            return None;
+        }
+        Some(match self {
+            Self::Normal => c(t.key_hi),
+            Self::Pressed => return None,
+            Self::Dark => c(t.dark_hi),
+            Self::Orange => c(0xff8254),
+            Self::Blue => c(0x5ea4ff),
+            Self::Green => c(0x48d69c),
+            Self::Stop => c(WHITE).alpha(0.12),
+            Self::Danger => c(0xff6a5e),
+        })
+    }
 }
 
 pub(super) fn c(rgb: u32) -> Color {
@@ -235,6 +254,13 @@ pub(super) fn oled(t: Theme, w: f32, h: f32) -> El {
         .radius(18.)
         .fill(c(t.oled))
         .border(3., c(t.oled_bezel))
+        .box_shadow(Shadow {
+            y: 3.,
+            blur: 12.,
+            color: c(0x000000).alpha(0.90),
+            inset: true,
+            ..Shadow::default()
+        })
 }
 
 pub(super) fn oled_rule(t: Theme) -> El {
@@ -245,9 +271,9 @@ pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + '
     e.key(key.into())
         .role("button")
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            let before = (s.page, s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
+            let before = (s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
             action(s);
-            let after = (s.page, s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
+            let after = (s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
             if before != after {
                 tx.instant();
             } else {
@@ -256,8 +282,8 @@ pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + '
         })
 }
 
-/// Physical TE machined keycap with bottom bevel, subtle top chamfer, and crisp border.
-/// Uses flat instances only (no `.clip_rounded`) so Android GLES 3 renders every keycap natively.
+/// Physical TE machined keycap with bottom bevel, curved inset top chamfer, and crisp border.
+/// Uses flat `spatial_id == 0` instances only so Android GLES 3 renders every keycap natively.
 pub(super) fn key_box_with(
     t: Theme,
     w: f32,
@@ -266,56 +292,46 @@ pub(super) fn key_box_with(
     raised_bevel: f32,
     style: KeyStyle,
     enabled: bool,
+    interactive: bool,
     face: El,
 ) -> El {
     let (bg, edge, border, _, _) = style.colors(t, enabled);
     let pressed = style == KeyStyle::Pressed && enabled;
-    let specular = if !enabled {
-        0.0
-    } else if pressed {
-        if t.dark { 0.45 } else { 0.08 }
-    } else if t.dark {
-        match style {
-            KeyStyle::Normal | KeyStyle::Dark => 0.16,
-            KeyStyle::Stop => 0.12,
-            _ => 0.20,
-        }
-    } else {
-        match style {
-            KeyStyle::Normal | KeyStyle::Stop => 0.55,
-            KeyStyle::Dark => 0.12,
-            _ => 0.22,
-        }
-    };
-
-    let build_face = |y: f32, fh: f32| {
-        let mut f = face
-            .absolute(0., y)
-            .size(w, fh)
-            .radius(radius)
-            .fill(c(bg))
-            .border(1.5, c(border));
-        if specular > 0.0 && w > radius * 2. + 4. {
-            f = f.child(
-                el().absolute(radius, 1.5)
-                    .size(w - radius * 2., 1.)
-                    .fill(c(WHITE).alpha(specular)),
-            );
-        }
-        f
-    };
-
     let press_drop = (raised_bevel - 2.).clamp(1., 3.);
     let edge_h = (h - press_drop).max(1.);
     let face_h = (h - raised_bevel).max(1.);
     let edge_el = el()
+        .key("edge")
         .absolute(0., press_drop)
         .size(w, edge_h)
         .radius(radius)
         .fill(c(edge));
 
-    let mut face_el = build_face(if pressed { press_drop } else { 0. }, face_h);
-    if enabled && !pressed {
+    let mut face_el = face
+        .key("face")
+        .absolute(0., if pressed { press_drop } else { 0. })
+        .size(w, face_h)
+        .radius(radius)
+        .fill(c(bg))
+        .border(1.5, c(border));
+    if pressed {
+        face_el = face_el.box_shadow(Shadow {
+            y: 2.,
+            blur: 4.,
+            color: c(0x000000).alpha(0.22),
+            inset: true,
+            ..Shadow::default()
+        });
+    } else if let Some(hi) = style.top_highlight(t, enabled) {
+        face_el = face_el.box_shadow(Shadow {
+            y: 1.5,
+            blur: 0.,
+            color: hi,
+            inset: true,
+            ..Shadow::default()
+        });
+    }
+    if interactive && enabled && !pressed {
         face_el = face_el
             .group_press()
             .press_offset(0., press_drop)
@@ -323,7 +339,7 @@ pub(super) fn key_box_with(
     }
 
     let mut outer = el().size(w, h).child(edge_el).child(face_el);
-    if enabled && !pressed {
+    if interactive && enabled && !pressed {
         outer = outer.press_group();
     }
     outer
@@ -337,7 +353,7 @@ pub(super) fn key_box(
     enabled: bool,
     face: El,
 ) -> El {
-    key_box_with(t, w, h, 16., 5., style, enabled, face)
+    key_box_with(t, w, h, 16., 5., style, enabled, true, face)
 }
 
 pub(super) fn mini_key_button(
@@ -359,6 +375,7 @@ pub(super) fn mini_key_button(
         3.,
         style,
         enabled,
+        true,
         row().center().child(label(title, 19., 750., ink)),
     );
     if enabled {
@@ -448,7 +465,13 @@ pub(super) fn hold_key(
     } else {
         c(0x0b0c0e).alpha(0.24)
     };
-    let tag_text = if progress > 0.01 { "HOLDING…" } else { tag };
+    let tag_text = if progress >= 0.99 {
+        "DONE"
+    } else if progress > 0.01 {
+        "HOLDING…"
+    } else {
+        tag
+    };
     let title_size = if w <= 210. || h < 114. { 23. } else { 28. };
     let pad = if h <= 104. { 14. } else { 18. };
     let face_h = (h - 5.).max(1.);
@@ -556,19 +579,22 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 
     let body = if s.status.phase == Phase::Idle && !s.setup {
+        let page_view = match s.page {
+            0 => printing::files(s, t),
+            1 => controls::filament(s, t, FULL_W, BODY_H),
+            2 => controls::movement(s, t, FULL_W, BODY_H),
+            3 => calibrate::calibrate(s, t, FULL_W, BODY_H),
+            _ => settings::settings(s, t, FULL_W, BODY_H),
+        };
         col()
+            .key(format!("idle-shell-{}", s.dark))
             .size(FULL_W, FULL_H)
             .gap(16.)
-            .child(match s.page {
-                0 => printing::files(s, t),
-                1 => controls::filament(s, t, FULL_W, BODY_H),
-                2 => controls::movement(s, t, FULL_W, BODY_H),
-                3 => calibrate::calibrate(s, t, FULL_W, BODY_H),
-                _ => settings::settings(s, t, FULL_W, BODY_H),
-            })
-            .child(dock(s, t))
+            .child(page_view.key(format!("page-{}-{}", s.page, s.dark)))
+            .child(dock(s, t).key(format!("dock-{}", s.dark)))
     } else if !s.status.connected && s.status.phase != Phase::Idle {
         oled(t, FULL_W, FULL_H)
+            .key(format!("disconnected-{}", s.dark))
             .center()
             .gap(20.)
             .child(label("Printer disconnected", 38., 750., t.oled_ink))
@@ -591,15 +617,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             | Phase::Stopped
             | Phase::Failed
     ) {
-        printing::job(s, t)
+        printing::job(s, t).key(format!("job-{:?}-{}", s.status.phase, s.dark))
     } else {
         calibrate::calibrate(s, t, FULL_W, FULL_H)
+            .key(format!("cal-{}-{:?}-{}", s.setup, s.status.phase, s.dark))
     };
 
-    root = root.child(body.key(format!(
-        "page-{}-{}-{:?}-{}",
-        s.page, s.setup, s.status.phase, s.dark
-    )));
+    root = root.child(body);
 
     if let Some(osk) = keyboard::keyboard(s, t) {
         root = root

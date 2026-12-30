@@ -339,18 +339,18 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(label(
+                        .child(mono(
                             if setup {
                                 "HEATED BED LEVELING"
                             } else {
                                 "STEP 1/2 · BED LEVELING"
                             },
-                            16.,
-                            700.,
+                            15.,
+                            600.,
                             t.oled_dim,
                         ))
                         .child(spacer())
-                        .child(label(format!("{n} × {n}"), 16., 700., t.oled_dim)),
+                        .child(mono(format!("{n} × {n}"), 15., 600., t.oled_dim)),
                 )
                 .child(centered(grid(
                     n,
@@ -359,7 +359,7 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     if setup { &[] } else { &st.points },
                     None,
                 )))
-                .child(label(
+                .child(mono(
                     if setup {
                         "AUTO Z CALIBRATION RUNS AFTER SAVING MESH".into()
                     } else if st.phase == Phase::BedHeating {
@@ -367,8 +367,8 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     } else {
                         format!("PROBING {} OF {} POINTS", st.points.len(), n * n)
                     },
-                    16.,
-                    650.,
+                    14.,
+                    600.,
                     t.oled_dim,
                 ));
 
@@ -412,9 +412,9 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                 col()
                     .size(right_w, h)
                     .gap(14.)
-                    .child(label("PROBE GRID", 15., 700., t.dim))
+                    .child(mono("PROBE GRID", 14., 600., t.dim))
                     .child(grids)
-                    .child(label("BED TEMPERATURE", 15., 700., t.dim))
+                    .child(mono("BED TEMPERATURE", 14., 600., t.dim))
                     .child(temps)
                     .child(
                         oled(t, right_w, 78.)
@@ -423,7 +423,7 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                                 row()
                                     .w_full()
                                     .center_y()
-                                    .child(label("LEFT NOZZLE", 15., 700., t.oled_dim))
+                                    .child(mono("LEFT NOZZLE", 14., 600., t.oled_dim))
                                     .child(spacer())
                                     .child(label("150 °C", 22., 800., ORANGE)),
                             ),
@@ -467,18 +467,18 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     .child(
                         row()
                             .w_full()
-                            .child(label(
+                            .child(mono(
                                 if st.phase == Phase::BedHeating {
                                     "● HEATING"
                                 } else {
                                     "● PROBING"
                                 },
-                                16.,
-                                750.,
+                                15.,
+                                600.,
                                 ORANGE,
                             ))
                             .child(spacer())
-                            .child(label("STEP 1/2", 15., 700., t.oled_dim)),
+                            .child(mono("STEP 1/2", 14., 600., t.oled_dim)),
                     )
                     .child(oled_rule(t));
                 if st.phase == Phase::BedHeating {
@@ -564,19 +564,19 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(label("AUTOMATIC Z CALIBRATION", 16., 700., t.oled_dim))
+                        .child(mono("AUTOMATIC Z CALIBRATION", 15., 600., t.oled_dim))
                         .child(spacer())
-                        .child(label("DUAL FDM", 15., 700., t.oled_dim)),
+                        .child(mono("DUAL FDM", 14., 600., t.oled_dim)),
                 )
                 .child(centered(nozzles(st.phase, 360.)))
-                .child(label(
+                .child(mono(
                     [
                         "● MEASURING LEFT NOZZLE…",
                         "● MEASURING RIGHT NOZZLE…",
                         "● BOTH NOZZLES MEASURED",
                     ][current],
-                    18.,
-                    700.,
+                    16.,
+                    600.,
                     if done { GREEN } else { ORANGE },
                 ));
 
@@ -585,12 +585,12 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(label("STATUS", 15., 700., t.oled_dim))
+                        .child(mono("STATUS", 14., 600., t.oled_dim))
                         .child(spacer())
-                        .child(label(
+                        .child(mono(
                             if done { "DONE" } else { "RUNNING" },
-                            15.,
-                            700.,
+                            14.,
+                            600.,
                             if done { GREEN } else { ORANGE },
                         )),
                 )
@@ -655,14 +655,14 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     .child(
                         row()
                             .w_full()
-                            .child(label(
+                            .child(mono(
                                 format!("BED MESH · {}×{}", m.nx, m.ny),
-                                16.,
-                                700.,
+                                15.,
+                                600.,
                                 t.oled_dim,
                             ))
                             .child(spacer())
-                            .child(label(format!("{} °C", s.bed_temp), 16., 700., t.oled_dim)),
+                            .child(mono(format!("{} °C", s.bed_temp), 15., 600., t.oled_dim)),
                     )
                     .child(centered(if s.surface {
                         data.surface()
@@ -672,16 +672,16 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     .child(
                         row()
                             .w_full()
-                            .child(label("UNITS: MM", 15., 650., t.oled_dim))
+                            .child(mono("UNITS: MM", 14., 600., t.oled_dim))
                             .child(spacer())
-                            .child(label(
+                            .child(mono(
                                 if s.surface {
                                     "HEIGHT EXAGGERATED"
                                 } else {
                                     "FRONT EDGE ↓"
                                 },
-                                15.,
-                                650.,
+                                14.,
+                                600.,
                                 t.oled_dim,
                             )),
                     );
@@ -724,18 +724,18 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     .child(
                         row()
                             .w_full()
-                            .child(label(
+                            .child(mono(
                                 if saved {
                                     "SAVED MESH"
                                 } else {
                                     "● LEVELING COMPLETE"
                                 },
-                                16.,
-                                750.,
+                                15.,
+                                600.,
                                 GREEN,
                             ))
                             .child(spacer())
-                            .child(label(format!("{}×{}", m.nx, m.ny), 15., 700., t.oled_dim)),
+                            .child(mono(format!("{}×{}", m.nx, m.ny), 14., 600., t.oled_dim)),
                     )
                     .child(oled_rule(t))
                     .child(

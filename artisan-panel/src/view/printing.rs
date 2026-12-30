@@ -401,19 +401,32 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                     true,
                     State::exit_batch,
                 ))
-                .child(hold_key(
-                    s,
-                    t,
-                    "batch-delete",
-                    HoldAction::DeleteSelected,
-                    "HOLD",
-                    del_title,
-                    None,
-                    del_w,
-                    124.,
-                    KeyStyle::Stop,
-                    !chosen.is_empty(),
-                )),
+                .child(if chosen.is_empty() {
+                    key_button(
+                        t,
+                        "batch-empty",
+                        "Select files",
+                        del_w,
+                        124.,
+                        KeyStyle::Normal,
+                        false,
+                        |_| {},
+                    )
+                } else {
+                    hold_key(
+                        s,
+                        t,
+                        "batch-delete",
+                        HoldAction::DeleteSelected,
+                        "HOLD",
+                        del_title,
+                        None,
+                        del_w,
+                        124.,
+                        KeyStyle::Stop,
+                        true,
+                    )
+                }),
         )
     } else if let Some(info) = &s.info {
         let oled_h = BODY_H - 124. - 14.;
@@ -604,7 +617,7 @@ pub(super) fn job(s: &State, t: Theme) -> El {
         let right_col = col()
             .w(FULL_W - 500. - 72.)
             .gap(14.)
-            .child(label(format!("{title} · {pct:.0}%"), 36., 800., accent))
+            .child(label(format!("{title} · {pct:.0}%"), 44., 800., accent))
             .child(label(display_name(s), 28., 750., t.oled_ink).elide_middle())
             .child(oled_rule(t))
             .child(
@@ -641,9 +654,14 @@ pub(super) fn job(s: &State, t: Theme) -> El {
             .child(
                 row()
                     .w_full()
-                    .child(label(format!("● {title}"), 16., 700., accent))
+                    .child(mono(
+                        format!("{} {title}", if ok { "●" } else { "■" }),
+                        15.,
+                        600.,
+                        accent,
+                    ))
                     .child(spacer())
-                    .child(label(display_name(s), 16., 650., t.oled_dim)),
+                    .child(mono(display_name(s), 15., 600., t.oled_dim)),
             )
             .child(
                 row()
@@ -656,6 +674,26 @@ pub(super) fn job(s: &State, t: Theme) -> El {
             );
 
         let btn_w = (FULL_W - 14.) / 2.;
+        let (_, _, _, back_ink, _) = KeyStyle::Orange.colors(t, ready);
+        let back_box = key_box(
+            t,
+            btn_w,
+            168.,
+            KeyStyle::Orange,
+            ready,
+            col()
+                .w_full()
+                .h_full()
+                .padding(20.)
+                .child(ring(back_ink))
+                .child(spacer())
+                .child(label("Back to files", 30., 800., back_ink)),
+        );
+        let back_btn = if ready {
+            tap(back_box, "back-to-files", |s| s.send(Command::Finish))
+        } else {
+            back_box
+        };
         return col()
             .size(FULL_W, FULL_H)
             .gap(16.)
@@ -677,16 +715,7 @@ pub(super) fn job(s: &State, t: Theme) -> El {
                         KeyStyle::Normal,
                         ready && s.info.is_some(),
                     ))
-                    .child(key_button(
-                        t,
-                        "back-to-files",
-                        "Back to files",
-                        btn_w,
-                        168.,
-                        KeyStyle::Orange,
-                        ready,
-                        |s| s.send(Command::Finish),
-                    )),
+                    .child(back_btn),
             );
     }
 
