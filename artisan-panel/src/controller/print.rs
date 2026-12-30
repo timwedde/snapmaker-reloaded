@@ -160,10 +160,11 @@ impl Session<'_> {
         path: &Path,
         whole: bool,
         revision: (u64, Option<std::time::SystemTime>),
+        repeat: bool,
     ) -> Result<(), String> {
         self.safe()?;
         if self.job.is_some()
-            || !matches!(self.status.phase, Idle | SavedMesh)
+            || !self.status.phase.can_start(repeat)
             || self
                 .state
                 .is_some_and(|(mode, queued, _)| mode != 0 || queued)
@@ -204,6 +205,11 @@ impl Session<'_> {
             || info.nozzle.is_some_and(|t| t > 300)
         {
             return Err("File incompatible with selected bed or dual FDM head".into());
+        }
+        // Dismiss the previous result only after validating the file. The
+        // physical idle check and the rest of preflight still run for every job.
+        if repeat {
+            self.status.phase = Idle;
         }
         self.idle()?;
         self.ok(0x14, 3, &[self.bed, whole as u8])?;

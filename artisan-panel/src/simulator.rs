@@ -110,7 +110,12 @@ impl Simulation {
                 path,
                 whole,
                 revision,
+                repeat,
             } => {
+                if !s.phase.can_start(repeat) {
+                    s.error = Some("Idle machine required".into());
+                    return;
+                }
                 let Some(i) = info else { return };
                 if path.is_absolute()
                     && path

@@ -30,6 +30,16 @@ pub enum Phase {
     Saving,
     Cancelling,
 }
+impl Phase {
+    pub fn can_start(self, repeat: bool) -> bool {
+        if repeat {
+            matches!(self, Self::Complete | Self::Stopped | Self::Failed)
+        } else {
+            matches!(self, Self::Idle | Self::SavedMesh)
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
     pub nx: usize,
@@ -93,6 +103,7 @@ pub enum Command {
         mm: f32,
     }, // absolute
     Start {
+        repeat: bool,
         path: PathBuf,
         whole: bool,
         revision: (u64, Option<std::time::SystemTime>),

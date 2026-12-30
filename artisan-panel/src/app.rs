@@ -326,10 +326,9 @@ impl State {
         Self::with_wake(|| {})
     }
     pub fn with_wake(wake: impl Fn() + Clone + Send + 'static) -> Self {
-        let previews = preview_worker(wake.clone());
-        let (tile_req, tile_rx) = tile_worker(wake.clone());
         #[cfg(feature = "machine")]
         let (commands, updates) = {
+            let wake = wake.clone();
             let (commands, rx) = mpsc::channel();
             // Keep only the latest state while the Android surface is suspended.
             let updates = Arc::new(Mutex::new(Status::default()));
@@ -359,6 +358,22 @@ impl State {
             });
             (commands, updates)
         };
+        Self::init(
+            wake,
+            #[cfg(feature = "machine")]
+            commands,
+            #[cfg(feature = "machine")]
+            updates,
+        )
+    }
+
+    fn init(
+        wake: impl Fn() + Clone + Send + 'static,
+        #[cfg(feature = "machine")] commands: mpsc::Sender<Command>,
+        #[cfg(feature = "machine")] updates: Arc<Mutex<Status>>,
+    ) -> Self {
+        let previews = preview_worker(wake.clone());
+        let (tile_req, tile_rx) = tile_worker(wake);
         let saved = if local_storage_ready() {
             settings::load()
         } else {
@@ -762,7 +777,7 @@ impl State {
     }
     fn fire_hold(&mut self, action: HoldAction) {
         match action {
-            HoldAction::StartPrint => {
+            HoldAction::StartPrint | HoldAction::PrintAgain => {
                 if self.status.read_only {
                     self.error = Some(
                         "The controller did not confirm a clear, versioned fault report. Check for faults and install matching Reloaded controller firmware before using machine controls."
@@ -774,19 +789,9 @@ impl State {
                         .as_ref()
                         .and_then(|i| i.bed)
                         .is_some_and(|t| t > 80);
-                    let whole = if limited { false } else { self.whole_bed };
-                    self.start_job(whole);
+                    let whole = !limited && self.whole_bed;
+                    self.start_job(whole, action == HoldAction::PrintAgain);
                 }
-            }
-            HoldAction::PrintAgain => {
-                let limited = self
-                    .info
-                    .as_ref()
-                    .and_then(|i| i.bed)
-                    .is_some_and(|t| t > 80);
-                let whole = if limited { false } else { self.whole_bed };
-                self.send(Command::Finish);
-                self.start_job(whole);
             }
             HoldAction::StopPrint => {
                 self.modal = None;
@@ -818,7 +823,7 @@ impl State {
         self.fresh = true;
         self.modal = Some(Modal::Temperature(i));
     }
-    pub fn start_job(&mut self, whole: bool) {
+    fn start_job(&mut self, whole: bool, repeat: bool) {
         if let Some(i) = self.selected
             && let Some(info) = &self.info
         {
@@ -827,6 +832,7 @@ impl State {
                 path: self.files[i].path.clone(),
                 whole,
                 revision: info.revision,
+                repeat,
             });
         }
     }
@@ -1195,5 +1201,36 @@ mod tests {
         }
         assert_eq!(rt.state.settings_cat, 1);
         assert!(layered, "exercise the offscreen compositing path");
+    }
+}
+
+#[cfg(all(test, feature = "machine"))]
+#[test]
+fn print_again_queues_one_start_without_waiting_for_finish() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap().join("part.gcode");
+    std::fs::write(&path, "G28\n").unwrap();
+    let (commands, rx) = mpsc::channel();
+    let mut panel = State::init(|| {}, commands, Arc::new(Mutex::new(Status::default())));
+    panel.files = gcode::entries(dir.path(), std::path::Path::new("")).unwrap();
+    panel.selected = Some(0);
+    panel.whole_bed = true;
+    let info = gcode::inspect(&path).unwrap();
+    let revision = info.revision;
+    panel.info = Some(info);
+    for phase in [Phase::Complete, Phase::Stopped, Phase::Failed] {
+        panel.status = Status {
+            phase,
+            connected: true,
+            ..Status::default()
+        };
+        *panel.updates.lock().unwrap() = panel.status.clone();
+        panel.fire_hold(HoldAction::PrintAgain);
+        panel.fire_hold(HoldAction::PrintAgain);
+        assert!(
+            matches!(rx.try_recv(), Ok(Command::Start { path: p, whole: true, revision: r, repeat: true })
+            if p == path && r == revision)
+        );
+        assert!(rx.try_recv().is_err());
     }
 }

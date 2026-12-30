@@ -509,7 +509,8 @@ impl Session<'_> {
                 path,
                 whole,
                 revision,
-            } => self.start(&path, whole, revision)?,
+                repeat,
+            } => self.start(&path, whole, revision, repeat)?,
             Pause | Resume | Stop => self.control(command)?,
             Finish
                 if matches!(self.status.phase, Complete | Stopped | Failed | SavedMesh)
