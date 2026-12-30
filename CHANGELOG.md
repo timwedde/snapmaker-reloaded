@@ -54,7 +54,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
-- Fix Artisan Panel restarting when switching tabs on the printer.
+- Fix Artisan Panel restarting when navigating tabs and settings on the printer.
 - Reopen a running Artisan Panel without prompting for controller takeover and rebuild the silent boot animation without stale files.
 - Restore Android rendering surfaces cleanly and skip display updates when the panel is unchanged.
 - Turn off the left nozzle and bed after leveling, leave heaters alone during Z calibration, and show the reported bed target.

@@ -19,7 +19,6 @@ use rune::{
 const TE_EASE: Easing = Easing::cubic(0.22, 1.0, 0.36, 1.0);
 const TE_KEY_DOWN: Curve = Curve::tween(0.09, TE_EASE);
 const TE_KEY_UP: Curve = Curve::tween(0.11, TE_EASE);
-const TE_UI_CURVE: Curve = Curve::tween(0.15, TE_EASE);
 
 pub(super) const FULL_W: f32 = 1240.;
 pub(super) const FULL_H: f32 = 760.;
@@ -279,14 +278,10 @@ pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + '
     e.key(key.into())
         .role("button")
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            let before = (s.page, s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
             action(s);
-            let after = (s.page, s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
-            if before != after {
-                tx.instant();
-            } else {
-                tx.motion_curve(TE_UI_CURVE);
-            }
+            // Rune fades inserted and removed subtrees via layers unsupported by GLES.
+            // Keycap press feedback has its own animation.
+            tx.instant();
         })
 }
 
