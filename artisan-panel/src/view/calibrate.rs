@@ -461,15 +461,16 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     .child(
                         row()
                             .w_full()
-                            .child(mono(
+                            .h(22.)
+                            .center_y()
+                            .child(status_dot(
+                                ORANGE,
                                 if st.phase == Phase::BedHeating {
-                                    "● HEATING"
+                                    "HEATING"
                                 } else {
-                                    "● PROBING"
+                                    "PROBING"
                                 },
                                 15.,
-                                600.,
-                                ORANGE,
                             ))
                             .child(spacer())
                             .child(mono("STEP 1/2", 14., 600., t.oled_dim)),
@@ -563,15 +564,14 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                         .child(mono("DUAL FDM", 14., 600., t.oled_dim)),
                 )
                 .child(centered(nozzles(st.phase, 360.)))
-                .child(mono(
+                .child(status_dot(
+                    if done { GREEN } else { ORANGE },
                     [
-                        "● MEASURING LEFT NOZZLE…",
-                        "● MEASURING RIGHT NOZZLE…",
-                        "● BOTH NOZZLES MEASURED",
+                        "MEASURING LEFT NOZZLE…",
+                        "MEASURING RIGHT NOZZLE…",
+                        "BOTH NOZZLES MEASURED",
                     ][current],
                     16.,
-                    600.,
-                    if done { GREEN } else { ORANGE },
                 ));
 
             let mut status_oled = oled(t, right_w, h - 120. - 14.)
@@ -718,16 +718,13 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     .child(
                         row()
                             .w_full()
-                            .child(mono(
-                                if saved {
-                                    "SAVED MESH"
-                                } else {
-                                    "● LEVELING COMPLETE"
-                                },
-                                15.,
-                                600.,
-                                GREEN,
-                            ))
+                            .h(22.)
+                            .center_y()
+                            .child(if saved {
+                                mono("SAVED MESH", 15., 600., GREEN)
+                            } else {
+                                status_dot(GREEN, "LEVELING COMPLETE", 15.)
+                            })
                             .child(spacer())
                             .child(mono(format!("{}×{}", m.nx, m.ny), 14., 600., t.oled_dim)),
                     )

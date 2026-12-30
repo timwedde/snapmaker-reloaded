@@ -779,6 +779,24 @@ pub(super) fn job(s: &State, t: Theme) -> El {
         format!("{:.0}°/{goal}", st.actual[i])
     };
 
+    let temp_col = |k: &str, i: usize, k_rgb: u32| -> El {
+        let goal = match st.targets[i] {
+            0 => "/Off".into(),
+            v => format!("/{v}"),
+        };
+        col()
+            .w(m_w)
+            .gap(4.)
+            .child(mono(k, 12., 600., k_rgb))
+            .child(
+                row()
+                    .w(m_w)
+                    .items_baseline()
+                    .child(mono(format!("{:.0}°", st.actual[i]), 19., 700., t.oled_ink))
+                    .child(mono(goal, 19., 400., t.oled_dim)),
+            )
+    };
+
     let telemetry = col()
         .w(bar_w)
         .gap(16.)
@@ -817,29 +835,25 @@ pub(super) fn job(s: &State, t: Theme) -> El {
             row()
                 .w_full()
                 .gap(12.)
-                .child(metric_col(
-                    m_w,
+                .child(temp_col(
                     "LEFT NOZ",
-                    fmt_t(0),
+                    0,
                     if dual || active_noz == 0 {
                         ORANGE
                     } else {
                         t.oled_dim
                     },
-                    t.oled_ink,
                 ))
-                .child(metric_col(
-                    m_w,
+                .child(temp_col(
                     "RIGHT NOZ",
-                    fmt_t(1),
+                    1,
                     if dual || active_noz == 1 {
                         ORANGE
                     } else {
                         t.oled_dim
                     },
-                    t.oled_ink,
                 ))
-                .child(metric_col(m_w, "BED", fmt_t(2), GREEN, t.oled_ink))
+                .child(temp_col("BED", 2, GREEN))
                 .child(metric_col(
                     m_w,
                     if dual { "Z L / R" } else { "Z OFFSET" },
@@ -857,14 +871,7 @@ pub(super) fn job(s: &State, t: Theme) -> El {
                 .w_full()
                 .h(24.)
                 .center_y()
-                .child(
-                    row()
-                        .key("job-status-badge")
-                        .center_y()
-                        .gap(8.)
-                        .child(el().size(9., 9.).radius(4.5).fill(c(accent)))
-                        .child(mono(format!("{title} · {zone}"), 15., 700., accent)),
-                )
+                .child(status_dot(accent, format!("{title} · {zone}"), 15.).key("job-status-badge"))
                 .child(spacer())
                 .child(mono(
                     format!(
@@ -915,7 +922,7 @@ pub(super) fn job(s: &State, t: Theme) -> El {
                 .child(ring(ink))
                 .child(spacer())
                 .child(label(title_txt, 22., 750., ink))
-                .child(label(sub_txt, 16., 650., sub_ink).w(key_w - 36.).elide_middle()),
+                .child(mono(sub_txt, 15., 600., sub_ink).w(key_w - 36.).elide_middle()),
         );
         if enabled {
             tap(box_el, id, move |s| action(s))

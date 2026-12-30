@@ -241,6 +241,14 @@ pub(super) fn dot(rgb: u32) -> El {
     el().size(12., 12.).radius(6.).fill(c(rgb))
 }
 
+pub(super) fn status_dot(rgb: u32, txt: impl Into<String>, size: f32) -> El {
+    row()
+        .center_y()
+        .gap(8.)
+        .child(el().size(9., 9.).radius(4.5).fill(c(rgb)))
+        .child(mono(txt, size, 700., rgb))
+}
+
 pub(super) fn ring(rgb: u32) -> El {
     el().size(26., 26.)
         .radius(13.)

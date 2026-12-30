@@ -40,14 +40,15 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .child(
                     row()
                         .w_full()
+                        .h(22.)
+                        .center_y()
                         .child(mono("POSITION · MM", 14., 600., t.oled_dim))
                         .child(spacer())
-                        .child(mono(
-                            if homed { "● HOMED" } else { "UNHOMED" },
-                            14.,
-                            600.,
-                            if homed { GREEN } else { t.oled_dim },
-                        )),
+                        .child(if homed {
+                            status_dot(GREEN, "HOMED", 14.)
+                        } else {
+                            mono("UNHOMED", 14., 600., t.oled_dim)
+                        }),
                 )
                 .child(axes)
                 .child(mono(
@@ -252,6 +253,8 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
             .child(
                 row()
                     .w_full()
+                    .h(22.)
+                    .center_y()
                     .child(mono(
                         if i == 0 {
                             "T0 · LEFT NOZZLE"
@@ -263,12 +266,11 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
                         if is_sel { ORANGE } else { t.oled_dim },
                     ))
                     .child(spacer())
-                    .child(mono(
-                        if is_hw_active { "● ACTIVE" } else { "STANDBY" },
-                        14.,
-                        600.,
-                        if is_hw_active { GREEN } else { t.oled_dim },
-                    )),
+                    .child(if is_hw_active {
+                        status_dot(GREEN, "ACTIVE", 14.)
+                    } else {
+                        mono("STANDBY", 14., 600., t.oled_dim)
+                    }),
             )
             .child(spacer())
             .child(
@@ -334,11 +336,17 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
                        ornament: El,
                        title_txt: &str,
                        sub_txt: String,
+                       mono_sub: bool,
                        style: KeyStyle,
                        enabled: bool,
                        action: Box<dyn Fn(&mut State)>|
      -> El {
         let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
+        let sub_el = if mono_sub {
+            mono(sub_txt, 15., 600., sub_ink)
+        } else {
+            label(sub_txt, 16., 600., sub_ink)
+        };
         let box_el = key_box(
             t,
             btn_w,
@@ -350,7 +358,7 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .child(ornament)
                 .child(spacer())
                 .child(label(title_txt, 28., 800., ink))
-                .child(label(sub_txt, 16., 600., sub_ink).w(btn_w - 40.).elide_middle()),
+                .child(sub_el.w(btn_w - 40.).elide_middle()),
         );
         if enabled {
             tap(box_el, id, move |s| action(s))
@@ -375,6 +383,7 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
             } else {
                 format!("{tool_name} · Off")
             },
+            true,
             KeyStyle::Orange,
             ready,
             Box::new(move |s| s.edit_target(tool)),
@@ -384,6 +393,7 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
             dot(if target > 0 && ready { BLUE } else { 0x6c727f }),
             "Cooldown",
             "Heater off".into(),
+            false,
             KeyStyle::Dark,
             ready && target > 0,
             Box::new(move |s| {
@@ -402,6 +412,7 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
             ring(l_ink),
             "Load",
             "Feed filament".into(),
+            false,
             KeyStyle::Green,
             can_feed,
             Box::new(move |s| s.send(Command::Feed { tool, unload: false })),
@@ -411,6 +422,7 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
             ring(u_ink),
             "Unload",
             "Retract filament".into(),
+            false,
             KeyStyle::Normal,
             can_feed,
             Box::new(move |s| s.send(Command::Feed { tool, unload: true })),
