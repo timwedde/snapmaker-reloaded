@@ -678,12 +678,19 @@ pub(super) fn job(s: &State, t: Theme) -> El {
             .child(
                 row()
                     .w_full()
-                    .child(mono(
-                        format!("{} {title}", if ok { "●" } else { "■" }),
-                        15.,
-                        600.,
-                        accent,
-                    ))
+                    .h(24.)
+                    .center_y()
+                    .child(
+                        row()
+                            .center_y()
+                            .gap(8.)
+                            .child(
+                                el().size(9., 9.)
+                                    .radius(if ok { 4.5 } else { 2. })
+                                    .fill(c(accent)),
+                            )
+                            .child(mono(title, 15., 700., accent)),
+                    )
                     .child(spacer())
                     .child(mono(display_name(s), 15., 600., t.oled_dim)),
             )
@@ -846,8 +853,18 @@ pub(super) fn job(s: &State, t: Theme) -> El {
         .gap(14.)
         .child(
             row()
+                .key("job-top-bar")
                 .w_full()
-                .child(mono(format!("● {title} · {zone}"), 15., 600., accent))
+                .h(24.)
+                .center_y()
+                .child(
+                    row()
+                        .key("job-status-badge")
+                        .center_y()
+                        .gap(8.)
+                        .child(el().size(9., 9.).radius(4.5).fill(c(accent)))
+                        .child(mono(format!("{title} · {zone}"), 15., 700., accent)),
+                )
                 .child(spacer())
                 .child(mono(
                     format!(
