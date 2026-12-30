@@ -32,6 +32,8 @@ impl Parser {
             self.info.tool = other.info.tool;
         }
         self.info.nozzle = self.info.nozzle.max(other.info.nozzle);
+        self.info.nozzle_right = self.info.nozzle_right.max(other.info.nozzle_right);
+        self.info.dual |= other.info.dual;
         self.info.bed = self.info.bed.max(other.info.bed);
         Ok(())
     }
@@ -64,7 +66,12 @@ impl Parser {
                     .unwrap();
                 match digits.parse::<u16>() {
                     Ok(3 | 4) => return Err("Spindle or laser command in print file".into()),
-                    Ok(104 | 109) => target(&mut self.info.nozzle, command),
+                    Ok(104 | 109) => {
+                        target(&mut self.info.nozzle, command);
+                        if command.contains("T1") || command.contains("t1") {
+                            target(&mut self.info.nozzle_right, command);
+                        }
+                    }
                     Ok(140 | 190) => target(&mut self.info.bed, command),
                     _ => {}
                 }
@@ -118,9 +125,13 @@ impl Parser {
                         _ => None,
                     };
                 }
-                "extruder 0 print temperature"
-                | "extruder 1 print temperature"
-                | "nozzle_temperature(°c)" => peak(&mut self.info.nozzle, value),
+                "extruder 0 print temperature" | "nozzle_temperature(°c)" => {
+                    peak(&mut self.info.nozzle, value)
+                }
+                "extruder 1 print temperature" => {
+                    peak(&mut self.info.nozzle, value);
+                    peak(&mut self.info.nozzle_right, value);
+                }
                 "bed temperature" | "build_plate_temperature(°c)" => {
                     peak(&mut self.info.bed, value)
                 }
@@ -187,14 +198,16 @@ impl Parser {
             if names.clone().count() == self.usage.len() && self.usage.iter().any(|g| *g > 0.) {
                 self.info.material = Some(
                     names
-                        .zip(self.usage)
-                        .filter_map(|(name, g)| (g > 0.).then_some(name))
+                        .zip(&self.usage)
+                        .filter_map(|(name, &g)| (g > 0.).then_some(name))
                         .collect::<Vec<_>>()
                         .join(" / "),
                 );
             }
         }
         self.info.grams = self.info.grams.or(self.filament);
+        let used_extruders = self.usage.iter().filter(|&&g| g > 0.).count();
+        self.info.dual = used_extruders > 1 || self.info.nozzle_right.is_some();
         Ok(self.info)
     }
 }

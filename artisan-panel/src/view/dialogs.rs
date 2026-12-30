@@ -1,16 +1,23 @@
 use super::*;
-fn panel(t: &str, h: f32) -> El {
-    card(604., h)
+use crate::{
+    app::{HoldAction, Modal},
+    machine::{Command, Phase},
+};
+
+fn dialog_shell(t: Theme, w: f32) -> El {
+    col()
+        .w(w)
+        .padding(24.)
         .gap(16.)
+        .radius(22.)
+        .fill(c(t.chassis))
+        .border(2., c(t.oled_bezel))
         .on_press(|_: &mut State, _: &mut Tx| {})
-        .child(label(t, 30., 700., WHITE))
 }
-pub(super) fn dialog(s: &State) -> Option<El> {
-    // A recurring fault must never cover Stop or its confirmation.
-    if s.modal != Some(Modal::Stop)
-        && let Some(e) = s.error.as_ref().or(s.status.error.as_ref())
-    {
-        let print = matches!(
+
+pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
+    if let Some(e) = s.error.as_ref().or(s.status.error.as_ref()) {
+        let printing = matches!(
             s.status.phase,
             Phase::Starting
                 | Phase::Heating
@@ -19,125 +26,171 @@ pub(super) fn dialog(s: &State) -> Option<El> {
                 | Phase::Paused
                 | Phase::Resuming
         );
-        let mut message = panel("Panel message", 332.)
-            .child(
-                label(e, 21., 500., WHITE)
-                    .w(556.)
-                    .wrap_anywhere()
-                    .max_lines(5),
-            )
-            .child(spacer());
-        if print && s.status.connected {
-            message = message.child(button("stop", "Stop print…", 556., 64., RED, true, |s| {
-                s.modal = Some(Modal::Stop)
-            }));
+        let w = 640.;
+        let inner = w - 48.;
+        let mut msg = dialog_shell(t, w).child(
+            oled(t, inner, 210.)
+                .gap(12.)
+                .child(label("PANEL MESSAGE", 15., 700., ORANGE))
+                .child(
+                    label(e, 20., 550., t.oled_ink)
+                        .w(inner - 44.)
+                        .wrap_anywhere()
+                        .max_lines(5),
+                ),
+        );
+        if printing && s.status.connected {
+            msg = msg.child(hold_key(
+                s,
+                t,
+                "err-stop",
+                HoldAction::StopPrint,
+                "HOLD",
+                "Stop print",
+                None,
+                inner,
+                96.,
+                KeyStyle::Stop,
+                true,
+            ));
         }
-        return Some(message.child(label("Tap outside to dismiss", 18., 500., MUTED)));
+        return Some(msg.child(label("Tap outside to dismiss", 17., 600., t.dim)));
     }
+
     let st = &s.status;
     let ready = st.ready();
+    let in_job = matches!(
+        st.phase,
+        Phase::Starting
+            | Phase::Heating
+            | Phase::Printing
+            | Phase::Pausing
+            | Phase::Paused
+            | Phase::Resuming
+    );
+    let dual_job =
+        in_job && (s.info.as_ref().is_some_and(|i| i.dual) || (st.targets[0] > 0 && st.targets[1] > 0));
+
+    let w = 660.;
+    let inner = w - 48.;
+
     Some(match s.modal? {
-        Modal::Zone => {
-            let bed = s.info.as_ref().and_then(|i| i.bed);
-            let mut zones = row().gap(12.);
-            for (whole, t) in [(false, "Inner bed"), (true, "Whole bed")] {
-                zones = zones.child(button(
-                    if whole { "whole" } else { "inner" },
-                    t,
-                    272.,
-                    94.,
-                    SELECTED,
-                    ready && bed.unwrap_or(0) <= if whole { 80 } else { 110 },
-                    move |s| s.start_job(whole),
-                ))
-            }
-            let limited = bed.is_some_and(|t| t > 80);
-            let zone = panel("Choose a heating zone", if limited { 284. } else { 246. })
-                .child(label(
-                    bed.map_or_else(
-                        || "Bed target from G-code".into(),
-                        |n| format!("Bed target   {n} °C"),
-                    ),
-                    21.,
-                    550.,
-                    MUTED,
-                ))
-                .child(zones);
-            if limited {
-                zone.child(label("Whole bed is limited to 80 °C", 18., 500., MUTED))
-            } else {
-                zone
-            }
-        }
-        Modal::Stop => panel("Stop this print?", 230.)
-            .child(label("The current job will end.", 21., 500., MUTED))
-            .child(button(
-                "confirm-stop",
-                "Stop print",
-                556.,
-                76.,
-                RED,
-                st.connected,
-                |s| {
-                    s.modal = None;
-                    s.send(Command::Stop)
-                },
-            )),
         Modal::Offset(tool) => {
             let value = st.offsets[tool];
-            let mut steps = row().gap(12.);
-            for (i, t) in ["0.02 mm", "0.1 mm"].into_iter().enumerate() {
-                steps = steps.child(button(
-                    format!("zstep-{i}"),
+            let mut d = dialog_shell(t, w);
+            if dual_job {
+                let half = (inner - 12.) / 2.;
+                let mut switcher = row().w(inner).gap(12.);
+                for (i, name) in ["Left nozzle", "Right nozzle"].into_iter().enumerate() {
+                    let active = tool == i;
+                    let style = if active {
+                        KeyStyle::Pressed
+                    } else {
+                        KeyStyle::Normal
+                    };
+                    let (_, _, _, ink, sub_ink) = style.colors(t, true);
+                    let item = key_box(
+                        t,
+                        half,
+                        68.,
+                        style,
+                        true,
+                        row()
+                            .padding(18.)
+                            .center_y()
+                            .child(label(name, 20., 750., ink))
+                            .child(spacer())
+                            .child(label(format!("{:+.2}", st.offsets[i]), 17., 650., sub_ink)),
+                    );
+                    switcher = switcher.child(tap(item, format!("z-switch-{i}"), move |s| {
+                        s.modal = Some(Modal::Offset(i));
+                    }));
+                }
+                d = d.child(switcher);
+            }
+            let z_steps = [0.02, 0.05, 0.10];
+            let step_w = (inner - 24.) / 3.;
+            let mut steps = row().w(inner).gap(12.);
+            for (i, txt) in ["0.02 mm", "0.05 mm", "0.10 mm"].into_iter().enumerate() {
+                steps = steps.child(key_button(
                     t,
-                    272.,
-                    66.,
-                    if s.z_step == i { SELECTED } else { BG },
+                    format!("zstep-{i}"),
+                    txt,
+                    step_w,
+                    72.,
+                    if s.z_step == i {
+                        KeyStyle::Pressed
+                    } else {
+                        KeyStyle::Normal
+                    },
                     true,
                     move |s| s.z_step = i,
                 ));
             }
-            let adjust = |sign: f32| {
-                let mm = ((value + sign * [0.02, 0.1][s.z_step]) * 100.).round() / 100.;
-                button(
-                    if sign > 0. { "plus" } else { "minus" },
-                    if sign > 0. { "+" } else { "−" },
-                    94.,
-                    94.,
-                    RAISED,
-                    ready && st.tool == tool && mm.abs() <= 0.5,
-                    move |s| s.send(Command::LiveZ { tool, mm }),
-                )
+            let adj_w = (inner - 12.) / 2.;
+            let adjust = |sign: f32, sym: &str, sub: &str| {
+                let delta = z_steps[s.z_step.min(2)];
+                let mm = ((value + sign * delta) * 100.).round() / 100.;
+                let enabled = ready && mm.abs() <= 0.5 && (dual_job || st.tool == tool);
+                let style = KeyStyle::Blue;
+                let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
+                let box_el = key_box(
+                    t,
+                    adj_w,
+                    118.,
+                    style,
+                    enabled,
+                    col()
+                        .center()
+                        .gap(4.)
+                        .child(label(sym, 34., 800., ink))
+                        .child(label(sub, 16., 650., sub_ink)),
+                );
+                if enabled {
+                    tap(
+                        box_el,
+                        if sign > 0. { "z-plus" } else { "z-minus" },
+                        move |s| s.send(Command::LiveZ { tool, mm }),
+                    )
+                } else {
+                    box_el
+                }
             };
-            panel("Live Z offset", 382.)
-                .child(label(
-                    if tool == 0 {
-                        "Left nozzle · Changes apply immediately"
-                    } else {
-                        "Right nozzle · Changes apply immediately"
-                    },
-                    20.,
-                    500.,
-                    MUTED,
-                ))
-                .child(steps)
-                .child(
-                    row()
-                        .w_full()
-                        .center_y()
-                        .child(adjust(-1.))
-                        .child(spacer())
-                        .child(label(format!("{value:+.2} mm"), 46., 700., WHITE))
-                        .child(spacer())
-                        .child(adjust(1.)),
-                )
-                .child(
-                    row()
-                        .w_full()
-                        .child(label("Closer to bed", 18., 500., MUTED))
-                        .child(spacer())
-                        .child(label("Farther from bed", 18., 500., MUTED)),
-                )
+            d.child(
+                oled(t, inner, 152.)
+                    .gap(8.)
+                    .child(
+                        row()
+                            .w_full()
+                            .child(label("LIVE Z OFFSET", 15., 700., t.oled_dim))
+                            .child(spacer())
+                            .child(label(
+                                if tool == 0 {
+                                    "LEFT NOZZLE"
+                                } else {
+                                    "RIGHT NOZZLE"
+                                },
+                                15.,
+                                700.,
+                                t.oled_dim,
+                            )),
+                    )
+                    .child(
+                        row()
+                            .w_full()
+                            .grow(1.)
+                            .center()
+                            .child(label(format!("{value:+.2} mm"), 58., 800., BLUE)),
+                    ),
+            )
+            .child(steps)
+            .child(
+                row()
+                    .w(inner)
+                    .gap(12.)
+                    .child(adjust(-1., "−", "Closer"))
+                    .child(adjust(1., "+", "Farther")),
+            )
         }
         Modal::Temperature(i) => {
             let bed = i == 2;
@@ -148,94 +201,248 @@ pub(super) fn dialog(s: &State) -> Option<El> {
             } else {
                 110
             };
-            let mut d = panel(
-                ["Left nozzle target", "Right nozzle target", "Bed target"][i],
-                642.,
-            )
-            .child(
-                row()
-                    .w_full()
-                    .center_y()
-                    .child(label(
-                        format!("Current {:.0} °C", st.actual[i]),
-                        21.,
-                        500.,
-                        MUTED,
-                    ))
-                    .child(spacer())
-                    .child(label(
-                        if s.draft == 0 {
-                            "Off".into()
-                        } else {
-                            format!("{} °C", s.draft)
-                        },
-                        42.,
-                        700.,
-                        if s.draft > max { 0xff9999 } else { WHITE },
-                    )),
+            let over = s.draft > max;
+            let mut d = dialog_shell(t, w);
+            if dual_job && !bed {
+                let half = (inner - 12.) / 2.;
+                let mut switcher = row().w(inner).gap(12.);
+                for (n, name) in ["Left nozzle", "Right nozzle"].into_iter().enumerate() {
+                    let active = i == n;
+                    let style = if active {
+                        KeyStyle::Pressed
+                    } else {
+                        KeyStyle::Normal
+                    };
+                    let (_, _, _, ink, sub_ink) = style.colors(t, true);
+                    let item = key_box(
+                        t,
+                        half,
+                        68.,
+                        style,
+                        true,
+                        row()
+                            .padding(18.)
+                            .center_y()
+                            .child(label(name, 20., 750., ink))
+                            .child(spacer())
+                            .child(label(format!("{:.0}°", st.actual[n]), 17., 650., sub_ink)),
+                    );
+                    switcher = switcher.child(tap(item, format!("t-switch-{n}"), move |s| {
+                        s.edit_target(n);
+                    }));
+                }
+                d = d.child(switcher);
+            }
+            d = d.child(
+                oled(t, inner, 108.)
+                    .padding(18.)
+                    .child(
+                        row()
+                            .w_full()
+                            .center_y()
+                            .child(
+                                col()
+                                    .gap(4.)
+                                    .child(label(
+                                        ["LEFT NOZZLE TARGET", "RIGHT NOZZLE TARGET", "BED TARGET"]
+                                            [i],
+                                        15.,
+                                        700.,
+                                        t.oled_dim,
+                                    ))
+                                    .child(label(
+                                        format!("Current {:.0} °C · Max {max} °C", st.actual[i]),
+                                        16.,
+                                        550.,
+                                        t.oled_dim,
+                                    )),
+                            )
+                            .child(spacer())
+                            .child(label(
+                                if s.draft == 0 {
+                                    "Off".into()
+                                } else {
+                                    format!("{}°", s.draft)
+                                },
+                                48.,
+                                800.,
+                                if over { ORANGE } else { t.oled_ink },
+                            )),
+                    ),
             );
-            let mut presets = row().gap(8.);
+
+            let preset_w = (inner - 30.) / 4.;
+            let mut presets = row().w(inner).gap(10.);
             for n in if bed {
                 [0, 50, 60, 80]
             } else {
                 [0, 200, 210, 235]
             } {
-                presets = presets.child(button(
+                presets = presets.child(key_button(
+                    t,
                     format!("preset-{n}"),
                     if n == 0 {
                         "Off".into()
                     } else {
                         format!("{n}°")
                     },
-                    133.,
-                    60.,
-                    if s.draft == n { SELECTED } else { BG },
+                    preset_w,
+                    68.,
+                    if s.draft == n {
+                        KeyStyle::Pressed
+                    } else {
+                        KeyStyle::Normal
+                    },
                     true,
                     move |s| {
                         s.draft = n;
-                        s.fresh = true
+                        s.fresh = true;
                     },
-                ))
+                ));
             }
             d = d.child(presets);
+
+            let key_w = (inner - 20.) / 3.;
             for keys in [
                 ["1", "2", "3"],
                 ["4", "5", "6"],
                 ["7", "8", "9"],
                 ["Clear", "0", "⌫"],
             ] {
-                let mut line = row().gap(8.);
-                for key in keys {
-                    line = line.child(button(key, key, 180., 64., RAISED, true, move |s| {
-                        s.draft = match key {
-                            "Clear" => 0,
-                            "⌫" => s.draft / 10,
-                            _ => (if s.fresh { 0 } else { s.draft * 10 }
-                                + key.parse::<u16>().unwrap())
-                            .min(999),
-                        };
-                        s.fresh = false;
-                    }))
+                let mut line = row().w(inner).gap(10.);
+                for k in keys {
+                    line = line.child(key_button(
+                        t,
+                        format!("num-{k}"),
+                        k,
+                        key_w,
+                        70.,
+                        KeyStyle::Normal,
+                        true,
+                        move |s| {
+                            s.draft = match k {
+                                "Clear" => 0,
+                                "⌫" => s.draft / 10,
+                                _ => (if s.fresh { 0 } else { s.draft * 10 }
+                                    + k.parse::<u16>().unwrap())
+                                .min(999),
+                            };
+                            s.fresh = false;
+                        },
+                    ));
                 }
-                d = d.child(line)
+                d = d.child(line);
             }
-            d.child(button(
-                "apply",
-                if s.draft > max {
+
+            d.child(key_button(
+                t,
+                "apply-temp",
+                if over {
                     format!("Maximum {max} °C")
                 } else {
-                    "Apply target".into()
+                    "Apply".into()
                 },
-                556.,
-                72.,
-                BLUE,
-                ready && s.draft <= max,
+                inner,
+                78.,
+                KeyStyle::Orange,
+                ready && !over,
                 move |s| {
                     s.modal = None;
                     s.send(Command::Target {
                         heater: i,
                         celsius: s.draft,
-                    })
+                    });
+                },
+            ))
+        }
+        Modal::LevelTemp => {
+            let over = s.draft > 80;
+            let mut d = dialog_shell(t, w).child(
+                oled(t, inner, 108.)
+                    .padding(18.)
+                    .child(
+                        row()
+                            .w_full()
+                            .center_y()
+                            .child(
+                                col()
+                                    .gap(4.)
+                                    .child(label("DEFAULT LEVELING BED TEMP", 15., 700., t.oled_dim))
+                                    .child(label("Range 50–80 °C", 16., 550., t.oled_dim)),
+                            )
+                            .child(spacer())
+                            .child(label(
+                                format!("{}°", s.draft),
+                                48.,
+                                800.,
+                                if over { ORANGE } else { t.oled_ink },
+                            )),
+                    ),
+            );
+            let preset_w = (inner - 30.) / 4.;
+            let mut presets = row().w(inner).gap(10.);
+            for n in [50u16, 60, 70, 80] {
+                presets = presets.child(key_button(
+                    t,
+                    format!("lpreset-{n}"),
+                    format!("{n}°"),
+                    preset_w,
+                    68.,
+                    if s.draft == n {
+                        KeyStyle::Pressed
+                    } else {
+                        KeyStyle::Normal
+                    },
+                    true,
+                    move |s| {
+                        s.draft = n;
+                        s.fresh = true;
+                    },
+                ));
+            }
+            d = d.child(presets);
+            let key_w = (inner - 20.) / 3.;
+            for keys in [
+                ["1", "2", "3"],
+                ["4", "5", "6"],
+                ["7", "8", "9"],
+                ["Clear", "0", "⌫"],
+            ] {
+                let mut line = row().w(inner).gap(10.);
+                for k in keys {
+                    line = line.child(key_button(
+                        t,
+                        format!("lnum-{k}"),
+                        k,
+                        key_w,
+                        70.,
+                        KeyStyle::Normal,
+                        true,
+                        move |s| {
+                            s.draft = match k {
+                                "Clear" => 0,
+                                "⌫" => s.draft / 10,
+                                _ => (if s.fresh { 0 } else { s.draft * 10 }
+                                    + k.parse::<u16>().unwrap())
+                                .min(999),
+                            };
+                            s.fresh = false;
+                        },
+                    ));
+                }
+                d = d.child(line);
+            }
+            d.child(key_button(
+                t,
+                "apply-level-temp",
+                if over { "Maximum 80 °C" } else { "Apply" },
+                inner,
+                78.,
+                KeyStyle::Orange,
+                !over,
+                |s| {
+                    s.bed_temp = s.draft.clamp(50, 80);
+                    s.modal = None;
                 },
             ))
         }

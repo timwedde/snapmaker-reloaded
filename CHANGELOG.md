@@ -33,6 +33,8 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Redesign Artisan Panel with a tactile bright/dark keycap interface, file thumbnail grid with long-press rename and batch delete, hold-to-act print/stop/home controls, unified single/dual nozzle print controls, categorized settings and an on-screen keyboard.
+
 - Choose jog speeds independently in Artisan Panel, with defaults of 120 mm/s for XY and 60 mm/s for Z. The controller checks idle state at dispatch, removing the wait for the next heartbeat. Manual Z jogging can reach 80 mm/s without changing print limits.
 - Swap Artisan Panel’s Y jog buttons so up moves the bed away from you and down moves it toward you.
 - Artisan Panel automatically measures both nozzle Z offsets after saving a heated bed mesh. Standalone Z calibration remains available.

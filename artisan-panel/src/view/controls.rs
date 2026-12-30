@@ -1,313 +1,416 @@
 use super::*;
-use crate::machine::{JOG_SPEEDS, JOG_STEPS};
+use crate::{
+    app::HoldAction,
+    machine::{Command, JOG_STEPS},
+};
 
-fn divider() -> El {
-    el().w_full().h(1.).fill(c(RAISED))
-}
-
-pub(super) fn movement(s: &State, w: f32, h: f32) -> El {
+pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
     let ready = s.status.ready();
     let homed = s.status.xyz.is_some();
-    let mut position = card(392., h)
-        .child(label("Move", 34., 750., WHITE))
-        .child(el().h(10.))
-        .child(label("Position in millimeters", 19., 500., MUTED))
-        .child(el().h(20.))
-        .child(divider());
+    let left_w = 420.;
+    let right_w = w - left_w - 14.;
+    let oled_h = h - 118. - 14.;
+
+    let mut axes = col().w_full().gap(14.);
     for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
         let value = s
             .status
             .xyz
             .map_or_else(|| "—".into(), |xyz| format!("{:.1}", xyz[axis]));
-        position = position
+        axes = axes
             .child(
                 row()
                     .w_full()
-                    .h(96.)
+                    .h(82.)
                     .center_y()
-                    .child(label(name, 22., 700., MUTED))
+                    .child(label(name, 26., 750., BLUE))
                     .child(spacer())
-                    .child(label(value, 40., 700., WHITE)),
+                    .child(label(value, 54., 800., t.oled_ink)),
             )
-            .child(divider());
+            .child(oled_rule(t));
     }
-    position = position.child(spacer()).child(button(
-        "home",
-        "Home all axes",
-        344.,
-        76.,
-        if homed { RAISED } else { BLUE },
-        ready,
-        |s| s.send(Command::Home),
-    ));
 
-    let width = w - 392. - 16.;
-    let mut selector = row().w_full().gap(8.);
+    let left = col()
+        .size(left_w, h)
+        .gap(14.)
+        .child(
+            oled(t, left_w, oled_h)
+                .gap(14.)
+                .child(
+                    row()
+                        .w_full()
+                        .child(label("POSITION · MM", 15., 700., t.oled_dim))
+                        .child(spacer())
+                        .child(label(
+                            if homed { "● HOMED" } else { "UNHOMED" },
+                            15.,
+                            700.,
+                            if homed { GREEN } else { t.oled_dim },
+                        )),
+                )
+                .child(axes)
+                .child(spacer())
+                .child(label(
+                    if homed {
+                        format!("STEP SIZE · {} MM", JOG_STEPS[s.step])
+                    } else {
+                        "HOLD HOME TO UNLOCK JOG PAD".into()
+                    },
+                    14.,
+                    650.,
+                    t.oled_dim,
+                )),
+        )
+        .child(hold_key(
+            s,
+            t,
+            "hold-home",
+            HoldAction::Home,
+            if homed {
+                "HOLD TO RE-HOME"
+            } else {
+                "HOLD TO HOME"
+            },
+            "Home all axes",
+            None,
+            left_w,
+            118.,
+            if homed {
+                KeyStyle::Dark
+            } else {
+                KeyStyle::Blue
+            },
+            ready,
+        ));
+
+    // Top step bar (0.1, 1, 10, 100 mm)
+    let step_h = 84.;
+    let step_w = (right_w - 36.) / 4.;
+    let mut step_bar = row().size(right_w, step_h).gap(12.);
     for (i, mm) in JOG_STEPS.into_iter().enumerate() {
-        selector = selector.child(button(
+        step_bar = step_bar.child(key_button(
+            t,
             format!("step-{i}"),
             format!("{mm} mm"),
-            (width - 48. - 24.) / 4.,
-            64.,
-            if i == s.step { SELECTED } else { BG },
+            step_w,
+            step_h,
+            if i == s.step {
+                KeyStyle::Pressed
+            } else {
+                KeyStyle::Normal
+            },
             true,
             move |s| s.step = i,
         ));
     }
-    let mut speeds = col().gap(10.);
-    for (group, name) in ["XY mm/s", "Z mm/s"].into_iter().enumerate() {
-        let mut line = row()
-            .gap(8.)
-            .center_y()
-            .child(label(name, 19., 600., MUTED).w(96.));
-        for speed in JOG_SPEEDS[group] {
-            line = line.child(button(
-                format!("speed-{group}-{speed}"),
-                speed.to_string(),
-                (width - 48. - 96. - 6. * 8.) / 6.,
-                64.,
-                if s.jog_speed[group] == speed {
-                    SELECTED
-                } else {
-                    BG
-                },
-                true,
-                move |s| s.jog_speed[group] = speed,
-            ));
-        }
-        speeds = speeds.child(line);
-    }
+
+    // Recessed hardware well with tightly grouped 124×124 XY D-pad & matched 124×124 Z buttons
     let step = JOG_STEPS[s.step];
-    let jog = |axis, name: &str, sign: f32| {
-        let size = if axis == 2 { 112. } else { 104. };
-        button(
+    let pad = 124.;
+    let jog = |axis: usize, name: &str, sign: f32, style: KeyStyle| {
+        key_button(
+            t,
             format!("jog-{name}"),
             name,
-            size,
-            size,
-            SELECTED,
+            pad,
+            pad,
+            style,
             ready && homed,
             move |s| {
                 s.send(Command::Jog {
                     axis,
                     mm: sign * step,
                     speed: s.jog_speed[usize::from(axis == 2)],
-                })
+                });
             },
         )
     };
+
+    let center_badge = |svg_path: &str| {
+        row()
+            .size(pad, pad)
+            .center()
+            .child(
+                row()
+                    .size(88., 88.)
+                    .radius(44.)
+                    .center()
+                    .border(2., c(t.seam))
+                    .child(icon(svg_path, 36., t.dim)),
+            )
+    };
+
     let xy = col()
-        .center()
         .gap(10.)
-        .child(jog(1, "Y−", -1.))
-        .child(
-            row()
-                .center_y()
-                .gap(10.)
-                .child(jog(0, "X−", -1.))
-                .child(row().size(104., 104.).center().child(icon(
-                    "M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4",
-                    32.,
-                    MUTED,
-                )))
-                .child(jog(0, "X+", 1.)),
-        )
-        .child(jog(1, "Y+", 1.));
-    let z = col()
         .center()
-        .gap(16.)
-        .child(jog(2, "Z+", 1.))
-        .child(label("Height", 19., 550., MUTED))
-        .child(jog(2, "Z−", -1.));
-    let controls = card(width, h)
-        .gap(18.)
-        .child(label("Jog controls", 26., 700., WHITE))
-        .child(selector)
+        .child(jog(1, "Y−", -1., KeyStyle::Normal))
         .child(
             row()
-                .w_full()
-                .grow(1.)
-                .center()
-                .gap(48.)
-                .child(xy)
-                .child(el().size(1., 240.).fill(c(RAISED)))
-                .child(z),
+                .gap(10.)
+                .center_y()
+                .child(jog(0, "X−", -1., KeyStyle::Normal))
+                .child(center_badge(
+                    "M12 3V21M3 12H21M9 6L12 3L15 6M9 18L12 21L15 18M6 9L3 12L6 15M18 9L21 12L18 15",
+                ))
+                .child(jog(0, "X+", 1., KeyStyle::Normal)),
         )
-        .child(speeds);
-    row().size(w, h).gap(16.).child(position).child(controls)
+        .child(jog(1, "Y+", 1., KeyStyle::Normal));
+
+    let z = col()
+        .gap(10.)
+        .center()
+        .child(jog(2, "Z+", 1., KeyStyle::Blue))
+        .child(center_badge("M12 3V21M8 7L12 3L16 7M8 17L12 21L16 17"))
+        .child(jog(2, "Z−", -1., KeyStyle::Blue));
+
+    let well_h = h - step_h - 14.;
+    let well = row()
+        .size(right_w, well_h)
+        .radius(20.)
+        .fill(c(t.well))
+        .border(1.5, c(t.seam))
+        .center()
+        .gap(36.)
+        .child(xy)
+        .child(el().size(2., 260.).radius(1.).fill(c(t.seam)))
+        .child(z);
+
+    let right = col()
+        .size(right_w, h)
+        .gap(14.)
+        .child(step_bar)
+        .child(well);
+
+    row().size(w, h).gap(14.).child(left).child(right)
 }
 
-fn reel() -> El {
-    let disc = |x, y, d, color| el().absolute(x, y).size(d, d).radius(d / 2.).fill(c(color));
-    el().size(240., 210.)
-        .child(disc(90., 44., 138., 0x2342a3))
-        .child(el().absolute(92., 45.).size(64., 136.).fill(c(0x5688ff)))
-        .child(disc(22., 40., 148., BLUE))
-        .child(disc(31., 49., 130., 0x547bff))
-        .child(disc(46., 64., 100., BLUE))
-        .child(disc(75., 93., 42., 0x102b7e))
-        .child(
-            canvas(Shape::new().view_box(240., 210.).stroke_svg(
-                "M137 47Q146 10 204 18",
-                6.,
-                LineCap::Round,
-                c(0x547bff),
-            ))
-            .size(240., 210.),
-        )
-}
-
-pub(super) fn filament(s: &State, w: f32, h: f32) -> El {
-    let tool = s.tool;
+pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
     let st = &s.status;
     let ready = st.ready();
+    let tool = s.tool.min(1);
     let active = tool == st.tool;
-    let mut selector = row().w_full().gap(8.);
-    for (i, name) in ["Left nozzle", "Right nozzle"].into_iter().enumerate() {
-        selector = selector.child(button(
-            format!("nozzle-{i}"),
-            name,
-            202.,
-            64.,
-            if tool == i { SELECTED } else { BG },
-            true,
-            move |s| s.tool = i,
-        ));
-    }
-    let mut left = card(460., h)
-        .gap(18.)
-        .child(label("Filament", 34., 750., WHITE))
-        .child(selector)
-        .child(row().w_full().grow(1.).center().child(reel()))
-        .child(divider());
-    if !st.connected {
-        left = left.child(label("Nozzle status unavailable", 19., 550., MUTED));
-    } else if active {
-        left = left.child(
-            row()
-                .w_full()
-                .h(76.)
-                .center()
-                .gap(10.)
-                .child(icon("M4 12l5 5L20 6", 24., MINT))
-                .child(label("Active nozzle", 21., 650., MINT)),
-        );
-    } else {
-        if st.xyz.is_none() {
-            left = left.child(label(
-                "Home all axes in Move to switch nozzles",
-                18.,
-                500.,
-                ACCENT,
-            ));
-        }
-        let side = if tool == 0 { "left" } else { "right" };
-        left = left.child(button(
-            "switch",
-            format!("Switch to {side} nozzle"),
-            412.,
-            76.,
-            BLUE,
-            ready && st.xyz.is_some(),
-            move |s| s.send(Command::Switch(tool)),
-        ));
-    }
-
     let actual = st.actual[tool];
     let target = st.targets[tool];
     let stable = target > 0 && (actual - f32::from(target)).abs() <= 3.;
     let can_feed = ready && active && actual > 180. && stable;
-    let state = if !st.connected {
-        "Offline"
-    } else if target == 0 {
-        "Idle"
-    } else if stable {
-        "At target"
-    } else if actual < f32::from(target) {
-        "Heating"
-    } else {
-        "Cooling"
-    };
-    let hint = if !st.connected {
-        "Offline"
+
+    let status_text = if !st.connected {
+        "OFFLINE"
     } else if st.read_only {
-        "Read only"
+        "READ ONLY"
     } else if !active {
-        "Nozzle inactive"
+        if st.xyz.is_none() {
+            "HOME AXES IN MOVE TO SWITCH"
+        } else {
+            "SWITCHING NOZZLE…"
+        }
     } else if st.busy {
-        "Machine busy"
+        "MACHINE BUSY"
     } else if can_feed {
-        "Ready to feed"
+        "READY TO FEED"
     } else if actual <= 180. || target == 0 {
-        "Requires > 180 °C"
+        "HEAT > 180 °C TO FEED"
     } else {
-        "Waiting for target"
+        "WAITING FOR TARGET"
     };
-    let width = w - 460. - 16.;
-    let inner = width - 48.;
-    let mut feed = row().w_full().gap(16.);
-    for (name, unload) in [("Load", false), ("Unload", true)] {
-        feed = feed.child(button(
-            name,
-            name,
-            (inner - 16.) / 2.,
-            76.,
-            SELECTED,
-            can_feed,
-            move |s| s.send(Command::Feed { tool, unload }),
-        ));
+
+    let deck_h = 204.;
+    let oled_h = h - deck_h - 14.;
+    let card_w = (w - 44. - 14.) / 2.;
+    let card_h = oled_h - 80.;
+
+    let mut cards = row().w_full().gap(14.);
+    for i in 0..2 {
+        let is_sel = tool == i;
+        let is_hw_active = st.tool == i;
+        let a = st.actual[i];
+        let tgt = st.targets[i];
+        let pct = (a / 260.).clamp(0., 1.);
+        let reading = if st.connected {
+            format!("{a:.0}°")
+        } else {
+            "—".into()
+        };
+        let goal = if tgt == 0 {
+            "/ Off".into()
+        } else {
+            format!("/ {tgt}°C")
+        };
+        let card_el = col()
+            .size(card_w, card_h)
+            .padding(24.)
+            .radius(14.)
+            .fill(c(if is_sel { 0x15181f } else { 0x0f1115 }))
+            .border(2., c(if is_sel { ORANGE } else { 0x22262e }))
+            .child(
+                row()
+                    .w_full()
+                    .child(label(
+                        if i == 0 {
+                            "T0 · LEFT NOZZLE"
+                        } else {
+                            "T1 · RIGHT NOZZLE"
+                        },
+                        16.,
+                        700.,
+                        if is_sel { ORANGE } else { t.oled_dim },
+                    ))
+                    .child(spacer())
+                    .child(label(
+                        if is_hw_active { "● ACTIVE" } else { "STANDBY" },
+                        15.,
+                        700.,
+                        if is_hw_active { GREEN } else { t.oled_dim },
+                    )),
+            )
+            .child(spacer())
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .gap(12.)
+                    .child(label(
+                        reading,
+                        78.,
+                        800.,
+                        if is_sel { t.oled_ink } else { 0x7e8490 },
+                    ))
+                    .child(label(goal, 26., 600., t.oled_dim)),
+            )
+            .child(spacer())
+            .child(
+                el().size(card_w - 48., 12.)
+                    .radius(4.)
+                    .fill(c(0x1d2026))
+                    .child(
+                        el().size((card_w - 48.) * pct, 12.)
+                            .radius(4.)
+                            .fill(c(if a > 180. { ORANGE } else { 0x4b515e })),
+                    ),
+            );
+
+        cards = cards.child(tap(card_el, format!("fil-nozzle-{i}"), move |s| {
+            s.tool = i;
+            if s.status.tool != i && s.status.ready() && s.status.xyz.is_some() {
+                s.send(Command::Switch(i));
+            }
+        }));
     }
-    let reading = if st.connected {
-        format!("{actual:.1}°")
-    } else {
-        "—".into()
-    };
-    let goal = if target == 0 {
-        "/ Off".into()
-    } else {
-        format!("/ {target} °C")
-    };
-    let right = card(width, h)
-        .gap(20.)
+
+    let top = oled(t, w, oled_h)
+        .gap(14.)
         .child(
             row()
                 .w_full()
-                .center_y()
-                .child(label("Nozzle temperature", 26., 700., WHITE))
+                .child(label("DUAL EXTRUDER", 16., 700., t.oled_dim))
                 .child(spacer())
-                .child(label(state, 19., 550., MUTED)),
+                .child(label(
+                    status_text,
+                    15.,
+                    700.,
+                    if can_feed { GREEN } else { ORANGE },
+                )),
         )
-        .child(
-            row()
-                .w_full()
-                .grow(1.)
-                .center()
-                .gap(16.)
-                .child(label(reading, 84., 750., WHITE))
-                .child(label(goal, 26., 550., MUTED)),
-        )
-        .child(button(
-            "nozzle-heat",
-            if target == 0 {
-                "Heat nozzle"
+        .child(cards);
+
+    // Aligned 50/50 split directly matching T0 / T1 cards above
+    let half_w = (w - 14.) / 2.;
+    let btn_w = (half_w - 14.) / 2.;
+    let tool_name = if tool == 0 {
+        "Left nozzle"
+    } else {
+        "Right nozzle"
+    };
+
+    let make_action = |id: &str,
+                       ornament: El,
+                       title_txt: &str,
+                       sub_txt: String,
+                       style: KeyStyle,
+                       enabled: bool,
+                       action: Box<dyn Fn(&mut State)>|
+     -> El {
+        let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
+        let box_el = key_box(
+            t,
+            btn_w,
+            deck_h,
+            style,
+            enabled,
+            col()
+                .padding(20.)
+                .child(ornament)
+                .child(spacer())
+                .child(label(title_txt, 28., 800., ink))
+                .child(label(sub_txt, 16., 600., sub_ink).w(btn_w - 40.).elide_middle()),
+        );
+        if enabled {
+            tap(box_el, id, move |s| action(s))
+        } else {
+            box_el
+        }
+    };
+
+    let (_, _, _, h_ink, _) = KeyStyle::Orange.colors(t, ready);
+    let (_, _, _, l_ink, _) = KeyStyle::Green.colors(t, can_feed);
+    let (_, _, _, u_ink, _) = KeyStyle::Normal.colors(t, can_feed);
+
+    let left_pair = row()
+        .size(half_w, deck_h)
+        .gap(14.)
+        .child(make_action(
+            "fil-heat",
+            ring(h_ink),
+            if target > 0 { "Set temp" } else { "Heat" },
+            if target > 0 {
+                format!("{tool_name} · {target}°")
             } else {
-                "Change temperature"
+                format!("{tool_name} · Off")
             },
-            inner,
-            76.,
-            BLUE,
+            KeyStyle::Orange,
             ready,
-            move |s| s.edit_target(tool),
+            Box::new(move |s| s.edit_target(tool)),
         ))
-        .child(divider())
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .child(label("Feed filament", 22., 650., WHITE))
-                .child(spacer())
-                .child(label(hint, 18., 550., if can_feed { MINT } else { MUTED })),
-        )
-        .child(feed);
-    row().size(w, h).gap(16.).child(left).child(right)
+        .child(make_action(
+            "fil-cool",
+            dot(if target > 0 && ready { BLUE } else { 0x6c727f }),
+            "Cooldown",
+            "Heater off".into(),
+            KeyStyle::Dark,
+            ready && target > 0,
+            Box::new(move |s| {
+                s.send(Command::Target {
+                    heater: tool,
+                    celsius: 0,
+                });
+            }),
+        ));
+
+    let right_pair = row()
+        .size(half_w, deck_h)
+        .gap(14.)
+        .child(make_action(
+            "fil-load",
+            ring(l_ink),
+            "Load",
+            "Feed filament".into(),
+            KeyStyle::Green,
+            can_feed,
+            Box::new(move |s| s.send(Command::Feed { tool, unload: false })),
+        ))
+        .child(make_action(
+            "fil-unload",
+            ring(u_ink),
+            "Unload",
+            "Retract filament".into(),
+            KeyStyle::Normal,
+            can_feed,
+            Box::new(move |s| s.send(Command::Feed { tool, unload: true })),
+        ));
+
+    col()
+        .size(w, h)
+        .gap(14.)
+        .child(top)
+        .child(row().size(w, deck_h).gap(14.).child(left_pair).child(right_pair))
 }

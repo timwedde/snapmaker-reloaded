@@ -6,36 +6,53 @@ use crate::{
 use Phase::*;
 use std::time::{Duration, Instant};
 
-const MODELS: [(&str, u32, f32); 6] = [
-    ("Helix vase", 8040, 84.),
-    ("Cable clip × 6", 2280, 16.),
-    ("Desk tray", 12300, 156.),
-    ("Bearing spacer", 1140, 7.),
-    ("Storage bin", 14820, 210.),
-    ("Spool ring", 3300, 32.),
+const MODELS: [(&str, u32, f32, u64, bool); 6] = [
+    ("Helix vase", 8040, 84., 14_889_000, false),
+    ("Cable clip × 6", 2280, 16., 3_984_000, false),
+    ("Desk tray", 12300, 156., 22_649_000, true),
+    ("Bearing spacer", 1140, 7., 1_992_000, false),
+    ("Storage bin", 14820, 210., 29_779_000, true),
+    ("Spool ring", 3300, 32., 6_710_000, false),
 ];
 pub fn examples() -> Vec<Entry> {
+    let now = std::time::SystemTime::now();
     MODELS
         .iter()
-        .map(|(name, _, _)| {
+        .enumerate()
+        .map(|(i, (name, _, _, size, _))| {
             let name = format!("{name}.gcode");
             Entry {
                 path: name.clone().into(),
                 name,
                 folder: false,
+                size: *size,
+                modified: now.checked_sub(Duration::from_secs((i as u64 + 1) * 14_400)),
             }
         })
         .collect()
 }
-pub fn example(i: usize) -> Info {
-    let (name, seconds, grams) = MODELS[i];
+pub fn example(i: usize, display_name: &str) -> Info {
+    let (_, seconds, grams, size, dual) = MODELS[i % MODELS.len()];
+    let noz = if i.is_multiple_of(2) { 210 } else { 235 };
     Info {
-        name: format!("{name}.gcode"),
+        name: display_name.to_owned(),
+        revision: (size, Some(std::time::SystemTime::now())),
         seconds: Some(seconds),
         grams: Some(grams),
         layers: Some(seconds / 14),
-        material: Some(if i.is_multiple_of(2) { "PLA" } else { "PETG" }.into()),
-        nozzle: Some(if i.is_multiple_of(2) { 210 } else { 235 }),
+        material: Some(
+            if dual {
+                "PLA / PVA"
+            } else if i.is_multiple_of(2) {
+                "PLA"
+            } else {
+                "PETG"
+            }
+            .into(),
+        ),
+        dual,
+        nozzle: Some(noz),
+        nozzle_right: dual.then_some(205),
         bed: Some(if i.is_multiple_of(2) { 60 } else { 75 }),
         thumbnail: (i == 0).then(|| include_bytes!("../assets/helix.png").to_vec()),
         ..Default::default()
@@ -105,7 +122,12 @@ impl Simulation {
                 s.progress = 0.;
                 self.duration = i.seconds.unwrap_or(3600).max(1);
                 s.targets = [0, 0, i.bed.unwrap_or(60)];
-                s.targets[s.tool] = i.nozzle.unwrap_or(210);
+                if i.dual {
+                    s.targets[0] = i.nozzle.unwrap_or(215);
+                    s.targets[1] = i.nozzle_right.unwrap_or(205);
+                } else {
+                    s.targets[s.tool] = i.nozzle.unwrap_or(210);
+                }
                 s.phase = Heating;
                 self.schedule(1200)
             }

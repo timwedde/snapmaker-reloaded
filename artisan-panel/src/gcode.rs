@@ -11,6 +11,8 @@ pub struct Entry {
     pub name: String,
     pub path: PathBuf,
     pub folder: bool,
+    pub size: u64,
+    pub modified: Option<std::time::SystemTime>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -23,7 +25,9 @@ pub struct Info {
     pub material: Option<String>,
     /// Snapmaker toolhead module ID.
     pub tool: Option<u8>,
+    pub dual: bool,
     pub nozzle: Option<u16>,
+    pub nozzle_right: Option<u16>,
     pub bed: Option<u16>,
     pub thumbnail: Option<Vec<u8>>,
 }
@@ -57,10 +61,13 @@ pub fn entries(root: &Path, dir: &Path) -> Result<Vec<Entry>, String> {
         };
         let kind = item.file_type().map_err(error)?;
         if !name.starts_with('.') && (kind.is_dir() || (kind.is_file() && fdm(&item.path()))) {
+            let meta = item.metadata().ok();
             items.push(Entry {
                 name,
                 path: item.path(),
                 folder: kind.is_dir(),
+                size: meta.as_ref().map_or(0, |m| m.len()),
+                modified: meta.and_then(|m| m.modified().ok()),
             });
         }
     }

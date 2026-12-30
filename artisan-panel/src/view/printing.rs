@@ -1,4 +1,10 @@
 use super::*;
+use crate::{
+    app::{HoldAction, Modal, OskField},
+    machine::{Command, Phase},
+};
+use std::time::SystemTime;
+
 fn time(seconds: u32) -> String {
     let seconds = if seconds >= 3600 {
         seconds.saturating_add(30)
@@ -11,376 +17,931 @@ fn time(seconds: u32) -> String {
         _ => format!("{}h {:02}m", seconds / 3600, seconds % 3600 / 60),
     }
 }
-fn name(s: &State) -> String {
-    let file = s.info.as_ref().map(|i| i.name.as_str()).unwrap_or("Print");
-    file.rsplit_once('.').map_or(file, |(n, _)| n).to_string()
+
+fn format_size(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024. * 1024.))
+    } else if bytes >= 1024 {
+        format!("{:.0} KB", bytes as f64 / 1024.)
+    } else if bytes > 0 {
+        format!("{bytes} B")
+    } else {
+        "—".into()
+    }
 }
-fn details(s: &State) -> String {
-    let Some(i) = &s.info else {
+
+fn format_modified(modified: Option<SystemTime>) -> String {
+    let Some(ts) = modified else {
         return String::new();
     };
-    let parts = [
-        i.seconds.map(time),
-        i.grams.map(|g| format!("{g:.0} g")),
-        i.material.clone(),
-        i.nozzle.map(|t| format!("{t}° nozzle")),
-        i.bed.map(|t| format!("{t}° bed")),
-    ];
-    parts
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join("  ·  ")
-}
-fn preview(s: &State, w: f32, h: f32) -> El {
-    let mut area = col().size(w, h).center().radius(18.).fill(c(0x141f32));
-    if let Some(r) = s.ratio {
-        let width = (w - 50.).min((h - 32.) * r);
-        area = area.child(el().size(width, width / r).pixels(&s.preview))
+    let Ok(age) = SystemTime::now().duration_since(ts) else {
+        return "JUST NOW".into();
+    };
+    let secs = age.as_secs();
+    if secs < 60 {
+        "JUST NOW".into()
+    } else if secs < 3600 {
+        format!("{}M AGO", secs / 60)
+    } else if secs < 86_400 {
+        format!("{}H AGO", secs / 3600)
     } else {
-        area = area.gap(18.).child(icon(LAYERS, 84., ACCENT)).child(label(
-            if s.info.is_some() {
-                "No preview in file"
-            } else if s.selected.is_some() {
-                "Reading G-code…"
-            } else {
-                "Select a G-code file"
-            },
-            21.,
-            550.,
-            MUTED,
-        ))
+        format!("{}D AGO", secs / 86_400)
+    }
+}
+
+fn strip_ext(raw: &str) -> &str {
+    raw.rsplit_once('.').map_or(raw, |(n, _)| n)
+}
+
+fn display_name(s: &State) -> String {
+    let file = s.info.as_ref().map(|i| i.name.as_str()).unwrap_or("Print");
+    strip_ext(file).to_owned()
+}
+
+fn preview_box(s: &State, t: Theme, w: f32, h: f32) -> El {
+    let mut area = col().size(w, h).center();
+    if let Some(r) = s.ratio {
+        let width = (w - 24.).min((h - 16.) * r);
+        area = area.child(el().size(width, width / r).pixels(&s.preview));
+    } else {
+        area = area
+            .gap(14.)
+            .child(icon(LAYERS, 76., ORANGE))
+            .child(label(
+                if s.info.is_some() {
+                    "No preview in file"
+                } else if s.selected.is_some() {
+                    "Reading G-code…"
+                } else {
+                    "Select a G-code file"
+                },
+                19.,
+                550.,
+                t.oled_dim,
+            ));
     }
     area
 }
-pub(super) fn files(s: &State) -> El {
-    let pane = (CONTENT - 16.) / 2.;
-    let inner = pane - 48.;
-    let mut header = row()
-        .w_full()
-        .center_y()
-        .gap(8.)
-        .child(label("Files", 34., 750., WHITE))
-        .child(spacer());
-    for (usb, key) in [(false, "Local"), (true, "USB")] {
-        if usb && !s.usb_available {
-            continue;
-        }
-        header = header.child(button(
-            key,
-            key,
-            100.,
-            56.,
-            if usb == s.usb { SELECTED } else { BG },
-            true,
-            move |s| s.browse(usb, Default::default()),
+
+fn metric_col(w: f32, k: &str, v: impl Into<String>, k_rgb: u32, v_rgb: u32) -> El {
+    col()
+        .w(w)
+        .gap(3.)
+        .child(label(k, 13., 700., k_rgb))
+        .child(label(v, 21., 800., v_rgb).w(w).elide_middle())
+}
+
+pub(super) fn files(s: &State, t: Theme) -> El {
+    let left_w = 586.;
+    let right_w = FULL_W - left_w - 14.;
+    let files_count = s.files.iter().filter(|e| !e.folder).count();
+
+    // Top bar of left pane
+    let top_bar = if s.batch_mode {
+        let all_selected = files_count > 0 && s.batch_sel.len() == files_count;
+        row().size(left_w, 74.).child(key_button(
+            t,
+            "batch-all",
+            if all_selected {
+                "Clear all"
+            } else {
+                "Select all"
+            },
+            left_w,
+            74.,
+            KeyStyle::Normal,
+            files_count > 0,
+            State::toggle_batch_all,
         ))
-    }
-    let mut path = row().w_full().h(64.).center_y();
-    if s.dir.as_os_str().is_empty() {
-        path = path.child(label("All files", 18., 500., MUTED))
-    } else {
-        path = tap(
-            path.gap(12.)
-                .child(icon("M14 5L7 12L14 19", 24., ACCENT))
+    } else if !s.dir.as_os_str().is_empty() {
+        let dir_text = s.dir.display().to_string();
+        let src = if s.usb { "USB" } else { "Local" };
+        let back = key_box(
+            t,
+            left_w,
+            74.,
+            KeyStyle::Dark,
+            true,
+            row()
+                .padding(20.)
+                .center_y()
+                .child(label(format!("← {src}"), 22., 750., t.dark_ink))
+                .child(spacer())
                 .child(
-                    label(s.dir.display().to_string(), 19., 550., ACCENT)
-                        .w(inner - 124.)
+                    label(dir_text, 16., 600., t.oled_dim)
+                        .w(left_w - 180.)
                         .elide_middle(),
                 ),
-            "up",
-            |s| {
-                let mut p = s.dir.clone();
-                p.pop();
-                s.browse(s.usb, p)
-            },
-        )
-    }
-    path = path.child(spacer()).child(label(
-        if s.files.len() == 1 {
-            "1 item".into()
+        );
+        row().size(left_w, 74.).child(tap(back, "dir-up", |s| {
+            let mut p = s.dir.clone();
+            p.pop();
+            s.browse(s.usb, p);
+        }))
+    } else {
+        let mut bar = row().size(left_w, 74.).gap(12.);
+        let btn_w = if s.usb_available {
+            (left_w - 12.) / 2.
         } else {
-            format!("{} items", s.files.len())
-        },
-        17.,
-        500.,
-        MUTED,
-    ));
-    let mut list = col()
-        .key(format!("entries-{}-{}", s.usb, s.dir.display()))
-        .w_full()
-        .h(594.)
-        .gap(5.)
-        .scroll(ScrollSpec::default());
-    for (i, f) in s.files.iter().enumerate() {
-        let active = Some(i) == s.selected;
-        let mut item = row()
-            .size(inner, 78.)
-            .center_y()
-            .gap(14.)
-            .pl(14.)
-            .radius(13.);
-        if active {
-            item = item.fill(c(SELECTED))
-        }
-        item = item
-            .child(icon(
-                if f.folder { FOLDER } else { LAYERS },
-                26.,
-                if active { ACCENT } else { MUTED },
-            ))
-            .child(
-                label(&f.name, 21., 600., WHITE)
-                    .w(inner - 68.)
-                    .elide_middle(),
+            left_w
+        };
+        for (usb, name, dot_rgb) in [(false, "Local", ORANGE), (true, "USB", BLUE)] {
+            if usb && !s.usb_available {
+                continue;
+            }
+            let active = usb == s.usb;
+            let style = if active {
+                KeyStyle::Pressed
+            } else {
+                KeyStyle::Normal
+            };
+            let (_, _, _, ink, _) = style.colors(t, true);
+            let item = key_box(
+                t,
+                btn_w,
+                74.,
+                style,
+                true,
+                row()
+                    .padding(20.)
+                    .center_y()
+                    .child(label(name, 22., 750., ink))
+                    .child(spacer())
+                    .child(dot(if active { dot_rgb } else { 0x8d8c84 })),
             );
-        list = list.child(tap(item, format!("file-{i}"), move |s| s.select(i)));
-    }
+            bar = bar.child(tap(item, format!("src-{name}"), move |s| {
+                s.browse(usb, Default::default());
+            }));
+        }
+        bar
+    };
+
+    // 2-column grid of chunky physical file tiles
+    let grid_h = BODY_H - 74. - 14.;
+    let tile_w = (left_w - 12.) / 2.;
+    let tile_h = 172.;
+    let mut grid = col()
+        .key(format!(
+            "entries-{}-{}-{}",
+            s.usb,
+            s.dir.display(),
+            s.batch_mode
+        ))
+        .size(left_w, grid_h)
+        .gap(12.)
+        .scroll(ScrollSpec::default());
+
     if s.waiting_for_storage {
-        list = list.child(label("Waiting for local storage…", 21., 500., MUTED))
+        grid = grid.child(
+            oled(t, left_w, 160.)
+                .center()
+                .child(label("Waiting for local storage…", 20., 600., t.oled_dim)),
+        );
     } else if s.files.is_empty() {
-        list = list.child(label("No G-code files found", 21., 500., MUTED))
-    }
-    let left = card(pane, 768.).child(header).child(path).child(list);
-    let mut right = col().size(pane, 768.).fill(c(PANEL)).radius(20.);
-    if s.info.is_some() {
-        right = right.child(preview(s, pane, 536.)).child(
-            col()
-                .padding(24.)
-                .gap(18.)
-                .child(label(name(s), 32., 700., WHITE).w(inner).elide_middle())
-                .child(label(details(s), 18., 500., MUTED).w(inner).elide_middle())
-                .child(button(
-                    "start",
-                    if s.status.read_only {
-                        "Why are controls locked?"
-                    } else if s.status.busy {
-                        "Preparing…"
-                    } else {
-                        "Start print"
-                    },
-                    inner,
-                    76.,
-                    BLUE,
-                    s.status.connected && !s.status.busy,
-                    |s| {
-                        if s.status.read_only {
-                            s.error = Some("The controller did not confirm a clear, versioned fault report. Check for faults and install matching Reloaded controller firmware before using machine controls.".into());
-                        } else {
-                            s.modal = Some(Modal::Zone);
-                        }
-                    },
-                )),
+        grid = grid.child(
+            oled(t, left_w, 160.)
+                .center()
+                .child(label("No G-code files found", 20., 600., t.oled_dim)),
         );
     } else {
-        right = right.child(preview(s, pane, 768.))
+        for chunk_start in (0..s.files.len()).step_by(2) {
+            let mut line = row().w(left_w).gap(12.);
+            for i in chunk_start..(chunk_start + 2).min(s.files.len()) {
+                let entry = &s.files[i];
+                let checked = s.batch_sel.contains(&i);
+                let sel = if s.batch_mode {
+                    checked
+                } else {
+                    Some(i) == s.selected
+                };
+                let style = if sel {
+                    KeyStyle::Pressed
+                } else {
+                    KeyStyle::Normal
+                };
+                let enabled = !(s.batch_mode && entry.folder);
+                let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
+
+                let mut thumb = el()
+                    .size(tile_w - 24., 94.)
+                    .radius(10.)
+                    .fill(c(t.tile_thumb))
+                    .child(row().w_full().h_full().center().child(icon(
+                        if entry.folder { FOLDER } else { LAYERS },
+                        42.,
+                        if entry.folder {
+                            BLUE
+                        } else if sel {
+                            ORANGE
+                        } else {
+                            t.oled_dim
+                        },
+                    )));
+                if s.batch_mode && !entry.folder {
+                    thumb = thumb.child(
+                        row()
+                            .absolute(tile_w - 24. - 36., 8.)
+                            .size(28., 28.)
+                            .radius(7.)
+                            .center()
+                            .fill(c(if checked { ORANGE } else { 0x1a1d24 }))
+                            .border(2., c(if checked { ORANGE } else { 0x6b7280 }))
+                            .child(label(if checked { "✓" } else { "" }, 17., 800., WHITE)),
+                    );
+                }
+
+                let meta_text = if entry.folder {
+                    "FOLDER".into()
+                } else {
+                    format_size(entry.size)
+                };
+                let mut footer = row()
+                    .w(tile_w - 24.)
+                    .center_y()
+                    .child(
+                        col()
+                            .gap(2.)
+                            .child(
+                                label(strip_ext(&entry.name), 18., 750., ink)
+                                    .w(tile_w - 48.)
+                                    .elide_middle(),
+                            )
+                            .child(label(meta_text, 13., 600., sub_ink)),
+                    )
+                    .child(spacer());
+                if !s.batch_mode && sel {
+                    footer = footer.child(dot(ORANGE));
+                }
+
+                let face = col().padding(12.).gap(8.).child(thumb).child(footer);
+                let mut tile = key_box(t, tile_w, tile_h, style, enabled, face);
+                if enabled {
+                    tile = tap(tile, format!("file-{i}"), move |s| {
+                        if s.batch_mode {
+                            s.toggle_batch_item(i);
+                        } else {
+                            s.select(i);
+                        }
+                    });
+                    if !s.batch_mode && !entry.folder {
+                        tile = tile.on_long_press(move |s: &mut State, _, tx: &mut Tx| {
+                            s.enter_batch(i);
+                            tx.instant();
+                        });
+                    }
+                }
+                line = line.child(tile);
+            }
+            grid = grid.child(line);
+        }
     }
-    row().size(CONTENT, 768.).gap(16.).child(left).child(right)
+
+    let left = col().size(left_w, BODY_H).gap(14.).child(top_bar).child(grid);
+
+    // Right pane: Batch selection mode OR Normal preview + zone + hold-to-print
+    let right = if s.batch_mode {
+        let chosen: Vec<(usize, &crate::gcode::Entry)> = s
+            .batch_sel
+            .iter()
+            .filter_map(|&idx| s.files.get(idx).map(|e| (idx, e)))
+            .collect();
+        let has_rename = chosen.len() == 1;
+        let rename_h = if has_rename { 82. + 14. } else { 0. };
+        let oled_h = BODY_H - 124. - 14. - rename_h;
+        let mut sel_list = col()
+            .size(right_w - 44., oled_h - 90.)
+            .gap(10.)
+            .scroll(ScrollSpec::default());
+        if chosen.is_empty() {
+            sel_list = sel_list.child(label(
+                "Tap files on the left to select them.",
+                18.,
+                550.,
+                t.oled_dim,
+            ));
+        } else {
+            for &(_, entry) in &chosen {
+                sel_list = sel_list.child(
+                    row()
+                        .w(right_w - 44.)
+                        .h(54.)
+                        .padding(14.)
+                        .radius(10.)
+                        .center_y()
+                        .fill(c(t.oled_card))
+                        .child(
+                            label(strip_ext(&entry.name), 19., 700., t.oled_ink)
+                                .w(right_w - 170.)
+                                .elide_middle(),
+                        )
+                        .child(spacer())
+                        .child(label(format_size(entry.size), 15., 600., t.oled_dim)),
+                );
+            }
+        }
+        let mut pane = col().size(right_w, BODY_H).gap(14.).child(
+            oled(t, right_w, oled_h)
+                .gap(14.)
+                .child(
+                    row()
+                        .w_full()
+                        .child(label("SELECTION", 16., 700., t.oled_dim))
+                        .child(spacer())
+                        .child(label(
+                            format!("{} SELECTED", chosen.len()),
+                            16.,
+                            700.,
+                            ORANGE,
+                        )),
+                )
+                .child(oled_rule(t))
+                .child(sel_list),
+        );
+        if let [(idx, entry)] = chosen.as_slice() {
+            let idx = *idx;
+            let current = strip_ext(&entry.name).to_owned();
+            let rename_box = key_box(
+                t,
+                right_w,
+                82.,
+                KeyStyle::Normal,
+                true,
+                row()
+                    .padding(20.)
+                    .center_y()
+                    .child(
+                        label(format!("Rename {current}"), 21., 750., t.ink)
+                            .w(right_w - 130.)
+                            .elide_middle(),
+                    )
+                    .child(spacer())
+                    .child(label("EDIT →", 16., 700., BLUE)),
+            );
+            pane = pane.child(tap(rename_box, "batch-rename", move |s| {
+                s.open_osk(OskField::RenameFile(idx), "Rename file", current.clone());
+            }));
+        }
+        let del_w = right_w - 224. - 14.;
+        let del_title = if chosen.len() == 1 {
+            "Delete file".into()
+        } else {
+            format!("Delete {} files", chosen.len())
+        };
+        pane.child(
+            row()
+                .size(right_w, 124.)
+                .gap(14.)
+                .child(key_button(
+                    t,
+                    "batch-done",
+                    "Done",
+                    224.,
+                    124.,
+                    KeyStyle::Dark,
+                    true,
+                    State::exit_batch,
+                ))
+                .child(hold_key(
+                    s,
+                    t,
+                    "batch-delete",
+                    HoldAction::DeleteSelected,
+                    "HOLD",
+                    del_title,
+                    None,
+                    del_w,
+                    124.,
+                    KeyStyle::Stop,
+                    !chosen.is_empty(),
+                )),
+        )
+    } else if let Some(info) = &s.info {
+        let oled_h = BODY_H - 124. - 14.;
+        let entry = s.selected.and_then(|i| s.files.get(i));
+        let size_str = entry.map_or_else(|| "—".into(), |e| format_size(e.size));
+        let mod_str = entry.map_or_else(String::new, |e| format_modified(e.modified));
+        let mat = info.material.as_deref().unwrap_or("FDM");
+        let head_right = if info.dual {
+            format!("{mat} · DUAL NOZZLE")
+        } else {
+            format!("{mat} · SINGLE NOZZLE")
+        };
+        let noz_str = match (info.dual, info.nozzle, info.nozzle_right) {
+            (true, Some(l), Some(r)) => format!("{l}°/{r}°"),
+            (_, Some(n), _) => format!("{n}°"),
+            _ => "—".into(),
+        };
+        let bed_str = info.bed.map_or_else(|| "—".into(), |b| format!("{b}°"));
+        let col_w = (right_w - 44. - 36.) / 4.;
+
+        let preview_oled = oled(t, right_w, oled_h)
+            .gap(10.)
+            .child(
+                row()
+                    .w_full()
+                    .child(
+                        label(display_name(s).to_ascii_uppercase(), 16., 700., t.oled_dim)
+                            .w(right_w - 280.)
+                            .elide_middle(),
+                    )
+                    .child(spacer())
+                    .child(label(head_right, 15., 700., t.oled_dim)),
+            )
+            .child(preview_box(s, t, right_w - 44., oled_h - 178.))
+            .child(
+                row()
+                    .w_full()
+                    .child(label(size_str, 14., 650., t.oled_dim))
+                    .child(spacer())
+                    .child(label(
+                        if mod_str.is_empty() {
+                            String::new()
+                        } else {
+                            format!("MODIFIED {mod_str}")
+                        },
+                        14.,
+                        650.,
+                        t.oled_dim,
+                    )),
+            )
+            .child(oled_rule(t))
+            .child(
+                row()
+                    .w_full()
+                    .gap(12.)
+                    .child(metric_col(
+                        col_w,
+                        "TIME",
+                        info.seconds.map_or_else(|| "—".into(), time),
+                        t.oled_dim,
+                        t.oled_ink,
+                    ))
+                    .child(metric_col(
+                        col_w,
+                        "WEIGHT",
+                        info.grams
+                            .map_or_else(|| "—".into(), |g| format!("{g:.0} g")),
+                        BLUE,
+                        t.oled_ink,
+                    ))
+                    .child(metric_col(col_w, "NOZZLE", noz_str, ORANGE, t.oled_ink))
+                    .child(metric_col(col_w, "BED", bed_str, GREEN, t.oled_ink)),
+            );
+
+        let whole_limited = info.bed.is_some_and(|b| b > 80);
+        let whole = !whole_limited && s.whole_bed;
+        let zone_w = 224.;
+        let print_w = right_w - zone_w - 14.;
+        let zone_box = key_box(
+            t,
+            zone_w,
+            124.,
+            KeyStyle::Normal,
+            !whole_limited,
+            col()
+                .padding(16.)
+                .child(
+                    row()
+                        .w_full()
+                        .center_y()
+                        .child(dot(if whole { GREEN } else { BLUE }))
+                        .child(spacer())
+                        .child(label(
+                            if whole { "≤ 80°" } else { "≤ 110°" },
+                            15.,
+                            700.,
+                            if whole { GREEN } else { BLUE },
+                        )),
+                )
+                .child(spacer())
+                .child(label(
+                    if whole { "Whole bed" } else { "Inner bed" },
+                    22.,
+                    750.,
+                    t.ink,
+                ))
+                .child(label(
+                    if whole_limited {
+                        "Inner required"
+                    } else {
+                        "Bed zone"
+                    },
+                    15.,
+                    600.,
+                    t.dim,
+                )),
+        );
+        let zone_btn = if whole_limited {
+            zone_box
+        } else {
+            tap(zone_box, "toggle-zone", |s| s.whole_bed = !s.whole_bed)
+        };
+
+        let start_title = if s.status.read_only {
+            "Controls locked"
+        } else if s.status.busy {
+            "Preparing…"
+        } else {
+            "Hold to print"
+        };
+        let start_btn = hold_key(
+            s,
+            t,
+            "hold-start-print",
+            HoldAction::StartPrint,
+            "HOLD",
+            start_title,
+            None,
+            print_w,
+            124.,
+            KeyStyle::Orange,
+            s.status.connected && !s.status.busy,
+        );
+
+        col()
+            .size(right_w, BODY_H)
+            .gap(14.)
+            .child(preview_oled)
+            .child(row().size(right_w, 124.).gap(14.).child(zone_btn).child(start_btn))
+    } else {
+        oled(t, right_w, BODY_H)
+            .center()
+            .child(preview_box(s, t, right_w - 44., BODY_H - 44.))
+    };
+
+    row().size(FULL_W, BODY_H).gap(14.).child(left).child(right)
 }
-pub(super) fn job(s: &State) -> El {
+
+pub(super) fn job(s: &State, t: Theme) -> El {
     use Phase::*;
     let st = &s.status;
     let done = matches!(st.phase, Complete | Stopped | Failed);
     let ready = st.ready();
+    let dual = s.info.as_ref().is_some_and(|i| i.dual) || (st.targets[0] > 0 && st.targets[1] > 0);
+    let active_noz = st.tool.min(1);
+    let zone = if st.whole { "WHOLE BED" } else { "INNER BED" };
+
     let title = match st.phase {
-        Complete => "Print complete",
-        Failed => "Print failed",
-        Stopped => "Print stopped",
-        Starting => "Starting",
-        Heating => "Heating",
-        Pausing => "Pausing",
-        Paused => "Paused",
-        Resuming => "Resuming",
-        Stopping => "Stopping",
-        _ => "Printing",
+        Complete => "PRINT COMPLETE",
+        Failed => "PRINT FAILED",
+        Stopped => "PRINT STOPPED",
+        Starting => "STARTING",
+        Heating => "HEATING",
+        Pausing => "PAUSING",
+        Paused => "PAUSED",
+        Resuming => "RESUMING",
+        Stopping => "STOPPING",
+        _ => "PRINTING",
     };
-    let mut left = col()
-        .size(680., 768.)
-        .fill(c(PANEL))
-        .radius(20.)
-        .child(preview(s, 680., 494.));
-    let mut data = col()
-        .padding(28.)
-        .gap(18.)
+
+    let pct = (st.progress * 100.).clamp(0., 100.);
+
+    if done {
+        let ok = st.phase == Complete;
+        let accent = if ok { GREEN } else { ORANGE };
+        let oled_h = FULL_H - 168. - 16.;
+        let info = s.info.as_ref();
+        let right_col = col()
+            .w(FULL_W - 500. - 72.)
+            .gap(14.)
+            .child(label(format!("{title} · {pct:.0}%"), 36., 800., accent))
+            .child(label(display_name(s), 28., 750., t.oled_ink).elide_middle())
+            .child(oled_rule(t))
+            .child(
+                row()
+                    .w_full()
+                    .gap(20.)
+                    .child(metric_col(260., "PRINT TIME", time(st.elapsed), t.oled_dim, t.oled_ink))
+                    .child(metric_col(260., "BED ZONE", zone, t.oled_dim, t.oled_ink)),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .gap(20.)
+                    .child(metric_col(
+                        260.,
+                        "MATERIAL",
+                        info.and_then(|m| m.material.clone())
+                            .unwrap_or_else(|| "—".into()),
+                        t.oled_dim,
+                        t.oled_ink,
+                    ))
+                    .child(metric_col(
+                        260.,
+                        "WEIGHT",
+                        info.and_then(|m| m.grams)
+                            .map_or_else(|| "—".into(), |g| format!("{g:.0} g")),
+                        t.oled_dim,
+                        t.oled_ink,
+                    )),
+            );
+
+        let top = oled(t, FULL_W, oled_h)
+            .gap(16.)
+            .child(
+                row()
+                    .w_full()
+                    .child(label(format!("● {title}"), 16., 700., accent))
+                    .child(spacer())
+                    .child(label(display_name(s), 16., 650., t.oled_dim)),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .grow(1.)
+                    .center_y()
+                    .gap(28.)
+                    .child(preview_box(s, t, 460., oled_h - 90.))
+                    .child(right_col),
+            );
+
+        let btn_w = (FULL_W - 14.) / 2.;
+        return col()
+            .size(FULL_W, FULL_H)
+            .gap(16.)
+            .child(top)
+            .child(
+                row()
+                    .size(FULL_W, 168.)
+                    .gap(14.)
+                    .child(hold_key(
+                        s,
+                        t,
+                        "hold-print-again",
+                        HoldAction::PrintAgain,
+                        "HOLD",
+                        "Hold to print again",
+                        None,
+                        btn_w,
+                        168.,
+                        KeyStyle::Normal,
+                        ready && s.info.is_some(),
+                    ))
+                    .child(key_button(
+                        t,
+                        "back-to-files",
+                        "Back to files",
+                        btn_w,
+                        168.,
+                        KeyStyle::Orange,
+                        ready,
+                        |s| s.send(Command::Finish),
+                    )),
+            );
+    }
+
+    // Active print: full-width OLED cockpit + unified 5-key bottom deck
+    let deck_h = 224.;
+    let oled_h = FULL_H - deck_h - 16.;
+    let paused = st.phase == Paused;
+    let active = ready && matches!(st.phase, Printing | Paused);
+    let accent = if paused { BLUE } else { ORANGE };
+
+    let rem_text = s
+        .info
+        .as_ref()
+        .and_then(|i| i.seconds)
+        .map(|sec| format!("{} left", time((sec as f32 * (1. - st.progress)) as u32)))
+        .unwrap_or_else(|| "—".into());
+
+    let bar_w = FULL_W - 480. - 76.;
+    let m_w = (bar_w - 36.) / 4.;
+    let z_readout = if dual {
+        format!("{:+.2} / {:+.2}", st.offsets[0], st.offsets[1])
+    } else {
+        format!("{:+.2} mm", st.offsets[active_noz])
+    };
+    let fmt_t = |i: usize| -> String {
+        let goal = match st.targets[i] {
+            0 => "Off".into(),
+            v => format!("{v}°"),
+        };
+        format!("{:.0}°/{goal}", st.actual[i])
+    };
+
+    let telemetry = col()
+        .w(bar_w)
+        .gap(16.)
         .child(
             row()
                 .w_full()
                 .center_y()
-                .child(label(name(s), 31., 700., WHITE).w(484.).elide_middle())
+                .child(label(format!("{pct:.0}%"), 78., 800., t.oled_ink))
+                .child(spacer())
+                .child(
+                    col()
+                        .gap(4.)
+                        .child(label(rem_text, 24., 750., t.oled_ink))
+                        .child(label(
+                            format!("Elapsed {}", time(st.elapsed)),
+                            16.,
+                            600.,
+                            t.oled_dim,
+                        )),
+                ),
+        )
+        .child(
+            el().size(bar_w, 16.)
+                .radius(5.)
+                .fill(c(0x1d2026))
+                .child(
+                    el().size(bar_w * st.progress.clamp(0., 1.), 16.)
+                        .radius(5.)
+                        .fill(c(accent)),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(12.)
+                .child(metric_col(
+                    m_w,
+                    "LEFT NOZ",
+                    fmt_t(0),
+                    if dual || active_noz == 0 {
+                        ORANGE
+                    } else {
+                        t.oled_dim
+                    },
+                    t.oled_ink,
+                ))
+                .child(metric_col(
+                    m_w,
+                    "RIGHT NOZ",
+                    fmt_t(1),
+                    if dual || active_noz == 1 {
+                        ORANGE
+                    } else {
+                        t.oled_dim
+                    },
+                    t.oled_ink,
+                ))
+                .child(metric_col(m_w, "BED", fmt_t(2), GREEN, t.oled_ink))
+                .child(metric_col(
+                    m_w,
+                    if dual { "Z L / R" } else { "Z OFFSET" },
+                    z_readout,
+                    BLUE,
+                    t.oled_ink,
+                )),
+        );
+
+    let top = oled(t, FULL_W, oled_h)
+        .gap(14.)
+        .child(
+            row()
+                .w_full()
+                .child(label(format!("● {title} · {zone}"), 16., 750., accent))
                 .child(spacer())
                 .child(label(
-                    format!("{:.0}%", st.progress * 100.),
-                    34.,
-                    700.,
-                    ACCENT,
+                    format!(
+                        "{} · {}",
+                        display_name(s),
+                        if dual {
+                            "Dual nozzle"
+                        } else if active_noz == 0 {
+                            "Left nozzle"
+                        } else {
+                            "Right nozzle"
+                        }
+                    ),
+                    16.,
+                    600.,
+                    t.oled_dim,
                 )),
         )
         .child(
-            el().size(624., 12.).radius(6.).fill(c(RAISED)).child(
-                el().size(624. * st.progress, 12.)
-                    .radius(6.)
-                    .fill(c(ACCENT)),
-            ),
-        )
-        .child(label(details(s), 19., 500., MUTED).w(624.).elide_middle());
-    let mut times = row()
-        .w_full()
-        .center_y()
-        .child(label(
-            format!("Elapsed   {}", time(st.elapsed)),
-            24.,
-            600.,
-            WHITE,
-        ))
-        .child(spacer());
-    if !done && let Some(t) = s.info.as_ref().and_then(|i| i.seconds) {
-        times = times.child(label(
-            format!(
-                "Est. left   {}",
-                time((t as f32 * (1. - st.progress)) as u32)
-            ),
-            24.,
-            600.,
-            WHITE,
-        ))
-    }
-    data = data.child(spacer()).child(times);
-    left = left.child(data.grow(1.));
-    let mut right = card(552., 768.).gap(16.).child(label(
-        title,
-        34.,
-        750.,
-        if st.phase == Complete { MINT } else { WHITE },
-    ));
-    let zone = if st.whole { "Whole bed" } else { "Inner bed" };
-    if done {
-        let i = s.info.as_ref();
-        for (k, v) in [
-            ("Print time", time(st.elapsed)),
-            ("Bed zone", zone.into()),
-            (
-                "Material",
-                i.and_then(|m| m.material.clone())
-                    .unwrap_or_else(|| "—".into()),
-            ),
-            (
-                "Estimated weight",
-                i.and_then(|m| m.grams)
-                    .map_or_else(|| "—".into(), |g| format!("{g:.1} g")),
-            ),
-            (
-                "File layers",
-                i.and_then(|m| m.layers)
-                    .map_or_else(|| "—".into(), |n| n.to_string()),
-            ),
-        ] {
-            right = right.child(
-                row()
-                    .w_full()
-                    .h(76.)
-                    .center_y()
-                    .child(label(k, 20., 550., MUTED))
-                    .child(spacer())
-                    .child(label(v, 24., 650., WHITE).w(185.).elide_middle()),
-            )
-        }
-        right = right
-            .child(spacer())
-            .child(button(
-                "again",
-                "Print again",
-                504.,
-                72.,
-                RAISED,
-                ready && s.info.is_some(),
-                |s| {
-                    s.send(Command::Finish);
-                    s.modal = Some(Modal::Zone)
-                },
-            ))
-            .child(button(
-                "files",
-                "Back to files",
-                504.,
-                72.,
-                BLUE,
-                ready,
-                |s| s.send(Command::Finish),
-            ));
-    } else {
-        let active = ready && matches!(st.phase, Printing | Paused);
-        right = right.child(label(zone, 21., 550., MUTED));
-        let adjustment = |name: &'static str, value: String| {
             row()
-                .size(504., 102.)
-                .padding(22.)
-                .radius(14.)
+                .w_full()
+                .grow(1.)
                 .center_y()
-                .fill(c(RAISED))
-                .child(label(name, 22., 600., WHITE))
+                .gap(28.)
+                .child(preview_box(s, t, 456., oled_h - 86.))
+                .child(telemetry),
+        );
+
+    let stop_w = 196.;
+    let key_w = (FULL_W - stop_w - 14. * 4.) / 4.;
+
+    let param_key = |id: &str,
+                     title_txt: &str,
+                     sub_txt: String,
+                     style: KeyStyle,
+                     enabled: bool,
+                     action: Box<dyn Fn(&mut State)>|
+     -> El {
+        let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
+        let box_el = key_box(
+            t,
+            key_w,
+            deck_h,
+            style,
+            enabled,
+            col()
+                .padding(18.)
+                .child(ring(ink))
                 .child(spacer())
-                .child(label(value, 24., 650., if active { WHITE } else { MUTED }))
-        };
-        for (i, name) in ["Left nozzle", "Right nozzle", "Bed"]
-            .into_iter()
-            .enumerate()
-        {
-            let target = match st.targets[i] {
-                0 => "Off".into(),
-                t => format!("{t}°"),
-            };
-            let e = adjustment(name, format!("{:.0}° / {target}", st.actual[i]));
-            right = right.child(if active {
-                tap(e, format!("temp-{i}"), move |s| s.edit_target(i))
-            } else {
-                e
-            });
-        }
-        let tool = st.tool;
-        let offset = adjustment(
-            if tool == 0 {
-                "Left Z offset"
-            } else {
-                "Right Z offset"
-            },
-            format!("{:+.2} mm", st.offsets[tool]),
+                .child(label(title_txt, 22., 750., ink))
+                .child(label(sub_txt, 16., 650., sub_ink).w(key_w - 36.).elide_middle()),
         );
-        right = right.child(if active {
-            tap(offset, "offset", move |s| {
-                s.modal = Some(Modal::Offset(tool))
-            })
+        if enabled {
+            tap(box_el, id, move |s| action(s))
         } else {
-            offset
-        });
-        let paused = st.phase == Paused;
-        right = right.child(spacer()).child(
-            row()
-                .gap(12.)
-                .child(button(
-                    "stop",
-                    "Stop",
-                    154.,
-                    78.,
-                    RED,
-                    st.connected && st.phase != Stopping,
-                    |s| s.modal = Some(Modal::Stop),
-                ))
-                .child(button(
-                    "pause",
-                    if paused { "Resume" } else { "Pause" },
-                    338.,
-                    78.,
-                    BLUE,
-                    active,
-                    move |s| {
-                        s.send(if paused {
-                            Command::Resume
-                        } else {
-                            Command::Pause
-                        })
-                    },
-                )),
-        );
-    }
-    row().size(1248., 768.).gap(16.).child(left).child(right)
+            box_el
+        }
+    };
+
+    let noz_title = if dual {
+        "Nozzles"
+    } else if active_noz == 0 {
+        "Left nozzle"
+    } else {
+        "Right nozzle"
+    };
+    let noz_sub = if dual {
+        format!("L {:.0}° · R {:.0}°", st.actual[0], st.actual[1])
+    } else {
+        fmt_t(active_noz)
+    };
+    let z_sub = if dual {
+        format!("L {:+.2} · R {:+.2}", st.offsets[0], st.offsets[1])
+    } else {
+        format!("{:+.2} mm", st.offsets[active_noz])
+    };
+
+    let pause_style = KeyStyle::Dark;
+    let (_, _, _, p_ink, p_sub) = pause_style.colors(t, active);
+    let pause_box = key_box(
+        t,
+        key_w,
+        deck_h,
+        pause_style,
+        active,
+        col()
+            .padding(18.)
+            .child(dot(if paused { GREEN } else { t.oled_ink }))
+            .child(spacer())
+            .child(label(if paused { "Resume" } else { "Pause" }, 28., 800., p_ink))
+            .child(label(
+                if paused { "Continue" } else { "Hold" },
+                16.,
+                600.,
+                p_sub,
+            )),
+    );
+    let pause_btn = if active {
+        tap(pause_box, "job-pause", move |s| {
+            s.send(if paused {
+                Command::Resume
+            } else {
+                Command::Pause
+            });
+        })
+    } else {
+        pause_box
+    };
+
+    let deck = row()
+        .size(FULL_W, deck_h)
+        .gap(14.)
+        .child(param_key(
+            "job-nozzle",
+            noz_title,
+            noz_sub,
+            KeyStyle::Orange,
+            active,
+            Box::new(move |s| s.edit_target(active_noz)),
+        ))
+        .child(param_key(
+            "job-bed",
+            "Bed",
+            fmt_t(2),
+            KeyStyle::Green,
+            active,
+            Box::new(|s| s.edit_target(2)),
+        ))
+        .child(param_key(
+            "job-z",
+            "Z offset",
+            z_sub,
+            KeyStyle::Blue,
+            active,
+            Box::new(move |s| s.modal = Some(Modal::Offset(active_noz))),
+        ))
+        .child(pause_btn)
+        .child(hold_key(
+            s,
+            t,
+            "job-stop",
+            HoldAction::StopPrint,
+            "HOLD",
+            "Stop",
+            Some("End job".into()),
+            stop_w,
+            deck_h,
+            KeyStyle::Stop,
+            st.connected && st.phase != Stopping,
+        ));
+
+    col().size(FULL_W, FULL_H).gap(16.).child(top).child(deck)
 }

@@ -1,233 +1,468 @@
 mod calibrate;
 mod controls;
 mod dialogs;
+mod keyboard;
 mod printing;
+mod settings;
 #[cfg(feature = "machine")]
 mod update;
+
 use crate::{
-    app::{Modal, State},
-    machine::{Command, Phase},
+    app::{HoldAction, State},
+    machine::Phase,
 };
 use rune::{
     Color, Cx, El, LineCap, ScrollSpec, Shape, Tx, canvas, col, el, row, spacer, text,
     tok::TextStyle,
 };
 
-const RAIL: f32 = 144.;
-const CONTENT: f32 = 1248. - RAIL - 16.;
-const BG: u32 = 0x0e141f;
-const PANEL: u32 = 0x192231;
-const RAISED: u32 = 0x263348;
-const SELECTED: u32 = 0x223960;
-const BLUE: u32 = 0x3965f3;
-const ACCENT: u32 = 0x95b5ff;
-const MINT: u32 = 0x57dfbc;
-const RED: u32 = 0x77333f;
-const WHITE: u32 = 0xf3f6ff;
-const MUTED: u32 = 0xa7b3c9;
-const FOLDER: &str = "M3 5H10L12 8H21V19H3ZM3 10H21";
-const LAYERS: &str = "M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17";
-const NAV: &[(&str, &str)] = &[
-    ("Files", FOLDER),
-    (
-        "Move",
-        "M12 2V22M2 12H22M8 6L12 2L16 6M8 18L12 22L16 18M6 8L2 12L6 16M18 8L22 12L18 16",
-    ),
-    (
-        "Filament",
-        "M12 3A9 9 0 1 1 11.99 3ZM12 9A3 3 0 1 1 11.99 9ZM12 21H22V18",
-    ),
-    (
-        "Calibrate",
-        "M12 2V7M12 17V22M2 12H7M17 12H22M12 4A8 8 0 1 1 11.99 4ZM10 12H14",
-    ),
-    #[cfg(feature = "machine")]
-    (
-        "Settings",
-        "M4 6H8M12 6H20M4 12H14M18 12H20M4 18H6M10 18H20M8 6A2 2 0 1 1 12 6A2 2 0 1 1 8 6M14 12A2 2 0 1 1 18 12A2 2 0 1 1 14 12M6 18A2 2 0 1 1 10 18A2 2 0 1 1 6 18",
-    ),
-];
+pub(super) const FULL_W: f32 = 1240.;
+pub(super) const FULL_H: f32 = 760.;
+pub(super) const DOCK_H: f32 = 88.;
+pub(super) const BODY_H: f32 = FULL_H - DOCK_H - 16.;
 
-fn c(rgb: u32) -> Color {
+pub(super) const ORANGE: u32 = 0xff5519;
+pub(super) const ORANGE_EDGE: u32 = 0xb83407;
+pub(super) const ORANGE_BORDER: u32 = 0xd9410d;
+pub(super) const BLUE: u32 = 0x2684ff;
+pub(super) const BLUE_EDGE: u32 = 0x1152ab;
+pub(super) const BLUE_BORDER: u32 = 0x1668d4;
+pub(super) const GREEN: u32 = 0x14b876;
+pub(super) const GREEN_EDGE: u32 = 0x0a6e46;
+pub(super) const GREEN_BORDER: u32 = 0x0e945e;
+pub(super) const DANGER: u32 = 0xe03124;
+pub(super) const DANGER_EDGE: u32 = 0x8a170f;
+pub(super) const DANGER_BORDER: u32 = 0xb52218;
+pub(super) const WHITE: u32 = 0xffffff;
+
+pub(super) const FOLDER: &str = "M3 5H10L12 8H21V19H3ZM3 10H21";
+pub(super) const LAYERS: &str = "M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17";
+
+#[derive(Clone, Copy)]
+pub(super) struct Theme {
+    pub chassis: u32,
+    pub well: u32,
+    pub seam: u32,
+    pub oled: u32,
+    pub oled_bezel: u32,
+    pub oled_line: u32,
+    pub oled_ink: u32,
+    pub oled_dim: u32,
+    pub oled_card: u32,
+    pub ink: u32,
+    pub dim: u32,
+    pub key: u32,
+    pub key_edge: u32,
+    pub key_border: u32,
+    pub pressed_bg: u32,
+    pub pressed_ink: u32,
+    pub pressed_dim: u32,
+    pub pressed_border: u32,
+    pub pressed_edge: u32,
+    pub dark_key: u32,
+    pub dark_edge: u32,
+    pub dark_border: u32,
+    pub dark_ink: u32,
+    pub tile_thumb: u32,
+    pub stop_bg: u32,
+    pub stop_border: u32,
+    pub stop_edge: u32,
+    pub red: u32,
+    pub disabled_bg: u32,
+    pub disabled_ink: u32,
+}
+
+pub(super) fn theme(dark: bool) -> Theme {
+    if dark {
+        Theme {
+            chassis: 0x131417,
+            well: 0x0b0c0e,
+            seam: 0x343842,
+            oled: 0x040506,
+            oled_bezel: 0x484d59,
+            oled_line: 0x232730,
+            oled_ink: 0xf6f6f2,
+            oled_dim: 0x9aa0ad,
+            oled_card: 0x111318,
+            ink: 0xf6f6f2,
+            dim: 0xa5abb8,
+            key: 0x2a2d34,
+            key_edge: 0x07080a,
+            key_border: 0x434753,
+            pressed_bg: 0xf4f3ee,
+            pressed_ink: 0x121316,
+            pressed_dim: 0x555860,
+            pressed_border: 0xd8d7d0,
+            pressed_edge: 0x9d9c94,
+            dark_key: 0x3b3f4a,
+            dark_edge: 0x0a0b0d,
+            dark_border: 0x555b69,
+            dark_ink: 0xf6f6f2,
+            tile_thumb: 0x090a0c,
+            stop_bg: 0x351b1b,
+            stop_border: 0x9c3832,
+            stop_edge: 0x140909,
+            red: 0xff6257,
+            disabled_bg: 0x1e2026,
+            disabled_ink: 0x5c616e,
+        }
+    } else {
+        Theme {
+            chassis: 0xdcdbd5,
+            well: 0xd0cfc8,
+            seam: 0xbfbdb4,
+            oled: 0x0b0c0e,
+            oled_bezel: 0xb5b3aa,
+            oled_line: 0x23262d,
+            oled_ink: 0xf4f4f0,
+            oled_dim: 0x8b909c,
+            oled_card: 0x14171c,
+            ink: 0x17181a,
+            dim: 0x5e6066,
+            key: 0xf4f3ee,
+            key_edge: 0xb3b1a8,
+            key_border: 0xc5c3ba,
+            pressed_bg: 0x18191c,
+            pressed_ink: 0xf4f4f0,
+            pressed_dim: 0xa0a4ae,
+            pressed_border: 0x0d0e10,
+            pressed_edge: 0x090a0b,
+            dark_key: 0x25262a,
+            dark_edge: 0x111214,
+            dark_border: 0x17181b,
+            dark_ink: 0xf4f4f0,
+            tile_thumb: 0x121418,
+            stop_bg: 0xf4f3ee,
+            stop_border: 0xd48983,
+            stop_edge: 0xb88b87,
+            red: 0xe03124,
+            disabled_bg: 0xe6e5df,
+            disabled_ink: 0x9a9991,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum KeyStyle {
+    Normal,
+    Pressed,
+    Dark,
+    Orange,
+    Blue,
+    Green,
+    Stop,
+    Danger,
+}
+
+impl KeyStyle {
+    pub(super) fn colors(self, t: Theme, enabled: bool) -> (u32, u32, u32, u32, u32) {
+        // (face, edge, border, ink, sub_ink)
+        if !enabled {
+            return (
+                t.disabled_bg,
+                t.seam,
+                t.seam,
+                t.disabled_ink,
+                t.disabled_ink,
+            );
+        }
+        match self {
+            Self::Normal => (t.key, t.key_edge, t.key_border, t.ink, t.dim),
+            Self::Pressed => (
+                t.pressed_bg,
+                t.pressed_edge,
+                t.pressed_border,
+                t.pressed_ink,
+                t.pressed_dim,
+            ),
+            Self::Dark => (t.dark_key, t.dark_edge, t.dark_border, t.dark_ink, t.oled_dim),
+            Self::Orange => (ORANGE, ORANGE_EDGE, ORANGE_BORDER, WHITE, 0xffd7c7),
+            Self::Blue => (BLUE, BLUE_EDGE, BLUE_BORDER, WHITE, 0xc9e0ff),
+            Self::Green => (GREEN, GREEN_EDGE, GREEN_BORDER, WHITE, 0xc4f5e0),
+            Self::Stop => (t.stop_bg, t.stop_edge, t.stop_border, t.red, t.red),
+            Self::Danger => (DANGER, DANGER_EDGE, DANGER_BORDER, WHITE, 0xffc7c2),
+        }
+    }
+}
+
+pub(super) fn c(rgb: u32) -> Color {
     Color::srgb(rgb)
 }
-fn label(t: impl Into<String>, size: f32, weight: f32, rgb: u32) -> El {
+
+pub(super) fn label(t: impl Into<String>, size: f32, weight: f32, rgb: u32) -> El {
     text(t.into())
         .font(TextStyle::new(size, weight))
         .color(c(rgb))
 }
-fn icon(path: &str, size: f32, rgb: u32) -> El {
+
+pub(super) fn icon(path: &str, size: f32, rgb: u32) -> El {
     canvas(
         Shape::new()
             .view_box(24., 24.)
-            .stroke_svg(path, 1.75, LineCap::Round, c(rgb)),
+            .stroke_svg(path, 1.85, LineCap::Round, c(rgb)),
     )
     .size(size, size)
 }
-fn card(w: f32, h: f32) -> El {
-    col().size(w, h).padding(24.).radius(20.).fill(c(PANEL))
+
+pub(super) fn dot(rgb: u32) -> El {
+    el().size(12., 12.).radius(6.).fill(c(rgb))
 }
-fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + 'static) -> El {
+
+pub(super) fn ring(rgb: u32) -> El {
+    canvas(
+        Shape::new()
+            .view_box(28., 28.)
+            .stroke_svg("M14 3A11 11 0 1 1 13.99 3Z", 2.4, LineCap::Round, c(rgb).alpha(0.42)),
+    )
+    .size(28., 28.)
+}
+
+pub(super) fn oled(t: Theme, w: f32, h: f32) -> El {
+    col()
+        .size(w, h)
+        .padding(22.)
+        .radius(18.)
+        .fill(c(t.oled))
+        .border(3., c(t.oled_bezel))
+}
+
+pub(super) fn oled_rule(t: Theme) -> El {
+    el().w_full().h(1.).fill(c(t.oled_line))
+}
+
+pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + 'static) -> El {
     e.key(key.into())
         .role("button")
-        .press(c(WHITE).alpha(0.12))
+        .press(c(0x000000).alpha(0.10))
         .on_press(move |s: &mut State, tx: &mut Tx| {
             tx.instant();
             action(s)
         })
 }
-fn button(
-    key: impl Into<String>,
-    t: impl Into<String>,
+
+/// Physical TE machined keycap with bottom bevel and crisp border.
+pub(super) fn key_box(
+    t: Theme,
     w: f32,
     h: f32,
-    bg: u32,
+    style: KeyStyle,
+    enabled: bool,
+    face: El,
+) -> El {
+    let (bg, edge, border, _, _) = style.colors(t, enabled);
+    let pressed = style == KeyStyle::Pressed && enabled;
+    let bevel = if pressed { 2. } else { 5. };
+    let y = if pressed { 2. } else { 0. };
+    let face_h = (h - bevel).max(1.);
+    el().size(w, h)
+        .radius(16.)
+        .fill(c(edge))
+        .child(
+            face.absolute(0., y)
+                .size(w, face_h)
+                .radius(16.)
+                .fill(c(bg))
+                .border(1.5, c(border))
+                .clip_rounded(16.),
+        )
+}
+
+pub(super) fn key_button(
+    t: Theme,
+    id: impl Into<String>,
+    title: impl Into<String>,
+    w: f32,
+    h: f32,
+    style: KeyStyle,
     enabled: bool,
     action: impl Fn(&mut State) + 'static,
 ) -> El {
-    let ink = if !enabled {
-        0x758199
-    } else if bg == SELECTED {
-        ACCENT
+    let (_, _, _, ink, _) = style.colors(t, enabled);
+    let size = if h >= 96. {
+        26.
+    } else if h >= 68. {
+        22.
     } else {
-        WHITE
+        19.
     };
-    let e = row()
-        .size(w, h)
-        .radius(14.)
-        .center()
-        .fill(c(if enabled { bg } else { 0x202c3d }))
-        .child(label(
-            t,
-            if h >= 90. {
-                28.
-            } else if h >= 64. {
-                22.
-            } else {
-                19.
-            },
-            650.,
-            ink,
-        ));
-    if enabled { tap(e, key, action) } else { e }
-}
-#[cfg(feature = "machine")]
-fn settings(s: &State) -> El {
-    let settings = card(CONTENT, 768.)
-        .gap(28.)
-        .child(label("Settings", 34., 750., WHITE));
-    #[cfg(target_os = "android")]
-    let settings = settings.child(startup_video());
-    settings.child(update::settings(s))
-}
-
-#[cfg(all(target_os = "android", feature = "machine"))]
-fn startup_video() -> El {
-    let current = crate::boot_video::enabled();
-    let on = matches!(current, Ok(true));
-    let mut item = row()
-        .w_full()
-        .h(128.)
-        .padding(24.)
-        .center_y()
-        .radius(16.)
-        .fill(c(RAISED))
-        .child(
-            col()
-                .gap(8.)
-                .child(label("Startup video", 26., 650., WHITE))
-                .child(label(
-                    current
-                        .err()
-                        .unwrap_or("Play the Snapmaker animation and sound on the next boot."),
-                    19.,
-                    500.,
-                    MUTED,
-                )),
-        )
-        .child(spacer());
-    if current.is_ok() {
-        item = tap(
-            item.child(label(if on { "On" } else { "Off" }, 22., 600., WHITE))
-                .child(el().w(18.))
-                .child(
-                    el().size(84., 48.)
-                        .radius(24.)
-                        .fill(c(if on { BLUE } else { 0x536178 }))
-                        .child(
-                            el().absolute(if on { 41. } else { 5. }, 5.)
-                                .size(38., 38.)
-                                .radius(19.)
-                                .fill(c(WHITE)),
-                        ),
-                ),
-            "startup-video",
-            |s| {
-                if let Err(message) = crate::boot_video::toggle() {
-                    s.error = Some(message.into());
-                }
-            },
-        );
+    let box_el = key_box(
+        t,
+        w,
+        h,
+        style,
+        enabled,
+        row().center().child(label(title, size, 750., ink)),
+    );
+    if enabled {
+        tap(box_el, id, action)
+    } else {
+        box_el
     }
-    item
 }
 
-fn nav(s: &State) -> El {
-    let mut rail = col()
-        .size(RAIL, 768.)
-        .padding(10.)
-        .gap(8.)
-        .radius(20.)
-        .fill(c(0x141c2a));
-    for (i, (name, path)) in NAV.iter().copied().enumerate() {
-        if name == "Settings" {
-            rail = rail.child(spacer());
+pub(super) fn hold_ring(progress: f32, rgb: u32) -> El {
+    let mut shape = Shape::new().view_box(32., 32.).stroke_svg(
+        "M16 4A12 12 0 1 1 15.99 4Z",
+        3.,
+        LineCap::Round,
+        c(rgb).alpha(0.32),
+    );
+    if progress > 0.01 {
+        let steps = ((progress * 36.).ceil() as usize).max(2);
+        for i in 0..steps {
+            let a0 = -std::f32::consts::FRAC_PI_2
+                + (i as f32 / steps as f32) * progress * std::f32::consts::TAU;
+            let a1 = -std::f32::consts::FRAC_PI_2
+                + ((i + 1) as f32 / steps as f32) * progress * std::f32::consts::TAU;
+            shape = shape.line(
+                [16. + 12. * a0.cos(), 16. + 12. * a0.sin()],
+                [16. + 12. * a1.cos(), 16. + 12. * a1.sin()],
+                3.4,
+                LineCap::Round,
+                c(rgb),
+            );
         }
+    }
+    canvas(shape).size(28., 28.)
+}
+
+/// Mechanical hold-to-act TE keycap with progress sweep & circular ring.
+pub(super) fn hold_key(
+    s: &State,
+    t: Theme,
+    id: impl Into<String>,
+    action: HoldAction,
+    tag: &str,
+    title: impl Into<String>,
+    sub: Option<String>,
+    w: f32,
+    h: f32,
+    style: KeyStyle,
+    enabled: bool,
+) -> El {
+    let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
+    let progress = if enabled { s.hold_progress(action) } else { 0. };
+    let sweep_color = if style == KeyStyle::Stop {
+        c(DANGER).alpha(0.28)
+    } else {
+        c(0x0b0c0e).alpha(0.24)
+    };
+    let tag_text = if progress > 0.01 { "HOLDING…" } else { tag };
+    let title_size = if h >= 114. { 28. } else { 23. };
+    let mut bottom = col().gap(3.).child(label(title, title_size, 800., ink));
+    if let Some(sub) = sub {
+        bottom = bottom.child(label(sub, 16., 600., sub_ink));
+    }
+    let content = col()
+        .w_full()
+        .h_full()
+        .padding(18.)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .child(hold_ring(progress, ink))
+                .child(spacer())
+                .child(label(tag_text, 14., 700., ink)),
+        )
+        .child(spacer())
+        .child(bottom);
+
+    let face = el()
+        .child(
+            el().absolute(0., 0.)
+                .size(w * progress, h)
+                .fill(sweep_color),
+        )
+        .child(content);
+
+    let box_el = key_box(t, w, h, style, enabled, face).key(id.into()).role("button");
+    if enabled {
+        box_el.on_pressing_change(move |s: &mut State, down: bool, tx: &mut Tx| {
+            s.set_hold(action, down, tx);
+        })
+    } else {
+        box_el
+    }
+}
+
+fn dock(s: &State, t: Theme) -> El {
+    const ITEMS: [(&str, u32); 5] = [
+        ("Files", ORANGE),
+        ("Filament", ORANGE),
+        ("Move", BLUE),
+        ("Calibrate", GREEN),
+        ("Settings", 0xf4f4f0),
+    ];
+    let gap = 12.;
+    let w = (FULL_W - gap * 4.) / 5.;
+    let mut bar = row().size(FULL_W, DOCK_H).gap(gap);
+    for (i, (name, dot_rgb)) in ITEMS.into_iter().enumerate() {
         let active = s.page == i;
-        let ink = if active { WHITE } else { MUTED };
-        let mut item = col()
-            .size(RAIL - 20., 120.)
-            .gap(7.)
-            .center()
-            .radius(13.)
-            .child(icon(path, 48., ink))
-            .child(label(name, 19., 600., ink));
-        if active {
-            item = item.fill(c(SELECTED));
-        }
-        rail = rail.child(tap(item, name, move |s| {
+        let style = if active {
+            KeyStyle::Pressed
+        } else {
+            KeyStyle::Normal
+        };
+        let (_, _, _, ink, _) = style.colors(t, true);
+        let d_rgb = if active { dot_rgb } else { 0x8d8c84 };
+        let item = key_box(
+            t,
+            w,
+            DOCK_H,
+            style,
+            true,
+            row()
+                .padding(20.)
+                .center_y()
+                .child(label(name, 22., 750., ink))
+                .child(spacer())
+                .child(dot(d_rgb)),
+        );
+        bar = bar.child(tap(item, format!("dock-{i}"), move |s| {
             if !s.status.busy {
                 s.page = i;
+                s.exit_batch();
                 s.tool = s.status.tool;
             }
         }));
     }
-    rail
+    bar
 }
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (w, h) = cx.window_size();
-    let mut root = row().w_full().h_full().center().fill(c(BG));
+    let t = theme(s.dark);
+    let mut root = row().w_full().h_full().center().fill(c(t.chassis));
+
     #[cfg(feature = "machine")]
     if let Some(update) = &s.status.update {
-        return root.child(update::screen(s, update));
+        return root.child(update::screen(s, t, update));
     }
+
     let body = if s.status.phase == Phase::Idle && !s.setup {
-        row()
-            .size(1248., 768.)
+        col()
+            .size(FULL_W, FULL_H)
             .gap(16.)
-            .child(nav(s))
             .child(match s.page {
-                0 => printing::files(s),
-                1 => controls::movement(s, CONTENT, 768.),
-                2 => controls::filament(s, CONTENT, 768.),
-                #[cfg(feature = "machine")]
-                4 => settings(s),
-                _ => calibrate::calibrate(s, CONTENT, 768.),
+                0 => printing::files(s, t),
+                1 => controls::filament(s, t, FULL_W, BODY_H),
+                2 => controls::movement(s, t, FULL_W, BODY_H),
+                3 => calibrate::calibrate(s, t, FULL_W, BODY_H),
+                _ => settings::settings(s, t, FULL_W, BODY_H),
             })
+            .child(dock(s, t))
     } else if !s.status.connected && s.status.phase != Phase::Idle {
-        card(1248., 768.).center().gap(20.)
-            .child(label("Printer disconnected", 38., 700., WHITE))
-            .child(label("Check the printer before restarting the panel. Controls and live readings are unavailable.", 23., 500., MUTED))
+        oled(t, FULL_W, FULL_H)
+            .center()
+            .gap(20.)
+            .child(label("Printer disconnected", 38., 750., t.oled_ink))
+            .child(label(
+                "Check the printer before restarting the panel. Controls and live readings are unavailable.",
+                22.,
+                500.,
+                t.oled_dim,
+            ))
     } else if matches!(
         s.status.phase,
         Phase::Starting
@@ -241,17 +476,39 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             | Phase::Stopped
             | Phase::Failed
     ) {
-        printing::job(s)
+        printing::job(s, t)
     } else {
-        calibrate::calibrate(s, 1248., 768.)
+        calibrate::calibrate(s, t, FULL_W, FULL_H)
     };
-    root = root.child(body.key(format!("page-{}-{}-{:?}", s.page, s.setup, s.status.phase)));
-    if let Some(dialog) = dialogs::dialog(s) {
+
+    root = root.child(body.key(format!(
+        "page-{}-{}-{:?}-{}",
+        s.page, s.setup, s.status.phase, s.dark
+    )));
+
+    if let Some(osk) = keyboard::keyboard(s, t) {
         root = root
             .child(tap(
                 el().absolute(0., 0.)
                     .size(w, h)
-                    .fill(c(0x030713).alpha(0.78)),
+                    .fill(c(0x08090b).alpha(0.74)),
+                "dismiss-osk",
+                State::dismiss,
+            ))
+            .child(
+                col()
+                    .absolute(0., 0.)
+                    .size(w, h)
+                    .padding(20.)
+                    .child(spacer())
+                    .child(osk),
+            );
+    } else if let Some(dialog) = dialogs::dialog(s, t) {
+        root = root
+            .child(tap(
+                el().absolute(0., 0.)
+                    .size(w, h)
+                    .fill(c(0x08090b).alpha(0.78)),
                 "dismiss",
                 State::dismiss,
             ))

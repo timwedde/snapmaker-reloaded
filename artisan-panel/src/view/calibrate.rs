@@ -1,133 +1,55 @@
 use super::*;
-use crate::machine::Mesh;
+use crate::machine::{Command, Mesh, Phase};
 
 fn centered(child: El) -> El {
     row().w_full().grow(1.).center().child(child)
 }
 
 fn nozzles(phase: Phase, width: f32) -> El {
-    let mut shape = Shape::new().view_box(320., 270.).line(
-        [22., 236.],
-        [298., 236.],
+    let mut shape = Shape::new().view_box(320., 260.).line(
+        [22., 228.],
+        [298., 228.],
         8.,
         LineCap::Round,
-        c(0x647391),
+        c(0x3a404d),
     );
     for (i, x) in [45., 170.].into_iter().enumerate() {
         let measured = phase == Phase::ZReady || (phase == Phase::MeasuringRight && i == 0);
         let active = !measured && (phase == Phase::MeasuringRight) == (i == 1);
-        let y = if active { 40. } else { 0. };
+        let y = if active { 34. } else { 0. };
         let ink = c(if measured {
-            MINT
+            GREEN
         } else if active {
-            BLUE
+            ORANGE
         } else {
-            MUTED
+            0x444a57
         });
         shape = shape
-            .rounded_rect([x + 7., y + 12., 93., 78.], 8., ink)
-            .rounded_rect([x, y + 98., 106., 34.], 4., ink)
-            .rounded_rect([x + 43., y + 166., 20., 15.], 2., ink);
-        for j in (0..42).step_by(2) {
+            .rounded_rect([x + 7., y + 12., 93., 74.], 8., ink)
+            .rounded_rect([x, y + 94., 106., 32.], 4., ink)
+            .rounded_rect([x + 43., y + 160., 20., 14.], 2., ink);
+        for j in (0..40).step_by(2) {
             let d = j as f32;
             shape = shape.line(
-                [x + d + 2., y + 131. + d],
-                [x + 104. - d, y + 131. + d],
+                [x + d + 2., y + 126. + d],
+                [x + 104. - d, y + 126. + d],
                 4.,
                 LineCap::Round,
                 ink,
             );
         }
         let letter = if i == 0 {
-            format!("M{} {}v30h18", x + 45., y + 36.)
+            format!("M{} {}v30h18", x + 45., y + 34.)
         } else {
             format!(
                 "M{} {}v-30h10a8 8 0 0 1 0 16h-10m10 0l10 14",
                 x + 44.,
-                y + 66.
+                y + 64.
             )
         };
-        shape = shape.stroke_svg(
-            &letter,
-            5.,
-            LineCap::Round,
-            c(if active { WHITE } else { BG }),
-        );
+        shape = shape.stroke_svg(&letter, 5., LineCap::Round, c(0x0b0c0e));
     }
-    canvas(shape).size(width, width * 270. / 320.)
-}
-
-fn choices(s: &State, w: f32, h: f32) -> El {
-    let width = (w - 68.) / 2.;
-    let inner = width - 48.;
-    let ready = s.status.ready();
-    let pane = || {
-        col()
-            .size(width, h - 112.)
-            .padding(24.)
-            .gap(14.)
-            .radius(16.)
-            .fill(c(BG))
-    };
-    let actions = row()
-        .gap(12.)
-        .child(button(
-            "setup-level",
-            "Set up leveling",
-            inner - 176.,
-            76.,
-            SELECTED,
-            !s.status.busy,
-            |s| s.setup = true,
-        ))
-        .child(button(
-            "view-mesh",
-            "View mesh",
-            164.,
-            76.,
-            SELECTED,
-            ready,
-            |s| {
-                s.surface = false;
-                s.send(Command::ReadMesh);
-            },
-        ));
-    let bed = pane()
-        .child(centered(grid(5, 5, 184., &[], None)))
-        .child(label("Heated bed leveling", 28., 700., WHITE))
-        .child(label(
-            "Level the bed, then calibrate both nozzles.",
-            20.,
-            500.,
-            MUTED,
-        ))
-        .child(actions);
-    let z = pane()
-        .child(centered(nozzles(Phase::Idle, 240.)))
-        .child(label("Z offset calibration", 28., 700., WHITE))
-        .child(label(
-            "Calibrate both nozzles using the saved mesh.",
-            20.,
-            500.,
-            MUTED,
-        ))
-        .child(button(
-            "auto-z",
-            "Start automatic calibration",
-            inner,
-            76.,
-            SELECTED,
-            ready,
-            |s| {
-                s.send(Command::CalibrateZ);
-            },
-        ));
-    row().size(w, h).child(
-        card(w, h)
-            .gap(20.)
-            .child(label("Calibrate", 34., 750., WHITE))
-            .child(row().gap(20.).child(bed).child(z)),
-    )
+    canvas(shape).size(width, width * 260. / 320.)
 }
 
 struct Heights<'a> {
@@ -140,32 +62,31 @@ impl Heights<'_> {
     fn color(&self, value: f32) -> u32 {
         let t = (value - (self.low + self.high) * 0.5) / (self.high - self.low).max(0.001);
         let end = if t < 0. {
-            [115., 171., 255.]
+            [38., 132., 255.]
         } else {
-            [255., 210., 120.]
+            [255., 85., 25.]
         };
-        [105., 223., 206.]
+        [20., 184., 118.]
             .into_iter()
             .zip(end)
             .fold(0, |rgb, (a, b)| {
-                (rgb << 8) | (a + (b - a) * t.abs() * 2.).round() as u32
+                (rgb << 8) | (a + (b - a) * t.abs() * 2.).clamp(0., 255.).round() as u32
             })
     }
 
     fn surface(&self) -> El {
         let Mesh { nx, ny, heights } = self.mesh;
-        // Front row is Y=0. Scale relief independently from the bed footprint.
         let project = |i: usize| {
             let x = (i % nx) as f32 / (nx - 1) as f32;
             let y = 1. - (i / nx) as f32 / (ny - 1) as f32;
             let z = (heights[i] - self.low) / (self.high - self.low).max(0.05);
-            [310. + (x - y) * 275., 160. + (x + y) * 140. - z * 120.]
+            [310. + (x - y) * 260., 155. + (x + y) * 132. - z * 115.]
         };
-        let mut shape = Shape::new().view_box(620., 500.).stroke_svg(
-            "M35 335L310 195L585 335L310 475Z",
+        let mut shape = Shape::new().view_box(620., 470.).stroke_svg(
+            "M50 315L310 183L570 315L310 447Z",
             3.,
             LineCap::Round,
-            c(RAISED),
+            c(0x3a404d),
         );
         for (i, &height) in heights.iter().enumerate() {
             let p = project(i);
@@ -186,14 +107,19 @@ impl Heights<'_> {
             }
             shape = shape.rounded_rect([p[0] - 6., p[1] - 6., 12., 12.], 6., ink);
         }
-        canvas(shape).size(620., 500.)
+        canvas(shape).size(620., 470.)
     }
 }
 
 fn grid(nx: usize, ny: usize, size: f32, points: &[usize], data: Option<&Heights>) -> El {
-    let gap = if size < 200. { 4. } else { 6. };
+    let gap = if size < 260. { 4. } else { 5. };
     let side = (size - 16. + gap) / nx.max(ny) as f32 - gap;
-    let mut board = col().padding(8.).gap(gap).radius(14.).fill(c(0x0b111c));
+    let mut board = col()
+        .padding(8.)
+        .gap(gap)
+        .radius(12.)
+        .fill(c(0x14171c))
+        .border(1., c(0x2a2e38));
     for y in (0..ny).rev() {
         let mut line = row().gap(gap);
         for x in 0..nx {
@@ -201,18 +127,18 @@ fn grid(nx: usize, ny: usize, size: f32, points: &[usize], data: Option<&Heights
             let (bg, content) = if let Some(data) = data {
                 let v = data.mesh.heights[i];
                 let value = format!("{v:.3}");
-                let font = (side * 1.52 / value.len() as f32).min(28.);
-                (data.color(v), label(value, font, 650., BG))
+                let font = (side * 1.48 / value.len() as f32).min(24.);
+                (data.color(v), label(value, font, 700., 0x0b0c0e))
             } else if points.contains(&i) {
-                (MINT, icon("M5 12L10 17L20 7", 28., BG))
+                (GREEN, icon("M5 12L10 17L20 7", 24., 0x0b0c0e))
             } else {
-                (0x23334c, el().size(8., 8.).radius(4.).fill(c(0x7390bd)))
+                (0x1f232c, el().size(7., 7.).radius(3.5).fill(c(0x5e6573)))
             };
             line = line.child(
                 row()
                     .size(side, side)
                     .center()
-                    .radius((side / 7.).min(12.))
+                    .radius((side / 8.).min(8.))
                     .fill(c(bg))
                     .child(content),
             );
@@ -222,61 +148,140 @@ fn grid(nx: usize, ny: usize, size: f32, points: &[usize], data: Option<&Heights
     board
 }
 
-fn stat(name: &str, value: impl Into<String>, ink: u32) -> El {
-    row()
-        .w_full()
-        .h(80.)
-        .center_y()
-        .padding(18.)
-        .radius(16.)
-        .fill(c(RAISED))
-        .child(label(name, 22., 600., WHITE))
-        .child(spacer())
-        .child(label(value, 22., 650., ink))
+fn choices(s: &State, t: Theme, w: f32, h: f32) -> El {
+    let col_w = (w - 14.) / 2.;
+    let oled_h = h - 112. - 14.;
+    let ready = s.status.ready();
+
+    let bed = col()
+        .size(col_w, h)
+        .gap(14.)
+        .child(
+            oled(t, col_w, oled_h)
+                .gap(12.)
+                .child(
+                    row()
+                        .w_full()
+                        .child(label("BED LEVELING + AUTO Z", 15., 700., t.oled_dim))
+                        .child(spacer())
+                        .child(label(format!("{}×{}", s.grid, s.grid), 15., 700., t.oled_dim)),
+                )
+                .child(centered(grid(5, 5, 240., &[], None)))
+                .child(
+                    col()
+                        .gap(4.)
+                        .child(label("Heated bed leveling", 28., 750., t.oled_ink))
+                        .child(label(
+                            "PROBES MESH, THEN CALIBRATES Z OFFSET",
+                            15.,
+                            650.,
+                            t.oled_dim,
+                        )),
+                ),
+        )
+        .child(
+            row()
+                .size(col_w, 112.)
+                .gap(12.)
+                .child(key_button(
+                    t,
+                    "setup-level",
+                    "Set up leveling",
+                    col_w - 186. - 12.,
+                    112.,
+                    KeyStyle::Green,
+                    !s.status.busy,
+                    |s| s.setup = true,
+                ))
+                .child(key_button(
+                    t,
+                    "view-mesh",
+                    "View mesh",
+                    186.,
+                    112.,
+                    KeyStyle::Dark,
+                    ready,
+                    |s| {
+                        s.surface = false;
+                        s.send(Command::ReadMesh);
+                    },
+                )),
+        );
+
+    let z = col()
+        .size(col_w, h)
+        .gap(14.)
+        .child(
+            oled(t, col_w, oled_h)
+                .gap(12.)
+                .child(
+                    row()
+                        .w_full()
+                        .child(label("DUAL NOZZLE Z", 15., 700., t.oled_dim))
+                        .child(spacer())
+                        .child(label("READY", 15., 700., GREEN)),
+                )
+                .child(centered(nozzles(Phase::Idle, 240.)))
+                .child(
+                    col()
+                        .gap(4.)
+                        .child(label("Z offset calibration", 28., 750., t.oled_ink))
+                        .child(label(
+                            "MEASURE BOTH NOZZLES AUTOMATICALLY",
+                            15.,
+                            650.,
+                            t.oled_dim,
+                        )),
+                ),
+        )
+        .child(key_button(
+            t,
+            "auto-z",
+            "Start automatic calibration",
+            col_w,
+            112.,
+            KeyStyle::Blue,
+            ready,
+            |s| s.send(Command::CalibrateZ),
+        ));
+
+    row().size(w, h).gap(14.).child(bed).child(z)
 }
 
-fn save_actions(width: f32, text: &str, enabled: bool) -> El {
+fn save_actions(t: Theme, width: f32, text: &str, enabled: bool) -> El {
     row()
-        .gap(16.)
-        .child(button(
+        .size(width, 120.)
+        .gap(12.)
+        .child(key_button(
+            t,
             "discard",
             "Discard",
-            158.,
-            76.,
-            RAISED,
+            160.,
+            120.,
+            KeyStyle::Normal,
             enabled,
-            |s| {
-                s.send(Command::Cancel);
-            },
+            |s| s.send(Command::Cancel),
         ))
-        .child(button(
+        .child(key_button(
+            t,
             "save-cal",
             text,
-            width - 174.,
-            76.,
-            BLUE,
+            width - 172.,
+            120.,
+            KeyStyle::Green,
             enabled,
-            |s| {
-                s.send(Command::Save);
-            },
+            |s| s.send(Command::Save),
         ))
 }
 
-pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
+pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
     let st = &s.status;
     let ready = st.ready();
-    let left_w = 700.;
-    let right_w = w - left_w - 16.;
-    let inner = right_w - 48.;
-    let mut left = card(left_w, h);
-    let mut right = card(right_w, h).gap(20.);
-    let stop = |text: &str| {
-        button("stop-cal", text, inner, 76., RED, st.connected, |s| {
-            s.send(Command::Cancel);
-        })
-    };
+    let right_w = 454.;
+    let left_w = w - right_w - 14.;
+
     match st.phase {
-        Phase::Idle if !s.setup => return choices(s, w, h),
+        Phase::Idle if !s.setup => choices(s, t, w, h),
         Phase::Idle | Phase::BedHeating | Phase::Probing => {
             let setup = st.phase == Phase::Idle;
             let n = if setup || st.grid == 0 {
@@ -284,60 +289,122 @@ pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
             } else {
                 st.grid
             };
-            left = left
-                .child(label("Heated bed leveling", 30., 700., WHITE))
+            let left = oled(t, left_w, h)
+                .gap(14.)
+                .child(
+                    row()
+                        .w_full()
+                        .child(label(
+                            if setup {
+                                "HEATED BED LEVELING"
+                            } else {
+                                "STEP 1/2 · BED LEVELING"
+                            },
+                            16.,
+                            700.,
+                            t.oled_dim,
+                        ))
+                        .child(spacer())
+                        .child(label(format!("{n} × {n}"), 16., 700., t.oled_dim)),
+                )
                 .child(centered(grid(
                     n,
                     n,
-                    586.,
+                    470.,
                     if setup { &[] } else { &st.points },
                     None,
-                )));
-            if setup {
-                let mut grids = row().gap(10.);
-                for n in [3, 5, 9] {
-                    grids = grids.child(button(
-                        format!("grid-{n}"),
-                        format!("{n} × {n}"),
-                        (inner - 20.) / 3.,
-                        72.,
-                        if n == s.grid { BLUE } else { RAISED },
+                )))
+                .child(label(
+                    if setup {
+                        "AUTO Z CALIBRATION RUNS AFTER SAVING MESH".into()
+                    } else if st.phase == Phase::BedHeating {
+                        format!("HEATING BED TO {} °C · LEFT NOZZLE 150 °C", s.bed_temp)
+                    } else {
+                        format!("PROBING {} OF {} POINTS", st.points.len(), n * n)
+                    },
+                    16.,
+                    650.,
+                    t.oled_dim,
+                ));
+
+            let right = if setup {
+                let g_w = (right_w - 24.) / 3.;
+                let mut grids = row().size(right_w, 102.).gap(12.);
+                for g in [3, 5, 9] {
+                    grids = grids.child(key_button(
+                        t,
+                        format!("grid-{g}"),
+                        format!("{g} × {g}"),
+                        g_w,
+                        102.,
+                        if g == s.grid {
+                            KeyStyle::Pressed
+                        } else {
+                            KeyStyle::Normal
+                        },
                         true,
-                        move |s| s.grid = n,
+                        move |s| s.grid = g,
                     ));
                 }
-                let mut temps = row().gap(10.);
-                for t in [50, 60, 70, 80] {
-                    temps = temps.child(button(
-                        format!("level-{t}"),
-                        format!("{t} °C"),
-                        (inner - 30.) / 4.,
-                        72.,
-                        if t == s.bed_temp { BLUE } else { RAISED },
+                let t_w = (right_w - 30.) / 4.;
+                let mut temps = row().size(right_w, 102.).gap(10.);
+                for deg in [50, 60, 70, 80] {
+                    temps = temps.child(key_button(
+                        t,
+                        format!("level-{deg}"),
+                        format!("{deg}°"),
+                        t_w,
+                        102.,
+                        if deg == s.bed_temp {
+                            KeyStyle::Pressed
+                        } else {
+                            KeyStyle::Normal
+                        },
                         true,
-                        move |s| s.bed_temp = t,
+                        move |s| s.bed_temp = deg,
                     ));
                 }
-                right = right
-                    .child(label("Probe grid", 28., 700., WHITE))
+                col()
+                    .size(right_w, h)
+                    .gap(14.)
+                    .child(label("PROBE GRID", 15., 700., t.dim))
                     .child(grids)
-                    .child(el().w_full().h(1.).fill(c(RAISED)))
-                    .child(label("Bed temperature", 26., 700., WHITE))
+                    .child(label("BED TEMPERATURE", 15., 700., t.dim))
                     .child(temps)
-                    .child(stat("Left nozzle", "150 °C", WHITE))
+                    .child(
+                        oled(t, right_w, 78.)
+                            .padding(18.)
+                            .child(
+                                row()
+                                    .w_full()
+                                    .center_y()
+                                    .child(label("LEFT NOZZLE", 15., 700., t.oled_dim))
+                                    .child(spacer())
+                                    .child(label("150 °C", 22., 800., ORANGE)),
+                            ),
+                    )
                     .child(spacer())
                     .child(
                         row()
-                            .gap(16.)
-                            .child(button("level-back", "Back", 140., 76., RAISED, true, |s| {
-                                s.setup = false
-                            }))
-                            .child(button(
+                            .size(right_w, 120.)
+                            .gap(12.)
+                            .child(key_button(
+                                t,
+                                "level-back",
+                                "Back",
+                                144.,
+                                120.,
+                                KeyStyle::Normal,
+                                true,
+                                |s| s.setup = false,
+                            ))
+                            .child(key_button(
+                                t,
                                 "start-level",
                                 "Heat & level bed",
-                                inner - 156.,
-                                76.,
-                                BLUE,
+                                right_w - 156.,
+                                120.,
+                                KeyStyle::Orange,
                                 ready,
                                 |s| {
                                     s.setup = false;
@@ -348,39 +415,95 @@ pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
                                     });
                                 },
                             )),
-                    );
+                    )
             } else {
-                if st.phase == Phase::BedHeating {
-                    right = right
-                        .child(label("Heating", 34., 700., WHITE))
-                        .child(stat(
-                            "Bed",
-                            format!(
-                                "{:.0} / {} °C",
-                                st.actual[2],
-                                if st.targets[2] == 0 {
-                                    s.bed_temp
+                let mut status_oled = oled(t, right_w, h - 120. - 14.)
+                    .gap(16.)
+                    .child(
+                        row()
+                            .w_full()
+                            .child(label(
+                                if st.phase == Phase::BedHeating {
+                                    "● HEATING"
                                 } else {
-                                    st.targets[2]
-                                }
-                            ),
-                            ACCENT,
-                        ))
-                        .child(stat(
-                            "Left nozzle",
-                            format!("{:.0} / 150 °C", st.actual[0]),
-                            ACCENT,
-                        ));
+                                    "● PROBING"
+                                },
+                                16.,
+                                750.,
+                                ORANGE,
+                            ))
+                            .child(spacer())
+                            .child(label("STEP 1/2", 15., 700., t.oled_dim)),
+                    )
+                    .child(oled_rule(t));
+                if st.phase == Phase::BedHeating {
+                    let bed_tgt = if st.targets[2] == 0 {
+                        s.bed_temp
+                    } else {
+                        st.targets[2]
+                    };
+                    status_oled = status_oled
+                        .child(label("Warming up…", 32., 800., t.oled_ink))
+                        .child(
+                            row()
+                                .w_full()
+                                .h(64.)
+                                .padding(16.)
+                                .radius(12.)
+                                .center_y()
+                                .fill(c(t.oled_card))
+                                .child(label("Bed", 21., 700., t.oled_ink))
+                                .child(spacer())
+                                .child(label(
+                                    format!("{:.0} / {bed_tgt} °C", st.actual[2]),
+                                    21.,
+                                    750.,
+                                    GREEN,
+                                )),
+                        )
+                        .child(
+                            row()
+                                .w_full()
+                                .h(64.)
+                                .padding(16.)
+                                .radius(12.)
+                                .center_y()
+                                .fill(c(t.oled_card))
+                                .child(label("Left nozzle", 21., 700., t.oled_ink))
+                                .child(spacer())
+                                .child(label(
+                                    format!("{:.0} / 150 °C", st.actual[0]),
+                                    21.,
+                                    750.,
+                                    ORANGE,
+                                )),
+                        );
                 } else {
-                    right = right.child(label("Probing", 34., 700., WHITE)).child(label(
-                        format!("{} of {} points measured", st.points.len(), n * n),
-                        24.,
-                        550.,
-                        MUTED,
-                    ));
+                    status_oled = status_oled
+                        .child(label("Measuring bed…", 32., 800., t.oled_ink))
+                        .child(label(
+                            format!("{} of {} points measured", st.points.len(), n * n),
+                            20.,
+                            600.,
+                            t.oled_dim,
+                        ));
                 }
-                right = right.child(spacer()).child(stop("Stop leveling"));
-            }
+                col()
+                    .size(right_w, h)
+                    .gap(14.)
+                    .child(status_oled)
+                    .child(key_button(
+                        t,
+                        "stop-cal",
+                        "Stop leveling",
+                        right_w,
+                        120.,
+                        KeyStyle::Danger,
+                        st.connected,
+                        |s| s.send(Command::Cancel),
+                    ))
+            };
+            row().size(w, h).gap(14.).child(left).child(right)
         }
         Phase::MeasuringLeft | Phase::MeasuringRight | Phase::ZReady => {
             let done = st.phase == Phase::ZReady;
@@ -391,36 +514,82 @@ pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
             } else {
                 0
             };
-            left = left
-                .child(label("Z offset calibration", 30., 700., WHITE))
-                .child(centered(nozzles(st.phase, 440.)));
-            right = right
-                .child(label("Automatic calibration", 22., 600., MUTED))
+            let left = oled(t, left_w, h)
+                .gap(14.)
+                .child(
+                    row()
+                        .w_full()
+                        .child(label("AUTOMATIC Z CALIBRATION", 16., 700., t.oled_dim))
+                        .child(spacer())
+                        .child(label("DUAL FDM", 15., 700., t.oled_dim)),
+                )
+                .child(centered(nozzles(st.phase, 360.)))
                 .child(label(
                     [
-                        "Measuring left nozzle",
-                        "Measuring right nozzle",
-                        "Calibration complete",
+                        "● MEASURING LEFT NOZZLE…",
+                        "● MEASURING RIGHT NOZZLE…",
+                        "● BOTH NOZZLES MEASURED",
                     ][current],
-                    32.,
+                    18.,
                     700.,
-                    WHITE,
+                    if done { GREEN } else { ORANGE },
                 ));
+
+            let mut status_oled = oled(t, right_w, h - 120. - 14.)
+                .gap(16.)
+                .child(
+                    row()
+                        .w_full()
+                        .child(label("STATUS", 15., 700., t.oled_dim))
+                        .child(spacer())
+                        .child(label(
+                            if done { "DONE" } else { "RUNNING" },
+                            15.,
+                            700.,
+                            if done { GREEN } else { ORANGE },
+                        )),
+                )
+                .child(oled_rule(t));
             for (i, name) in ["Left nozzle", "Right nozzle"].into_iter().enumerate() {
-                let (state, ink) = if i < current {
-                    ("Measured", MINT)
+                let (state_txt, ink) = if i < current {
+                    ("MEASURED ✓", GREEN)
                 } else if i == current {
-                    ("Measuring…", ACCENT)
+                    ("MEASURING…", ORANGE)
                 } else {
-                    ("Waiting", MUTED)
+                    ("WAITING", t.oled_dim)
                 };
-                right = right.child(stat(name, state, ink));
+                status_oled = status_oled.child(
+                    row()
+                        .w_full()
+                        .h(68.)
+                        .padding(18.)
+                        .radius(12.)
+                        .center_y()
+                        .fill(c(t.oled_card))
+                        .child(label(name, 22., 700., t.oled_ink))
+                        .child(spacer())
+                        .child(label(state_txt, 17., 700., ink)),
+                );
             }
-            right = right.child(spacer()).child(if done {
-                save_actions(inner, "Save Z offsets", ready)
-            } else {
-                stop("Cancel after current measurement")
-            });
+            let right = col()
+                .size(right_w, h)
+                .gap(14.)
+                .child(status_oled)
+                .child(if done {
+                    save_actions(t, right_w, "Save calibration", ready)
+                } else {
+                    key_button(
+                        t,
+                        "stop-z",
+                        "Cancel after step",
+                        right_w,
+                        120.,
+                        KeyStyle::Danger,
+                        st.connected,
+                        |s| s.send(Command::Cancel),
+                    )
+                });
+            row().size(w, h).gap(14.).child(left).child(right)
         }
         Phase::MeshReady | Phase::SavedMesh => {
             let saved = st.phase == Phase::SavedMesh;
@@ -430,109 +599,187 @@ pub(super) fn calibrate(s: &State, w: f32, h: f32) -> El {
                     && m.heights.len() == m.nx * m.ny
                     && m.heights.iter().all(|v| v.is_finite())
             });
-            let mut header = row()
-                .w_full()
-                .center_y()
-                .gap(10.)
-                .child(label("Bed mesh", 30., 700., WHITE))
-                .child(spacer());
-            right = right.child(label(
-                if saved {
-                    "Saved mesh"
-                } else {
-                    "Leveling complete"
-                },
-                32.,
-                700.,
-                WHITE,
-            ));
+            let mut left = oled(t, left_w, h).gap(12.);
+            let mut right = col().size(right_w, h).gap(14.);
+
             if let Some(m) = mesh {
-                for (surface, text) in [(false, "Heights"), (true, "3D")] {
-                    header = header.child(button(
-                        format!("mesh-{text}"),
-                        text,
-                        130.,
-                        64.,
-                        if surface == s.surface { BLUE } else { RAISED },
-                        true,
-                        move |s| s.surface = surface,
-                    ));
-                }
                 let low = m.heights.iter().copied().fold(f32::INFINITY, f32::min);
                 let high = m.heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
                 let data = Heights { mesh: m, low, high };
                 left = left
-                    .child(header)
-                    .child(centered(if s.surface {
-                        data.surface()
-                    } else {
-                        grid(m.nx, m.ny, 580., &[], Some(&data))
-                    }))
                     .child(
                         row()
                             .w_full()
                             .child(label(
-                                format!("{} × {} points · mm", m.nx, m.ny),
-                                20.,
-                                550.,
-                                MUTED,
+                                format!("BED MESH · {}×{}", m.nx, m.ny),
+                                16.,
+                                700.,
+                                t.oled_dim,
                             ))
+                            .child(spacer())
+                            .child(label(format!("{} °C", s.bed_temp), 16., 700., t.oled_dim)),
+                    )
+                    .child(centered(if s.surface {
+                        data.surface()
+                    } else {
+                        grid(m.nx, m.ny, 480., &[], Some(&data))
+                    }))
+                    .child(
+                        row()
+                            .w_full()
+                            .child(label("UNITS: MM", 15., 650., t.oled_dim))
                             .child(spacer())
                             .child(label(
                                 if s.surface {
-                                    "Height exaggerated"
+                                    "HEIGHT EXAGGERATED"
                                 } else {
-                                    "Front edge ↓"
+                                    "FRONT EDGE ↓"
                                 },
-                                20.,
-                                550.,
-                                MUTED,
+                                15.,
+                                650.,
+                                t.oled_dim,
                             )),
                     );
-                right = right
-                    .child(stat("Height range", format!("{:.3} mm", high - low), WHITE))
-                    .child(stat("Lowest", format!("{low:.3} mm"), data.color(low)))
-                    .child(stat("Highest", format!("{high:.3} mm"), data.color(high)));
+
+                let half = (right_w - 12.) / 2.;
+                let mode_bar = row()
+                    .size(right_w, 92.)
+                    .gap(12.)
+                    .child(key_button(
+                        t,
+                        "mesh-2d",
+                        "Heights",
+                        half,
+                        92.,
+                        if !s.surface {
+                            KeyStyle::Pressed
+                        } else {
+                            KeyStyle::Normal
+                        },
+                        true,
+                        |s| s.surface = false,
+                    ))
+                    .child(key_button(
+                        t,
+                        "mesh-3d",
+                        "3D",
+                        half,
+                        92.,
+                        if s.surface {
+                            KeyStyle::Pressed
+                        } else {
+                            KeyStyle::Normal
+                        },
+                        true,
+                        |s| s.surface = true,
+                    ));
+
+                let stats_oled = oled(t, right_w, h - 92. - 120. - 28.)
+                    .gap(16.)
+                    .child(
+                        row()
+                            .w_full()
+                            .child(label(
+                                if saved {
+                                    "SAVED MESH"
+                                } else {
+                                    "● LEVELING COMPLETE"
+                                },
+                                16.,
+                                750.,
+                                GREEN,
+                            ))
+                            .child(spacer())
+                            .child(label(format!("{}×{}", m.nx, m.ny), 15., 700., t.oled_dim)),
+                    )
+                    .child(oled_rule(t))
+                    .child(
+                        row()
+                            .w_full()
+                            .center_y()
+                            .child(label("Range", 21., 600., t.oled_dim))
+                            .child(spacer())
+                            .child(label(format!("{:.3} mm", high - low), 30., 800., t.oled_ink)),
+                    )
+                    .child(oled_rule(t))
+                    .child(
+                        row()
+                            .w_full()
+                            .center_y()
+                            .child(label("Lowest", 21., 600., t.oled_dim))
+                            .child(spacer())
+                            .child(label(format!("{low:.3} mm"), 24., 750., BLUE)),
+                    )
+                    .child(
+                        row()
+                            .w_full()
+                            .center_y()
+                            .child(label("Highest", 21., 600., t.oled_dim))
+                            .child(spacer())
+                            .child(label(format!("{high:.3} mm"), 24., 750., ORANGE)),
+                    );
+
+                right = right.child(mode_bar).child(stats_oled);
             } else {
-                left =
-                    left.child(header)
-                        .child(centered(label("Mesh unavailable", 26., 600., MUTED)));
+                left = left
+                    .child(label("BED MESH", 16., 700., t.oled_dim))
+                    .child(centered(label("Mesh unavailable", 24., 650., t.oled_dim)));
+                right = right.child(oled(t, right_w, h - 120. - 14.).child(label(
+                    "No mesh data returned.",
+                    20.,
+                    600.,
+                    t.oled_dim,
+                )));
             }
-            right = right.child(spacer()).child(if saved {
-                button("mesh-back", "Back", inner, 76., RAISED, ready, |s| {
-                    s.send(Command::Finish);
-                })
+
+            right = right.child(if saved {
+                key_button(
+                    t,
+                    "mesh-back",
+                    "Back",
+                    right_w,
+                    120.,
+                    KeyStyle::Dark,
+                    ready,
+                    |s| s.send(Command::Finish),
+                )
             } else if mesh.is_some() {
-                save_actions(inner, "Save mesh & calibrate Z", ready)
+                save_actions(t, right_w, "Save mesh", ready)
             } else {
-                stop("Discard")
+                key_button(
+                    t,
+                    "mesh-discard",
+                    "Discard",
+                    right_w,
+                    120.,
+                    KeyStyle::Danger,
+                    st.connected,
+                    |s| s.send(Command::Cancel),
+                )
             });
+
+            row().size(w, h).gap(14.).child(left).child(right)
         }
-        Phase::Unconfirmed => {
-            return card(w, h)
-                .center()
-                .gap(20.)
-                .child(label("Calibration exit unconfirmed", 34., 700., WHITE))
-                .child(label(
-                    "Check the printer before restarting the panel.",
-                    23.,
-                    500.,
-                    MUTED,
-                ));
-        }
-        Phase::Saving | Phase::Cancelling => {
-            return row().size(w, h).child(card(w, h).center().child(label(
-                if st.phase == Phase::Saving {
-                    "Saving calibration…"
-                } else {
-                    "Stopping calibration…"
-                },
-                34.,
-                700.,
-                WHITE,
-            )));
-        }
-        _ => return choices(s, w, h),
+        Phase::Unconfirmed => oled(t, w, h)
+            .center()
+            .gap(18.)
+            .child(label("Calibration exit unconfirmed", 34., 750., ORANGE))
+            .child(label(
+                "Check the printer before restarting the panel.",
+                22.,
+                550.,
+                t.oled_dim,
+            )),
+        Phase::Saving | Phase::Cancelling => oled(t, w, h).center().child(label(
+            if st.phase == Phase::Saving {
+                "Saving calibration…"
+            } else {
+                "Stopping calibration…"
+            },
+            34.,
+            750.,
+            t.oled_ink,
+        )),
+        _ => choices(s, t, w, h),
     }
-    row().size(w, h).gap(16.).child(left).child(right)
 }

@@ -14,10 +14,43 @@ use std::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Modal {
-    Zone,
-    Stop,
     Temperature(usize),
     Offset(usize),
+    LevelTemp,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HoldAction {
+    StartPrint,
+    PrintAgain,
+    StopPrint,
+    Home,
+    DeleteSelected,
+    ClearOsk,
+}
+
+impl HoldAction {
+    pub fn duration(self) -> Duration {
+        match self {
+            Self::ClearOsk => Duration::from_millis(380),
+            _ => Duration::from_millis(750),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum OskField {
+    RenameFile(usize),
+    MachineName,
+}
+
+#[derive(Clone)]
+pub struct OskState {
+    pub field: OskField,
+    pub label: String,
+    pub value: String,
+    pub shift: bool,
+    pub symbols: u8,
 }
 
 struct Preview {
@@ -62,16 +95,22 @@ fn preview_worker(wake: impl Fn() + Send + 'static) -> mpsc::Sender<Request> {
 
 pub struct State {
     pub status: Status,
+    pub dark: bool,
     pub page: usize,
+    pub settings_cat: usize,
+    pub machine_name: String,
     pub tool: usize,
     pub step: usize,
     pub jog_speed: [u16; 2],
     pub z_step: usize,
+    pub whole_bed: bool,
     pub setup: bool,
     pub grid: usize,
     pub bed_temp: u16,
     pub surface: bool,
     pub modal: Option<Modal>,
+    pub osk: Option<OskState>,
+    pub hold: Option<(HoldAction, Instant)>,
     pub draft: u16,
     pub fresh: bool,
     pub usb: bool,
@@ -81,6 +120,8 @@ pub struct State {
     pub dir: PathBuf,
     pub files: Vec<Entry>,
     pub selected: Option<usize>,
+    pub batch_mode: bool,
+    pub batch_sel: Vec<usize>,
     pub info: Option<Info>,
     pub preview: Pixels,
     pub ratio: Option<f32>,
@@ -173,16 +214,22 @@ impl State {
         };
         let mut s = Self {
             status: Status::default(),
+            dark: false,
             page: 0,
+            settings_cat: 0,
+            machine_name: "Artisan A400".into(),
             tool: 0,
-            step: 1,
+            step: 2,
             jog_speed: [120, 60],
             z_step: 0,
+            whole_bed: true,
             setup: false,
             grid: 5,
             bed_temp: 70,
             surface: false,
             modal: None,
+            osk: None,
+            hold: None,
             draft: 0,
             fresh: true,
             usb: false,
@@ -192,6 +239,8 @@ impl State {
             dir: Default::default(),
             files: vec![],
             selected: None,
+            batch_mode: false,
+            batch_sel: vec![],
             info: None,
             preview: Pixels::new(),
             ratio: None,
@@ -221,6 +270,8 @@ impl State {
         self.dir = dir;
         self.loading = None;
         self.selected = None;
+        self.batch_mode = false;
+        self.batch_sel.clear();
         self.info = None;
         self.error = None;
         self.ratio = None;
@@ -248,6 +299,9 @@ impl State {
             ));
             vec![]
         });
+        if let Some(first) = self.files.iter().position(|e| !e.folder) {
+            self.select(first);
+        }
     }
     pub fn select(&mut self, i: usize) {
         if self.status.busy {
@@ -266,7 +320,8 @@ impl State {
         self.ratio = None;
         #[cfg(not(feature = "machine"))]
         if file.path.is_relative() {
-            self.set_info(Preview::decode(crate::simulator::example(i)));
+            let name = file.name.clone();
+            self.set_info(Preview::decode(crate::simulator::example(i, &name)));
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -274,6 +329,191 @@ impl State {
             self.loading = Some(rx);
         } else {
             self.error = Some("File reader stopped".into());
+        }
+    }
+    pub fn enter_batch(&mut self, i: usize) {
+        if self.status.busy || self.files.get(i).is_none_or(|e| e.folder) {
+            return;
+        }
+        self.batch_mode = true;
+        self.batch_sel.clear();
+        self.batch_sel.push(i);
+    }
+    pub fn toggle_batch_item(&mut self, i: usize) {
+        if self.files.get(i).is_none_or(|e| e.folder) {
+            return;
+        }
+        if let Some(pos) = self.batch_sel.iter().position(|&x| x == i) {
+            self.batch_sel.remove(pos);
+        } else {
+            self.batch_sel.push(i);
+        }
+    }
+    pub fn toggle_batch_all(&mut self) {
+        let all: Vec<usize> = self
+            .files
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| (!e.folder).then_some(i))
+            .collect();
+        if self.batch_sel.len() == all.len() {
+            self.batch_sel.clear();
+        } else {
+            self.batch_sel = all;
+        }
+    }
+    pub fn exit_batch(&mut self) {
+        self.batch_mode = false;
+        self.batch_sel.clear();
+    }
+    pub fn delete_selected_files(&mut self) {
+        if self.batch_sel.is_empty() {
+            return;
+        }
+        let mut indices = std::mem::take(&mut self.batch_sel);
+        indices.sort_unstable();
+        indices.dedup();
+        let mut failed = None;
+        for &i in indices.iter().rev() {
+            let Some(entry) = self.files.get(i) else {
+                continue;
+            };
+            if entry.folder {
+                continue;
+            }
+            if entry.path.is_absolute() {
+                if let Err(e) = std::fs::remove_file(&entry.path) {
+                    failed = Some(format!("Could not delete {}: {e}", entry.name));
+                    continue;
+                }
+            }
+            self.files.remove(i);
+        }
+        self.batch_mode = false;
+        if let Some(err) = failed {
+            self.error = Some(err);
+        }
+        self.selected = None;
+        self.info = None;
+        self.ratio = None;
+        if let Some(first) = self.files.iter().position(|e| !e.folder) {
+            self.select(first);
+        }
+    }
+    pub fn open_osk(&mut self, field: OskField, label: impl Into<String>, value: impl Into<String>) {
+        self.modal = None;
+        self.osk = Some(OskState {
+            field,
+            label: label.into(),
+            value: value.into(),
+            shift: false,
+            symbols: 0,
+        });
+    }
+    pub fn commit_osk(&mut self) {
+        let Some(osk) = self.osk.take() else {
+            return;
+        };
+        let val = osk.value.trim().to_owned();
+        if val.is_empty() {
+            return;
+        }
+        match osk.field {
+            OskField::MachineName => self.machine_name = val,
+            OskField::RenameFile(i) => self.rename_file(i, &val),
+        }
+    }
+    fn rename_file(&mut self, i: usize, raw_name: &str) {
+        let Some(entry) = self.files.get(i).cloned() else {
+            return;
+        };
+        if raw_name.contains('/') || raw_name.contains('\\') || raw_name == "." || raw_name == ".." {
+            self.error = Some("Invalid filename.".into());
+            return;
+        }
+        let ext = entry
+            .path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("gcode");
+        let lower = raw_name.to_ascii_lowercase();
+        let final_name = if lower.ends_with(".gcode") || lower.ends_with(".gco") {
+            raw_name.to_owned()
+        } else {
+            format!("{raw_name}.{ext}")
+        };
+        if entry.path.is_absolute() {
+            let next_path = entry.path.with_file_name(&final_name);
+            if next_path != entry.path {
+                if next_path.exists() {
+                    self.error = Some("A file with that name already exists.".into());
+                    return;
+                }
+                if let Err(e) = std::fs::rename(&entry.path, &next_path) {
+                    self.error = Some(format!("Rename failed: {e}"));
+                    return;
+                }
+            }
+            if let Some(slot) = self.files.get_mut(i) {
+                slot.name = final_name;
+                slot.path = next_path;
+            }
+        } else if let Some(slot) = self.files.get_mut(i) {
+            slot.name = final_name.clone();
+            slot.path = PathBuf::from(final_name);
+        }
+        self.batch_mode = false;
+        self.batch_sel.clear();
+        self.select(i);
+    }
+    pub fn hold_progress(&self, action: HoldAction) -> f32 {
+        match self.hold {
+            Some((a, start)) if a == action => {
+                (start.elapsed().as_secs_f32() / action.duration().as_secs_f32()).clamp(0., 1.)
+            }
+            _ => 0.,
+        }
+    }
+    pub fn set_hold(&mut self, action: HoldAction, pressing: bool, tx: &mut Tx) {
+        if pressing {
+            self.hold = Some((action, Instant::now()));
+            tx.wake_after(Duration::from_millis(16));
+        } else if self.hold.is_some_and(|(a, _)| a == action) {
+            self.hold = None;
+        }
+        tx.instant();
+    }
+    fn fire_hold(&mut self, action: HoldAction) {
+        match action {
+            HoldAction::StartPrint => {
+                if self.status.read_only {
+                    self.error = Some(
+                        "The controller did not confirm a clear, versioned fault report. Check for faults and install matching Reloaded controller firmware before using machine controls."
+                            .into(),
+                    );
+                } else {
+                    let limited = self.info.as_ref().and_then(|i| i.bed).is_some_and(|t| t > 80);
+                    let whole = if limited { false } else { self.whole_bed };
+                    self.start_job(whole);
+                }
+            }
+            HoldAction::PrintAgain => {
+                let limited = self.info.as_ref().and_then(|i| i.bed).is_some_and(|t| t > 80);
+                let whole = if limited { false } else { self.whole_bed };
+                self.send(Command::Finish);
+                self.start_job(whole);
+            }
+            HoldAction::StopPrint => {
+                self.modal = None;
+                self.send(Command::Stop);
+            }
+            HoldAction::Home => self.send(Command::Home),
+            HoldAction::DeleteSelected => self.delete_selected_files(),
+            HoldAction::ClearOsk => {
+                if let Some(osk) = &mut self.osk {
+                    osk.value.clear();
+                }
+            }
         }
     }
     fn set_info(&mut self, Preview { info, image }: Preview) {
@@ -302,8 +542,8 @@ impl State {
         }
     }
     pub fn dismiss(&mut self) {
-        if self.modal == Some(Modal::Stop) {
-            self.modal = None;
+        if self.osk.take().is_some() {
+            self.hold = None;
             return;
         }
         if self.error.take().is_some() {
@@ -348,18 +588,24 @@ impl State {
     }
     pub(crate) fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
         let mut dirty = false;
+        if let Some((action, start)) = self.hold {
+            if start.elapsed() >= action.duration() {
+                self.hold = None;
+                self.fire_hold(action);
+            } else {
+                tx.wake_after(Duration::from_millis(16));
+            }
+            dirty = true;
+        }
         // Only watch removable storage while browsing. A running job owns its snapshot.
         if self.page == 0 && self.status.phase == Phase::Idle && !self.status.busy {
             let now = Instant::now();
             if now >= self.next_usb_check {
                 self.next_usb_check = now + USB_INTERVAL;
                 let available = usb_available();
-                dirty = self.usb_available != available;
+                dirty |= self.usb_available != available;
                 self.usb_available = available;
                 if self.usb && (!available || !library(true).join(&self.dir).is_dir()) {
-                    if self.modal == Some(Modal::Zone) {
-                        self.modal = None;
-                    }
                     self.browse(false, PathBuf::new());
                     dirty = true;
                 }
