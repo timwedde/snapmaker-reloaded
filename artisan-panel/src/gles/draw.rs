@@ -95,18 +95,6 @@ impl Painter {
                 gl.vertex_attrib_divisor(loc, 1);
             }
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(gl.create_texture()?));
-            for param in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
-                gl.tex_parameter_i32(glow::TEXTURE_2D, param, glow::LINEAR as i32);
-            }
-            gl.tex_storage_2d(
-                glow::TEXTURE_2D,
-                1,
-                glow::R8,
-                ATLAS_SIZE as i32,
-                ATLAS_SIZE as i32,
-            );
             gl.viewport(0, 0, 1280, 800);
             gl.enable(glow::BLEND);
             gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
@@ -397,21 +385,37 @@ impl Painter {
         gl: &Context,
         rt: &mut rune::Runtime<crate::app::State>,
     ) -> Result<(), String> {
-        let atlas = &mut rt.text.atlas;
-        if atlas.page_count() > 1 {
-            return Err(format!(
-                "Expected at most one glyph atlas page, got {}",
-                atlas.page_count()
-            ));
-        }
         unsafe {
             self.sync_images(gl, rt)?;
             let atlas = &mut rt.text.atlas;
-            if let Some((x, y, right, bottom)) = atlas.take_dirty_rect(0) {
-                if atlas.data.len() < (bottom * ATLAS_SIZE) as usize {
-                    return Err("Missing glyph pixels".into());
+            let masks = &mut self.programs.masks;
+            for tex in masks.drain(masks.len().min(atlas.page_count())..) {
+                gl.delete_texture(tex);
+            }
+            while masks.len() < atlas.page_count() {
+                let tex = gl.create_texture()?;
+                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                for param in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
+                    gl.tex_parameter_i32(glow::TEXTURE_2D, param, glow::LINEAR as i32);
                 }
-                gl.active_texture(glow::TEXTURE0);
+                gl.tex_storage_2d(
+                    glow::TEXTURE_2D,
+                    1,
+                    glow::R8,
+                    ATLAS_SIZE as i32,
+                    ATLAS_SIZE as i32,
+                );
+                masks.push(tex);
+            }
+            for (page, &tex) in masks.iter().enumerate() {
+                let Some((x, y, right, bottom)) = atlas.take_dirty_rect(page) else {
+                    continue;
+                };
+                let data = atlas
+                    .page_data(page)
+                    .filter(|data| data.len() >= (bottom * ATLAS_SIZE) as usize)
+                    .ok_or("Missing glyph pixels")?;
+                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
                 gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, ATLAS_SIZE as i32);
                 gl.tex_sub_image_2d(
                     glow::TEXTURE_2D,
@@ -422,10 +426,10 @@ impl Painter {
                     (bottom - y) as i32,
                     glow::RED,
                     glow::UNSIGNED_BYTE,
-                    PixelUnpackData::Slice(Some(&atlas.data[(y * ATLAS_SIZE + x) as usize..])),
+                    PixelUnpackData::Slice(Some(&data[(y * ATLAS_SIZE + x) as usize..])),
                 );
                 gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
-                atlas.rows_uploaded(0, (y, bottom));
+                atlas.rows_uploaded(page, (y, bottom));
             }
             // Appending new masks leaves existing glyphs valid. Recycling a page does not.
             if self.resets != atlas.resets() {

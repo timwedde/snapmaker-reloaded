@@ -3,6 +3,7 @@ use glow::{Context, HasContext};
 use rune_paint::{Instance, Kind};
 
 pub(super) struct Programs {
+    pub(super) masks: Vec<glow::Texture>,
     full: glow::Program,
     rect: glow::Program,
     face: glow::Program,
@@ -73,6 +74,7 @@ impl Programs {
                 progress: gl
                     .get_uniform_location(mix, "progress")
                     .ok_or("Missing mix uniform")?,
+                masks: Vec::new(),
                 full: build("#define FULL_SHADER")?,
                 shadow: build("#define KIND 1.0")?,
                 face: build("#define KIND 0.0\n#define FACE")?,
@@ -126,12 +128,21 @@ impl Programs {
                 (
                     self.select(i),
                     i.kind() == Some(Kind::Inset),
+                    (i.kind() == Some(Kind::Glyph)).then(|| i.params[2] as usize),
                     (i.kind() == Some(Kind::Image)).then(|| i.params[0] as usize),
                 )
             };
+            let mut bound_mask = None;
             for run in items.chunk_by(|a, b| key(a) == key(b)) {
-                let (program, inset, page) = key(&run[0]);
+                let (program, inset, glyph, page) = key(&run[0]);
                 gl.use_program(Some(program));
+                if glyph.is_some() && glyph != bound_mask {
+                    gl.bind_texture(
+                        glow::TEXTURE_2D,
+                        glyph.and_then(|idx| self.masks.get(idx).copied()),
+                    );
+                    bound_mask = glyph;
+                }
                 if let Some(slot) = page.and_then(|idx| images.get(idx)) {
                     gl.active_texture(glow::TEXTURE1);
                     gl.bind_texture(glow::TEXTURE_2D, Some(slot.tex));
