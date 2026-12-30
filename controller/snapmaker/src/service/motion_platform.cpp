@@ -342,6 +342,25 @@ namespace {
   };
   HoldJog hold_jog{};
 
+  constexpr float hold_segment_ms = 16.0f;
+
+  uint8_t hold_depth(uint8_t axes, float speed) {
+    // shaped_loop commits blocks up to the shaper horizon. Once committed,
+    // a braking block cannot be extended by the next jog segment.
+    float accel = planner.settings.travel_acceleration;
+    for (uint8_t i = 0; i < 3; ++i)
+      if (axes & (1U << i))
+        accel = fminf(accel, planner.settings.max_acceleration_mm_per_s2[i]);
+
+    // The shaped output ends right_delta before the last input. Keep one
+    // executing block, a full shaper window and a still-editable braking tail.
+    // Stopping distance v²/(2a) expressed as milliseconds at cruise speed.
+    const float lead_ms = SHAPED_WAITING_MIN_TIME + 2 * axisManager.shaped_right_delta;
+    const float brake_ms = 500.0f * speed / fmaxf(accel, 1.0f);
+    const float depth = 1 + ceilf(lead_ms / hold_segment_ms) + ceilf(brake_ms / hold_segment_ms);
+    return uint8_t(fminf(depth, 9.0f));
+  }
+
   void close_hold() {
     taskENTER_CRITICAL();
     hold_jog.open = false;
@@ -404,16 +423,15 @@ namespace {
       // Feed short contiguous lines with enough lookahead for acceleration.
       // On release the finite tail already has a planned deceleration to rest.
       const float speed = jog.feed / 60.0f;
-      const uint8_t depth = (jog.mask & 0x30) ? 3 + jog.feed / 1200 : 3 + jog.feed / 3000;
-      if (!jog.mask || planner.movesplanned() >= depth || !planner.moves_free()) {
+      const uint8_t axes = (jog.mask & 3 ? 1 : 0) | (jog.mask & 12 ? 2 : 0) | (jog.mask & 48 ? 4 : 0);
+      if (!axes || planner.movesplanned() >= hold_depth(axes, speed) || !planner.moves_free()) {
         idle();
         vTaskDelay(1);
         continue;
       }
 
-      const uint8_t axes = (jog.mask & 3 ? 1 : 0) | (jog.mask & 12 ? 2 : 0) | (jog.mask & 48 ? 4 : 0);
       const int count = !!(axes & 1) + !!(axes & 2) + !!(axes & 4);
-      const float step = fmaxf(0.1f, speed * 0.016f / sqrtf(count));
+      const float step = fmaxf(0.1f, speed * (hold_segment_ms / 1000.0f) / sqrtf(count));
       xyze_pos_t target = current_position;
       for (uint8_t i = 0; i < 3; ++i) {
         const int dir = (jog.mask >> (2 * i)) & 3;
