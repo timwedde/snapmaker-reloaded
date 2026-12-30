@@ -151,7 +151,17 @@ fn connect<'a>(
 
 fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
     loop {
-        s.receive(Duration::from_millis(20))?;
+        // Pump UART events first, but don't sleep on a queued command.
+        let queued = if std::mem::take(&mut s.stop_requested) {
+            Ok(Command::Stop)
+        } else {
+            s.commands.try_recv()
+        };
+        s.receive(if queued.is_ok() {
+            Duration::ZERO
+        } else {
+            Duration::from_millis(20)
+        })?;
         s.check_action();
         if s.status.phase == Idle
             && s.job.is_none()
@@ -161,18 +171,19 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
         {
             return Err("Controller status stale".into());
         }
-        s.refresh_if_due();
-        let command = if std::mem::take(&mut s.stop_requested) {
-            Command::Stop
-        } else {
-            match s.commands.try_recv() {
-                Ok(c) => c,
-                Err(TryRecvError::Empty) => continue,
-                Err(TryRecvError::Disconnected) => {
-                    return s.ok(1, 7, &[2]).map(|_| SessionEnd::Shutdown);
-                }
+        let command = match queued.or_else(|_| s.commands.try_recv()) {
+            Ok(c) => c,
+            Err(TryRecvError::Empty) => {
+                s.refresh_if_due();
+                continue;
+            }
+            Err(TryRecvError::Disconnected) => {
+                return s.ok(1, 7, &[2]).map(|_| SessionEnd::Shutdown);
             }
         };
+        if !matches!(command, Command::Stop | Command::Pause) {
+            s.refresh_if_due();
+        }
         s.status.busy = true;
         s.publish();
         s.events.clear();

@@ -1,5 +1,6 @@
 use super::*;
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::sync_channel;
 use std::thread;
 
@@ -25,7 +26,7 @@ fn validate(raw: &[u8]) -> Result<Block, String> {
     })
 }
 
-pub(super) fn open(path: &Path, cache: &Path) -> Result<Job, String> {
+pub(super) fn open(path: &Path, cache: &Path, cancelled: &AtomicBool) -> Result<Job, String> {
     let (name, mut input, before) = source(path)?;
     if name.len() > 127 {
         return Err("Controller filename exceeds 127 bytes".into());
@@ -61,6 +62,9 @@ pub(super) fn open(path: &Path, cache: &Path) -> Result<Job, String> {
             .spawn_scoped(scope, move || {
                 let mut digest = Md5::new();
                 for send in inputs.iter().cycle() {
+                    if cancelled.load(Ordering::Relaxed) {
+                        return Err("Print preparation cancelled".into());
+                    }
                     let block = read_block(&mut input)?;
                     if block.is_empty() {
                         break;
@@ -78,6 +82,9 @@ pub(super) fn open(path: &Path, cache: &Path) -> Result<Job, String> {
             let Ok(block) = receive.recv() else {
                 break;
             };
+            if cancelled.load(Ordering::Relaxed) {
+                return Err("Print preparation cancelled".into());
+            }
             let block = block?;
             meta.merge(block.meta)?;
             for len in block.lengths {
@@ -99,7 +106,7 @@ pub(super) fn open(path: &Path, cache: &Path) -> Result<Job, String> {
         md5,
         lines,
         offsets,
-        reader: BufReader::new(file),
+        reader: BufReader::with_capacity(65536, file),
         cursor: 0,
     })
 }

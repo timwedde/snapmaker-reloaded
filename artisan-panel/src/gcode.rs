@@ -216,14 +216,22 @@ pub struct Job {
 
 #[cfg(any(feature = "machine", test))]
 impl Job {
-    #[cfg(any(test, not(target_os = "android")))]
+    #[cfg(test)]
     pub fn open(path: &Path) -> Result<Self, String> {
-        Self::open_in(path, &std::env::temp_dir())
+        Self::open_in(
+            path,
+            &std::env::temp_dir(),
+            &std::sync::atomic::AtomicBool::new(false),
+        )
     }
 
     /// Use a writable app-private cache directory on Android.
-    pub fn open_in(path: &Path, cache: &Path) -> Result<Self, String> {
-        prepare::open(path, cache)
+    pub fn open_in(
+        path: &Path,
+        cache: &Path,
+        cancelled: &std::sync::atomic::AtomicBool,
+    ) -> Result<Self, String> {
+        prepare::open(path, cache, cancelled)
     }
 
     #[cfg(feature = "machine")]
@@ -253,7 +261,7 @@ impl Job {
         if start > self.lines || !(1..=LIMIT).contains(&limit) {
             return Err("Invalid G-code line or batch capacity".into());
         }
-        let mut out = Vec::with_capacity(11 + limit + LIMIT);
+        let mut out = Vec::with_capacity(11 + limit);
         out.resize(11, 0);
         let mut next = start;
         if start == self.lines {
@@ -269,24 +277,27 @@ impl Job {
                     self.reader.skip_until(b'\n').map_err(error)?;
                 }
             }
-            while next < self.lines {
-                let previous = out.len();
-                self.reader.read_until(b'\n', &mut out).map_err(error)?;
-                if previous == out.len() || out.last() != Some(&b'\n') {
-                    return Err("Incomplete job snapshot".into());
-                }
-                if out.len() - 11 >= limit {
-                    if next == start {
-                        return Err("Controller buffer too small for G-code line".into());
-                    }
-                    self.reader
-                        .seek_relative(previous as i64 - out.len() as i64)
-                        .map_err(error)?;
-                    out.truncate(previous);
-                    break;
-                }
-                next += 1;
+            // The controller requires a strictly smaller payload than its capacity.
+            // Read one window, then put back only the unfinished line.
+            let capacity = limit - 1;
+            let read = self
+                .reader
+                .by_ref()
+                .take(capacity as u64)
+                .read_to_end(&mut out)
+                .map_err(error)?;
+            let used = memchr::memrchr(b'\n', &out[11..]).map_or(0, |i| i + 1);
+            out.truncate(11 + used);
+            next += memchr::memchr_iter(b'\n', &out[11..]).count() as u32;
+            if read < capacity && (used != read || next != self.lines) {
+                return Err("Incomplete job snapshot".into());
             }
+            if used == 0 {
+                return Err("Controller buffer too small for G-code line".into());
+            }
+            self.reader
+                .seek_relative(used as i64 - read as i64)
+                .map_err(error)?;
             self.cursor = next;
         }
         out[1..5].copy_from_slice(&start.to_le_bytes());

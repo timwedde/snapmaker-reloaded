@@ -1,5 +1,7 @@
 use super::*;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 
 pub(super) struct Action {
     id: u8,
@@ -155,6 +157,15 @@ impl Session<'_> {
         Ok(())
     }
 
+    fn check_preparation(&mut self) -> Result<(), String> {
+        self.safe()?;
+        if self.cancelled() || self.stop_requested {
+            self.stop_requested = false;
+            return Err("Print preparation cancelled".into());
+        }
+        Ok(())
+    }
+
     pub(super) fn start(
         &mut self,
         path: &Path,
@@ -171,31 +182,40 @@ impl Session<'_> {
         {
             return Err("Idle machine required".into());
         }
-        let path = path.to_owned();
-        let worker = std::thread::Builder::new()
-            .name("prepare-print".into())
-            .spawn(move || {
-                #[cfg(target_os = "android")]
-                {
+        let cancelled = AtomicBool::new(false);
+        let job = thread::scope(|scope| -> Result<Job, String> {
+            let worker = thread::Builder::new()
+                .name("prepare-print".into())
+                .spawn_scoped(scope, || {
+                    #[cfg(target_os = "android")]
                     let cache =
-                        Path::new("/data/user_de/0/dev.snapmaker.artisanpanel.machine/cache");
-                    std::fs::create_dir_all(cache).map_err(|e| e.to_string())?;
-                    Job::open_in(&path, cache)
+                        PathBuf::from("/data/user_de/0/dev.snapmaker.artisanpanel.machine/cache");
+                    #[cfg(not(target_os = "android"))]
+                    let cache = std::env::temp_dir();
+                    #[cfg(target_os = "android")]
+                    std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+                    Job::open_in(path, &cache, &cancelled)
+                })
+                .map_err(|e| e.to_string())?;
+            // Keep acknowledging controller traffic while the final USB read unwinds.
+            let mut result = Ok(());
+            while !worker.is_finished() {
+                if let Err(e) = self.receive(Duration::from_millis(10)) {
+                    cancelled.store(true, Ordering::Relaxed);
+                    return Err(e);
                 }
-                #[cfg(not(target_os = "android"))]
-                Job::open(&path)
-            })
-            .map_err(|e| e.to_string())?;
-        // Keep acknowledging faults and controller events even on slow USB reads.
-        while !worker.is_finished() {
-            self.receive(Duration::from_millis(20))?;
-            self.safe()?;
-            if self.cancelled() || self.stop_requested {
-                self.stop_requested = false;
-                return Err("Print preparation cancelled".into());
+                if result.is_ok() {
+                    result = self.check_preparation();
+                    if result.is_err() {
+                        cancelled.store(true, Ordering::Relaxed);
+                    }
+                }
             }
-        }
-        let job = worker.join().map_err(|_| "Print preparation failed")??;
+            let job = worker.join().map_err(|_| "Print preparation failed")?;
+            result?;
+            self.check_preparation()?;
+            job
+        })?;
         let info = job.info();
         if info.revision != revision {
             return Err("File changed. Select it again before printing.".into());
@@ -212,13 +232,14 @@ impl Session<'_> {
             self.status.phase = Idle;
         }
         self.idle()?;
+        self.check_preparation()?;
         self.ok(0x14, 3, &[self.bed, whole as u8])?;
         self.temperatures()?;
         if self.status.whole != whole {
             return Err("Bed mode not confirmed".into());
         }
         self.require_state(0)?;
-        self.safe()?;
+        self.check_preparation()?;
         let data = job.start_payload();
         self.elapsed = Duration::ZERO;
         self.status.progress = 0.;

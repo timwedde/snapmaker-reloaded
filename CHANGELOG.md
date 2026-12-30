@@ -58,6 +58,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Stop G-code preparation when cancelled in Artisan Panel, check for cancellation before starting the printer and serve print batches faster.
 - Fix Print Again dropping the start request after a completed, stopped or failed print in Artisan Panel.
 - Fix Artisan Panel restarting when navigating tabs and settings on the printer.
 - Reopen a running Artisan Panel without prompting for controller takeover and rebuild the silent boot animation without stale files.
