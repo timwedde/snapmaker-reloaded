@@ -39,15 +39,17 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
         .child(
             row()
                 .w_full()
-                .child(label(osk.label.to_ascii_uppercase(), 15., 700., t.oled_dim))
+                .child(mono(osk.label.to_ascii_uppercase(), 14., 600., t.oled_dim))
                 .child(spacer())
-                .child(label("TAP OUTSIDE TO CANCEL", 14., 650., t.oled_dim)),
+                .child(mono("TAP OUTSIDE TO CANCEL", 13., 600., t.oled_dim)),
         )
         .child(
             row()
                 .w_full()
                 .center_y()
-                .child(label(format!("{}|", osk.value), 32., 750., t.oled_ink).elide_middle()),
+                .gap(4.)
+                .child(label(&osk.value, 32., 750., t.oled_ink).elide_middle())
+                .child(el().size(3., 34.).radius(1.5).fill(c(ORANGE))),
         );
 
     let clear_btn = hold_key(
@@ -104,24 +106,22 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
     let mod_w = 152.;
     let r2_keys = rows[2];
     let r2_kw = (inner_w - mod_w * 2. - gap * (r2_keys.len() as f32 + 1.)) / r2_keys.len() as f32;
-    let left_mod_label = match osk.symbols {
-        1 => "#+=",
-        2 => "123",
-        _ => "Shift",
-    };
     let left_mod_style = if (osk.shift && osk.symbols == 0) || osk.symbols == 2 {
         KeyStyle::Pressed
     } else {
         KeyStyle::Dark
     };
-    let mut row2 = row().w_full().gap(gap).child(key_button(
-        t,
+    let (_, _, _, lm_ink, _) = left_mod_style.colors(t, true);
+    let left_mod_face = match osk.symbols {
+        1 => row().center().child(label("#+=", 22., 750., lm_ink)),
+        2 => row().center().child(label("123", 22., 750., lm_ink)),
+        _ => row()
+            .center()
+            .child(icon("M12 4L4 13H9V20H15V13H20Z", 26., lm_ink)),
+    };
+    let left_mod = tap(
+        key_box(t, mod_w, key_h, left_mod_style, true, left_mod_face),
         "osk-shift",
-        left_mod_label,
-        mod_w,
-        key_h,
-        left_mod_style,
-        true,
         |s| {
             if let Some(o) = &mut s.osk {
                 match o.symbols {
@@ -131,7 +131,8 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
                 }
             }
         },
-    ));
+    );
+    let mut row2 = row().w_full().gap(gap).child(left_mod);
     for &k in r2_keys {
         let text_val = ch(k);
         let insert = text_val.clone();
@@ -155,14 +156,17 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
             },
         ));
     }
-    row2 = row2.child(key_button(
-        t,
+    let (_, _, _, bsp_ink, _) = KeyStyle::Dark.colors(t, true);
+    row2 = row2.child(tap(
+        key_box(
+            t,
+            mod_w,
+            key_h,
+            KeyStyle::Dark,
+            true,
+            row().center().child(label("⌫", 28., 750., bsp_ink)),
+        ),
         "osk-bsp",
-        "⌫",
-        mod_w,
-        key_h,
-        KeyStyle::Dark,
-        true,
         |s| {
             if let Some(o) = &mut s.osk {
                 o.value.pop();

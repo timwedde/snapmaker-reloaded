@@ -142,8 +142,8 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                     enabled,
                     col()
                         .center()
-                        .gap(4.)
-                        .child(label(sym, 34., 800., ink))
+                        .gap(2.)
+                        .child(label(sym, 44., 800., ink))
                         .child(label(sub, 16., 650., sub_ink)),
                 );
                 if enabled {
@@ -162,16 +162,16 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                     .child(
                         row()
                             .w_full()
-                            .child(label("LIVE Z OFFSET", 15., 700., t.oled_dim))
+                            .child(mono("LIVE Z OFFSET", 14., 600., t.oled_dim))
                             .child(spacer())
-                            .child(label(
+                            .child(mono(
                                 if tool == 0 {
                                     "LEFT NOZZLE"
                                 } else {
                                     "RIGHT NOZZLE"
                                 },
-                                15.,
-                                700.,
+                                14.,
+                                600.,
                                 t.oled_dim,
                             )),
                     )
@@ -243,11 +243,11 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                             .child(
                                 col()
                                     .gap(4.)
-                                    .child(label(
+                                    .child(mono(
                                         ["LEFT NOZZLE TARGET", "RIGHT NOZZLE TARGET", "BED TARGET"]
                                             [i],
-                                        15.,
-                                        700.,
+                                        14.,
+                                        600.,
                                         t.oled_dim,
                                     ))
                                     .child(label(

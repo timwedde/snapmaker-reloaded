@@ -121,7 +121,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             // Appearance (Bright / Dark)
             let theme_btns = row()
                 .gap(8.)
-                .child(key_button(
+                .child(mini_key_button(
                     t,
                     "theme-bright",
                     "Bright",
@@ -135,7 +135,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     true,
                     |s| s.dark = false,
                 ))
-                .child(key_button(
+                .child(mini_key_button(
                     t,
                     "theme-dark",
                     "Dark",
@@ -167,7 +167,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             {
                 let mut seg = row().gap(6.);
                 for speed in JOG_SPEEDS[group] {
-                    seg = seg.child(key_button(
+                    seg = seg.child(mini_key_button(
                         t,
                         format!("jog-speed-{group}-{speed}"),
                         speed.to_string(),
@@ -188,7 +188,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
         2 => {
             let mut grids = row().gap(8.);
             for n in [3, 5, 9] {
-                grids = grids.child(key_button(
+                grids = grids.child(mini_key_button(
                     t,
                     format!("def-grid-{n}"),
                     format!("{n}×{n}"),

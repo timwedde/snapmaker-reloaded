@@ -86,8 +86,8 @@ fn preview_box(s: &State, t: Theme, w: f32, h: f32) -> El {
 fn metric_col(w: f32, k: &str, v: impl Into<String>, k_rgb: u32, v_rgb: u32) -> El {
     col()
         .w(w)
-        .gap(3.)
-        .child(label(k, 13., 700., k_rgb))
+        .gap(4.)
+        .child(mono(k, 12., 600., k_rgb))
         .child(label(v, 21., 800., v_rgb).w(w).elide_middle())
 }
 
@@ -440,27 +440,27 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                 row()
                     .w_full()
                     .child(
-                        label(display_name(s).to_ascii_uppercase(), 16., 700., t.oled_dim)
+                        mono(display_name(s).to_ascii_uppercase(), 14., 600., t.oled_dim)
                             .w(right_w - 280.)
                             .elide_middle(),
                     )
                     .child(spacer())
-                    .child(label(head_right, 15., 700., t.oled_dim)),
+                    .child(mono(head_right, 14., 600., t.oled_dim)),
             )
             .child(preview_box(s, t, right_w - 44., oled_h - 178.))
             .child(
                 row()
                     .w_full()
-                    .child(label(size_str, 14., 650., t.oled_dim))
+                    .child(mono(size_str, 13., 600., t.oled_dim))
                     .child(spacer())
-                    .child(label(
+                    .child(mono(
                         if mod_str.is_empty() {
                             String::new()
                         } else {
                             format!("MODIFIED {mod_str}")
                         },
-                        14.,
-                        650.,
+                        13.,
+                        600.,
                         t.oled_dim,
                     )),
             )
@@ -725,16 +725,18 @@ pub(super) fn job(s: &State, t: Theme) -> El {
         .child(
             row()
                 .w_full()
-                .center_y()
+                .items_end()
                 .child(label(format!("{pct:.0}%"), 78., 800., t.oled_ink))
                 .child(spacer())
                 .child(
                     col()
+                        .items_end()
+                        .pb(10.)
                         .gap(4.)
                         .child(label(rem_text, 24., 750., t.oled_ink))
-                        .child(label(
+                        .child(mono(
                             format!("Elapsed {}", time(st.elapsed)),
-                            16.,
+                            15.,
                             600.,
                             t.oled_dim,
                         )),
@@ -791,21 +793,21 @@ pub(super) fn job(s: &State, t: Theme) -> El {
         .child(
             row()
                 .w_full()
-                .child(label(format!("● {title} · {zone}"), 16., 750., accent))
+                .child(mono(format!("● {title} · {zone}"), 15., 600., accent))
                 .child(spacer())
-                .child(label(
+                .child(mono(
                     format!(
                         "{} · {}",
                         display_name(s),
                         if dual {
-                            "Dual nozzle"
+                            "DUAL NOZZLE"
                         } else if active_noz == 0 {
-                            "Left nozzle"
+                            "LEFT NOZZLE"
                         } else {
-                            "Right nozzle"
+                            "RIGHT NOZZLE"
                         }
                     ),
-                    16.,
+                    14.,
                     600.,
                     t.oled_dim,
                 )),

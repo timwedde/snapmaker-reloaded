@@ -15,7 +15,8 @@ fn nozzles(phase: Phase, width: f32) -> El {
     );
     for (i, x) in [45., 170.].into_iter().enumerate() {
         let measured = phase == Phase::ZReady || (phase == Phase::MeasuringRight && i == 0);
-        let active = !measured && (phase == Phase::MeasuringRight) == (i == 1);
+        let active = (phase == Phase::MeasuringLeft && i == 0)
+            || (phase == Phase::MeasuringRight && i == 1);
         let y = if active { 34. } else { 0. };
         let ink = c(if measured {
             GREEN
@@ -148,6 +149,41 @@ fn grid(nx: usize, ny: usize, size: f32, points: &[usize], data: Option<&Heights
     board
 }
 
+fn choice_action(
+    t: Theme,
+    id: impl Into<String>,
+    title: impl Into<String>,
+    subtitle: impl Into<String>,
+    w: f32,
+    h: f32,
+    style: KeyStyle,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
+    let box_el = key_box(
+        t,
+        w,
+        h,
+        style,
+        enabled,
+        col()
+            .w_full()
+            .h_full()
+            .padding(20.)
+            .gap(4.)
+            .child(spacer())
+            .child(label(title, 23., 800., ink))
+            .child(label(subtitle, 15., 600., sub_ink))
+            .child(spacer()),
+    );
+    if enabled {
+        tap(box_el, id, action)
+    } else {
+        box_el
+    }
+}
+
 fn choices(s: &State, t: Theme, w: f32, h: f32) -> El {
     let col_w = (w - 14.) / 2.;
     let oled_h = h - 112. - 14.;
@@ -162,19 +198,19 @@ fn choices(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(label("BED LEVELING + AUTO Z", 15., 700., t.oled_dim))
+                        .child(mono("BED LEVELING + AUTO Z", 14., 600., t.oled_dim))
                         .child(spacer())
-                        .child(label(format!("{}×{}", s.grid, s.grid), 15., 700., t.oled_dim)),
+                        .child(mono(format!("{}×{}", s.grid, s.grid), 14., 600., t.oled_dim)),
                 )
                 .child(centered(grid(5, 5, 240., &[], None)))
                 .child(
                     col()
                         .gap(4.)
                         .child(label("Heated bed leveling", 28., 750., t.oled_ink))
-                        .child(label(
+                        .child(mono(
                             "PROBES MESH, THEN CALIBRATES Z OFFSET",
-                            15.,
-                            650.,
+                            13.,
+                            600.,
                             t.oled_dim,
                         )),
                 ),
@@ -183,20 +219,22 @@ fn choices(s: &State, t: Theme, w: f32, h: f32) -> El {
             row()
                 .size(col_w, 112.)
                 .gap(12.)
-                .child(key_button(
+                .child(choice_action(
                     t,
                     "setup-level",
                     "Set up leveling",
+                    "Grid, bed temp & auto Z",
                     col_w - 186. - 12.,
                     112.,
                     KeyStyle::Green,
                     !s.status.busy,
                     |s| s.setup = true,
                 ))
-                .child(key_button(
+                .child(choice_action(
                     t,
                     "view-mesh",
                     "View mesh",
+                    "Saved",
                     186.,
                     112.,
                     KeyStyle::Dark,
@@ -217,27 +255,28 @@ fn choices(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(label("DUAL NOZZLE Z", 15., 700., t.oled_dim))
+                        .child(mono("DUAL NOZZLE Z", 14., 600., t.oled_dim))
                         .child(spacer())
-                        .child(label("READY", 15., 700., GREEN)),
+                        .child(mono("READY", 14., 600., GREEN)),
                 )
                 .child(centered(nozzles(Phase::Idle, 240.)))
                 .child(
                     col()
                         .gap(4.)
                         .child(label("Z offset calibration", 28., 750., t.oled_ink))
-                        .child(label(
+                        .child(mono(
                             "MEASURE BOTH NOZZLES AUTOMATICALLY",
-                            15.,
-                            650.,
+                            13.,
+                            600.,
                             t.oled_dim,
                         )),
                 ),
         )
-        .child(key_button(
+        .child(choice_action(
             t,
             "auto-z",
             "Start automatic calibration",
+            "Left & right nozzles",
             col_w,
             112.,
             KeyStyle::Blue,

@@ -11,23 +11,24 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
     let right_w = w - left_w - 14.;
     let oled_h = h - 118. - 14.;
 
-    let mut axes = col().w_full().gap(14.);
+    let mut axes = col().w_full().grow(1.).gap(0.);
     for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
         let value = s
             .status
             .xyz
             .map_or_else(|| "—".into(), |xyz| format!("{:.1}", xyz[axis]));
-        axes = axes
-            .child(
-                row()
-                    .w_full()
-                    .h(82.)
-                    .center_y()
-                    .child(label(name, 26., 750., BLUE))
-                    .child(spacer())
-                    .child(label(value, 54., 800., t.oled_ink)),
-            )
-            .child(oled_rule(t));
+        axes = axes.child(
+            row()
+                .w_full()
+                .grow(1.)
+                .center_y()
+                .child(mono(name, 26., 700., BLUE))
+                .child(spacer())
+                .child(label(value, 54., 800., t.oled_ink)),
+        );
+        if axis < 2 {
+            axes = axes.child(oled_rule(t));
+        }
     }
 
     let left = col()
@@ -39,25 +40,24 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(label("POSITION · MM", 15., 700., t.oled_dim))
+                        .child(mono("POSITION · MM", 14., 600., t.oled_dim))
                         .child(spacer())
-                        .child(label(
+                        .child(mono(
                             if homed { "● HOMED" } else { "UNHOMED" },
-                            15.,
-                            700.,
+                            14.,
+                            600.,
                             if homed { GREEN } else { t.oled_dim },
                         )),
                 )
                 .child(axes)
-                .child(spacer())
-                .child(label(
+                .child(mono(
                     if homed {
                         format!("STEP SIZE · {} MM", JOG_STEPS[s.step])
                     } else {
                         "HOLD HOME TO UNLOCK JOG PAD".into()
                     },
-                    14.,
-                    650.,
+                    13.,
+                    600.,
                     t.oled_dim,
                 )),
         )
@@ -245,21 +245,21 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
             .child(
                 row()
                     .w_full()
-                    .child(label(
+                    .child(mono(
                         if i == 0 {
                             "T0 · LEFT NOZZLE"
                         } else {
                             "T1 · RIGHT NOZZLE"
                         },
-                        16.,
-                        700.,
+                        15.,
+                        600.,
                         if is_sel { ORANGE } else { t.oled_dim },
                     ))
                     .child(spacer())
-                    .child(label(
+                    .child(mono(
                         if is_hw_active { "● ACTIVE" } else { "STANDBY" },
-                        15.,
-                        700.,
+                        14.,
+                        600.,
                         if is_hw_active { GREEN } else { t.oled_dim },
                     )),
             )
@@ -267,7 +267,7 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
             .child(
                 row()
                     .w_full()
-                    .center_y()
+                    .items_baseline()
                     .gap(12.)
                     .child(label(
                         reading,
@@ -275,7 +275,7 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
                         800.,
                         if is_sel { t.oled_ink } else { 0x7e8490 },
                     ))
-                    .child(label(goal, 26., 600., t.oled_dim)),
+                    .child(mono(goal, 24., 600., t.oled_dim)),
             )
             .child(spacer())
             .child(
@@ -302,12 +302,12 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
         .child(
             row()
                 .w_full()
-                .child(label("DUAL EXTRUDER", 16., 700., t.oled_dim))
+                .child(mono("DUAL EXTRUDER", 15., 600., t.oled_dim))
                 .child(spacer())
-                .child(label(
+                .child(mono(
                     status_text,
-                    15.,
-                    700.,
+                    14.,
+                    600.,
                     if can_feed { GREEN } else { ORANGE },
                 )),
         )

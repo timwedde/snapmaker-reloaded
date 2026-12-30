@@ -715,4 +715,61 @@ mod tests {
         assert_eq!(rt.state.info.as_ref().unwrap().name, "b.gcode");
         assert!(rt.state.error.is_none());
     }
+
+    #[test]
+    fn screens_use_only_gles_supported_instances() {
+        use rune::render::Kind;
+        let mut rt = Runtime::new(State::new(), view::view, (1280., 800.), Env::new(true, 1.));
+        rt.set_spatial_nodes_enabled(false);
+        rt.poll = Some(State::poll);
+        rt.frame(0.016);
+
+        let checks: &[(&str, fn(&mut State))] = &[
+            ("files-bright", |s| {
+                s.dark = false;
+                s.page = 0;
+            }),
+            ("files-dark", |s| {
+                s.dark = true;
+                s.page = 0;
+            }),
+            ("files-batch", |s| s.enter_batch(0)),
+            ("filament", |s| {
+                s.exit_batch();
+                s.page = 1;
+            }),
+            ("move", |s| s.page = 2),
+            ("calibrate", |s| s.page = 3),
+            ("print", |s| s.status.phase = Phase::Printing),
+            ("offset-modal", |s| s.modal = Some(Modal::Offset(0))),
+            ("temp-modal", |s| s.modal = Some(Modal::Temperature(0))),
+            ("settings", |s| {
+                s.modal = None;
+                s.status.phase = Phase::Idle;
+                s.page = 4;
+            }),
+            ("osk", |s| {
+                s.open_osk(OskField::MachineName, "Machine name", "Artisan A400");
+            }),
+        ];
+        for (name, setup) in checks {
+            rt.update(|s, tx| {
+                setup(s);
+                tx.instant();
+            });
+            rt.frame(0.016);
+            let bad = rt
+                .instances
+                .iter()
+                .filter(|item| {
+                    item.spatial_id() != 0
+                        || !matches!(
+                            item.kind(),
+                            Some(Kind::Rect | Kind::Glyph | Kind::Segment | Kind::Image)
+                        )
+                })
+                .count();
+            assert_eq!(bad, 0, "screen {name} emitted {bad} unsupported GLES instances");
+        }
+    }
 }

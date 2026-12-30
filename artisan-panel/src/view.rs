@@ -40,6 +40,7 @@ pub(super) const LAYERS: &str = "M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 
 
 #[derive(Clone, Copy)]
 pub(super) struct Theme {
+    pub dark: bool,
     pub chassis: u32,
     pub well: u32,
     pub seam: u32,
@@ -75,6 +76,7 @@ pub(super) struct Theme {
 pub(super) fn theme(dark: bool) -> Theme {
     if dark {
         Theme {
+            dark: true,
             chassis: 0x131417,
             well: 0x0b0c0e,
             seam: 0x343842,
@@ -108,6 +110,7 @@ pub(super) fn theme(dark: bool) -> Theme {
         }
     } else {
         Theme {
+            dark: false,
             chassis: 0xdcdbd5,
             well: 0xd0cfc8,
             seam: 0xbfbdb4,
@@ -191,7 +194,13 @@ pub(super) fn c(rgb: u32) -> Color {
 
 pub(super) fn label(t: impl Into<String>, size: f32, weight: f32, rgb: u32) -> El {
     text(t.into())
-        .font(TextStyle::new(size, weight))
+        .font(TextStyle::new(size, weight).features("'tnum' 1"))
+        .color(c(rgb))
+}
+
+pub(super) fn mono(t: impl Into<String>, size: f32, weight: f32, rgb: u32) -> El {
+    text(t.into())
+        .font(TextStyle::new(size, weight).mono().tracking(0.5))
         .color(c(rgb))
 }
 
@@ -209,12 +218,9 @@ pub(super) fn dot(rgb: u32) -> El {
 }
 
 pub(super) fn ring(rgb: u32) -> El {
-    canvas(
-        Shape::new()
-            .view_box(28., 28.)
-            .stroke_svg("M14 3A11 11 0 1 1 13.99 3Z", 2.4, LineCap::Round, c(rgb).alpha(0.42)),
-    )
-    .size(28., 28.)
+    el().size(26., 26.)
+        .radius(13.)
+        .border(2.5, c(rgb).alpha(0.42))
 }
 
 pub(super) fn oled(t: Theme, w: f32, h: f32) -> El {
@@ -240,7 +246,76 @@ pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + '
         })
 }
 
-/// Physical TE machined keycap with bottom bevel and crisp border.
+/// Physical TE machined keycap with bottom bevel, subtle top chamfer, and crisp border.
+/// Uses flat instances only (no `.clip_rounded`) so Android GLES 3 renders every keycap natively.
+pub(super) fn key_box_with(
+    t: Theme,
+    w: f32,
+    h: f32,
+    radius: f32,
+    raised_bevel: f32,
+    style: KeyStyle,
+    enabled: bool,
+    face: El,
+) -> El {
+    let (bg, edge, border, _, _) = style.colors(t, enabled);
+    let pressed = style == KeyStyle::Pressed && enabled;
+    let specular = if !enabled {
+        0.0
+    } else if pressed {
+        if t.dark { 0.45 } else { 0.08 }
+    } else if t.dark {
+        match style {
+            KeyStyle::Normal | KeyStyle::Dark => 0.16,
+            KeyStyle::Stop => 0.12,
+            _ => 0.20,
+        }
+    } else {
+        match style {
+            KeyStyle::Normal | KeyStyle::Stop => 0.55,
+            KeyStyle::Dark => 0.12,
+            _ => 0.22,
+        }
+    };
+
+    let build_face = |y: f32, fh: f32| {
+        let mut f = face
+            .absolute(0., y)
+            .size(w, fh)
+            .radius(radius)
+            .fill(c(bg))
+            .border(1.5, c(border));
+        if specular > 0.0 && w > radius * 2. + 4. {
+            f = f.child(
+                el().absolute(radius, 1.5)
+                    .size(w - radius * 2., 1.)
+                    .fill(c(WHITE).alpha(specular)),
+            );
+        }
+        f
+    };
+
+    if pressed {
+        let drop = (raised_bevel - 2.).clamp(1., 3.);
+        let edge_h = (h - drop).max(1.);
+        let face_h = (edge_h - 2.).max(1.);
+        el().size(w, h)
+            .child(
+                el().absolute(0., drop)
+                    .size(w, edge_h)
+                    .radius(radius)
+                    .fill(c(edge)),
+            )
+            .child(build_face(drop, face_h))
+    } else {
+        let face_h = (h - raised_bevel).max(1.);
+        el().size(w, h)
+            .radius(radius)
+            .fill(c(edge))
+            .child(build_face(0., face_h))
+    }
+}
+
 pub(super) fn key_box(
     t: Theme,
     w: f32,
@@ -249,22 +324,35 @@ pub(super) fn key_box(
     enabled: bool,
     face: El,
 ) -> El {
-    let (bg, edge, border, _, _) = style.colors(t, enabled);
-    let pressed = style == KeyStyle::Pressed && enabled;
-    let bevel = if pressed { 2. } else { 5. };
-    let y = if pressed { 2. } else { 0. };
-    let face_h = (h - bevel).max(1.);
-    el().size(w, h)
-        .radius(16.)
-        .fill(c(edge))
-        .child(
-            face.absolute(0., y)
-                .size(w, face_h)
-                .radius(16.)
-                .fill(c(bg))
-                .border(1.5, c(border))
-                .clip_rounded(16.),
-        )
+    key_box_with(t, w, h, 16., 5., style, enabled, face)
+}
+
+pub(super) fn mini_key_button(
+    t: Theme,
+    id: impl Into<String>,
+    title: impl Into<String>,
+    w: f32,
+    h: f32,
+    style: KeyStyle,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let (_, _, _, ink, _) = style.colors(t, enabled);
+    let box_el = key_box_with(
+        t,
+        w,
+        h,
+        12.,
+        3.,
+        style,
+        enabled,
+        row().center().child(label(title, 19., 750., ink)),
+    );
+    if enabled {
+        tap(box_el, id, action)
+    } else {
+        box_el
+    }
 }
 
 pub(super) fn key_button(
@@ -301,13 +389,12 @@ pub(super) fn key_button(
 }
 
 pub(super) fn hold_ring(progress: f32, rgb: u32) -> El {
-    let mut shape = Shape::new().view_box(32., 32.).stroke_svg(
-        "M16 4A12 12 0 1 1 15.99 4Z",
-        3.,
-        LineCap::Round,
-        c(rgb).alpha(0.32),
-    );
+    let mut base = el()
+        .size(28., 28.)
+        .radius(14.)
+        .border(2.6, c(rgb).alpha(0.32));
     if progress > 0.01 {
+        let mut shape = Shape::new().view_box(32., 32.);
         let steps = ((progress * 36.).ceil() as usize).max(2);
         for i in 0..steps {
             let a0 = -std::f32::consts::FRAC_PI_2
@@ -322,8 +409,9 @@ pub(super) fn hold_ring(progress: f32, rgb: u32) -> El {
                 c(rgb),
             );
         }
+        base = base.child(canvas(shape).absolute(0., 0.).size(28., 28.));
     }
-    canvas(shape).size(28., 28.)
+    base
 }
 
 /// Mechanical hold-to-act TE keycap with progress sweep & circular ring.
@@ -348,7 +436,9 @@ pub(super) fn hold_key(
         c(0x0b0c0e).alpha(0.24)
     };
     let tag_text = if progress > 0.01 { "HOLDING…" } else { tag };
-    let title_size = if h >= 114. { 28. } else { 23. };
+    let title_size = if w <= 210. || h < 114. { 23. } else { 28. };
+    let pad = if h <= 104. { 14. } else { 18. };
+    let face_h = (h - 5.).max(1.);
     let mut bottom = col().gap(3.).child(label(title, title_size, 800., ink));
     if let Some(sub) = sub {
         bottom = bottom.child(label(sub, 16., 600., sub_ink));
@@ -356,25 +446,28 @@ pub(super) fn hold_key(
     let content = col()
         .w_full()
         .h_full()
-        .padding(18.)
+        .padding(pad)
         .child(
             row()
                 .w_full()
                 .center_y()
                 .child(hold_ring(progress, ink))
                 .child(spacer())
-                .child(label(tag_text, 14., 700., ink)),
+                .child(mono(tag_text, 13., 700., ink)),
         )
         .child(spacer())
         .child(bottom);
 
-    let face = el()
-        .child(
+    let mut face = el();
+    if progress > 0.005 {
+        face = face.child(
             el().absolute(0., 0.)
-                .size(w * progress, h)
+                .size((w * progress).min(w), face_h)
+                .radius(16.)
                 .fill(sweep_color),
-        )
-        .child(content);
+        );
+    }
+    let face = face.child(content);
 
     let box_el = key_box(t, w, h, style, enabled, face).key(id.into()).role("button");
     if enabled {
