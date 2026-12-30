@@ -450,13 +450,12 @@ impl State {
             vec![]
         });
         self.tiles = (0..self.files.len()).map(|_| None).collect();
-        // Cap background thumbnail decoding to 24 files so the 1024×1024 GLES image atlas stays on 1 page.
         let jobs: Vec<(usize, PathBuf)> = self
             .files
             .iter()
             .enumerate()
             .filter(|(_, e)| !e.folder && e.path.is_absolute())
-            .take(24)
+            .take(128)
             .map(|(i, e)| (i, e.path.clone()))
             .collect();
         if !jobs.is_empty() {
@@ -1026,9 +1025,13 @@ mod tests {
                                     | Kind::Shadow
                                     | Kind::Glyph
                                     | Kind::Inset
+                                    | Kind::Gradient
                                     | Kind::Segment
                                     | Kind::Triangle
                                     | Kind::Image
+                                    | Kind::Layer
+                                    | Kind::LayerEnd
+                                    | Kind::Dashed
                             )
                         )
                 })

@@ -7,6 +7,7 @@ uniform highp sampler2D preview;
 flat in vec4 box;
 flat in vec4 corners;
 flat in vec4 ink;
+flat in vec4 edge;
 flat in vec4 style;
 flat in vec4 source;
 out vec4 color;
@@ -21,6 +22,15 @@ float sdRounded(vec2 p, vec2 extent, vec4 r4) {
 float roundedBox(vec2 local) {
     vec2 extent = box.zw * 0.5;
     return sdRounded(local - extent, extent, corners);
+}
+
+vec4 borderOver(vec4 fillCol, vec4 edgeCol, float d, float innerD, float soft, float bw, float opacity, bool shrink) {
+    float cov = clamp(0.5 - d / (soft * 2.0), 0.0, 1.0);
+    float ring = max(cov - clamp(0.5 - innerD / (soft * 2.0), 0.0, 1.0), 0.0);
+    float hide = clamp(edgeCol.a / clamp(opacity, 1e-4, 1.0), 0.0, 1.0);
+    float shift = (shrink && hide > 0.99) ? bw * 0.5 : 0.0;
+    float under = clamp(0.5 - (d + shift) / (soft * 2.0), 0.0, 1.0);
+    return edgeCol * ring + fillCol * (under * (1.0 - hide * ring));
 }
 
 float erfApprox(float x) {
@@ -99,6 +109,59 @@ float triangleCov(vec2 p, vec2 a, vec2 b, vec2 c, uint aa) {
     return cov;
 }
 
+vec2 ringArc(vec2 p, vec2 size, vec4 r4, float bw) {
+    float h = bw * 0.5;
+    vec2 halfSize = size * 0.5;
+    float m = min(halfSize.x, halfSize.y);
+    vec4 rc = max(min(abs(r4), vec4(m)) - h, vec4(0.0));
+    vec4 e = rc + h;
+    vec4 arc = rc * 1.5707963268;
+    float sTr = max(size.x - bw - rc.x - rc.y, 0.0);
+    float sRight = sTr + arc.y;
+    float sBr = sRight + max(size.y - bw - rc.y - rc.z, 0.0);
+    float sBottom = sBr + arc.z;
+    float sBl = sBottom + max(size.x - bw - rc.z - rc.w, 0.0);
+    float sLeft = sBl + arc.w;
+    float sTl = sLeft + max(size.y - bw - rc.w - rc.x, 0.0);
+    float total = sTl + arc.x;
+    float s;
+    if (p.x < e.x && p.y < e.x) {
+        s = sTl + rc.x * atan(e.x - p.y, max(e.x - p.x, 1e-6));
+    } else if (p.x > size.x - e.y && p.y < e.y) {
+        s = sTr + rc.y * atan(p.x - (size.x - e.y), max(e.y - p.y, 1e-6));
+    } else if (p.x > size.x - e.z && p.y > size.y - e.z) {
+        s = sBr + rc.z * atan(p.y - (size.y - e.z), max(p.x - (size.x - e.z), 1e-6));
+    } else if (p.x < e.w && p.y > size.y - e.w) {
+        s = sBl + rc.w * atan(e.w - p.x, max(p.y - (size.y - e.w), 1e-6));
+    } else {
+        float dTop = abs(p.y - h);
+        float dRight = abs(p.x - (size.x - h));
+        float dBottom = abs(p.y - (size.y - h));
+        float dLeft = abs(p.x - h);
+        float best = min(min(dTop, dRight), min(dBottom, dLeft));
+        if (best == dTop) {
+            s = clamp(p.x - e.x, 0.0, sTr);
+        } else if (best == dRight) {
+            s = sRight + clamp(p.y - e.y, 0.0, sBr - sRight);
+        } else if (best == dBottom) {
+            s = sBottom + clamp((size.x - e.z) - p.x, 0.0, sBl - sBottom);
+        } else {
+            s = sLeft + clamp((size.y - e.w) - p.y, 0.0, sTl - sLeft);
+        }
+    }
+    return vec2(s, total);
+}
+
+float dashCov(float s, float total, vec3 d) {
+    float nominal = max(d.x + d.y, 1e-4);
+    float k = max(total, 1e-4) / (max(floor(total / nominal + 0.5), 1.0) * nominal);
+    float period = nominal * k;
+    float dash = d.x * k;
+    float a = s + d.z * k - dash * 0.5;
+    float m = a - period * floor(a / period + 0.5);
+    return clamp(dash * 0.5 - abs(m) + 0.5, 0.0, 1.0);
+}
+
 float stroke(vec2 pixel) {
     // Rune stores the endpoints of round-capped segments in the radii field.
     vec2 p = pixel - corners.xy;
@@ -111,10 +174,10 @@ void main() {
     // Window coordinates stay exact when damage clipping changes the quad.
     vec2 pixel = vec2(gl_FragCoord.x, 800.0 - gl_FragCoord.y);
     vec2 local = pixel - box.xy;
-    if (style.y == 0.0) {
-        vec2 edge = min(local, box.zw - local);
-        float radius = max(max(corners.x,corners.y),max(corners.z,corners.w));
-        if (min(edge.x,edge.y) >= 0.5 && max(edge.x,edge.y) >= radius) {
+    if (style.y == 0.0 && style.x <= 0.0) {
+        vec2 minEdge = min(local, box.zw - local);
+        float radius = max(max(corners.x, corners.y), max(corners.z, corners.w));
+        if (min(minEdge.x, minEdge.y) >= 0.5 && max(minEdge.x, minEdge.y) >= radius) {
             color = ink;
             return;
         }
@@ -156,6 +219,16 @@ void main() {
         }
         float outer = clamp(0.5 - sdRounded(q, halfSize, corners), 0.0, 1.0);
         color = ink * (outer * (1.0 - clamp(lit, 0.0, 1.0)));
+    } else if (style.y == 4.0) {
+        float soft = max(style.z, 0.5);
+        float d = roundedBox(local);
+        float t = clamp(local.y / max(box.w, 1.0), 0.0, 1.0);
+        if (style.x > 0.0) {
+            vec4 edgeCol = mix(edge, source, t);
+            color = borderOver(ink, edgeCol, d, d + style.x, soft, style.x, style.w, any(greaterThan(corners, vec4(0.0))));
+        } else {
+            color = mix(ink, source, t) * clamp(0.5 - d / (soft * 2.0), 0.0, 1.0);
+        }
     } else if (style.y == 5.0) {
         color = ink * clamp(0.5 - stroke(pixel), 0.0, 1.0);
     } else if (style.y == 6.0) {
@@ -166,7 +239,42 @@ void main() {
         vec4 rgba = textureLod(preview, uv, 0.0);
         color = vec4(rgba.rgb * rgba.a, rgba.a) * ink.a
               * clamp(0.5 - roundedBox(local), 0.0, 1.0);
+    } else if (style.y == 8.0) {
+        // Offscreen FBO layer composite: exact 1:1 premultiplied texel at current pixel.
+        vec4 rgba = texelFetch(preview, ivec2(gl_FragCoord.xy), 0);
+        color = rgba * ink.a * clamp(0.5 - roundedBox(local), 0.0, 1.0);
+    } else if (style.y == 10.0) {
+        float soft = max(style.z, 0.5);
+        if (source.w > 0.5) {
+            float period = max(source.x, 1.0);
+            float dash = clamp(source.y, 0.0, period);
+            float yMid = local.y - box.w * 0.5;
+            float hw = style.x * 0.5;
+            float hx = clamp(min(box.z, local.x + 0.5) - max(0.0, local.x - 0.5), 0.0, 1.0);
+            float hy = clamp(min(hw, yMid + 0.5) - max(-hw, yMid - 0.5), 0.0, 1.0);
+            float a = local.x + source.z - dash * 0.5;
+            float m = a - period * floor(a / period + 0.5);
+            float dh = dash * 0.5;
+            float cov = dash >= period ? 1.0 : clamp(min(dh, m + 0.5) - max(-dh, m - 0.5), 0.0, 1.0);
+            color = ink * (cov * hx * hy);
+        } else {
+            float d = roundedBox(local);
+            float ring = max(clamp(0.5 - d / (soft * 2.0), 0.0, 1.0) - clamp(0.5 - (d + style.x) / (soft * 2.0), 0.0, 1.0), 0.0);
+            if (ring <= 0.0) {
+                color = vec4(0.0);
+                return;
+            }
+            vec2 arc = ringArc(local, box.zw, corners, style.x);
+            float t = clamp(local.y / max(box.w, 1.0), 0.0, 1.0);
+            color = mix(ink, edge, t) * (ring * dashCov(arc.x, arc.y, source.xyz));
+        }
     } else {
-        color = ink * clamp(0.5 - roundedBox(local), 0.0, 1.0);
+        float soft = max(style.z, 0.5);
+        float d = roundedBox(local);
+        if (style.x > 0.0) {
+            color = borderOver(ink, edge, d, d + style.x, soft, style.x, style.w, any(greaterThan(corners, vec4(0.0))));
+        } else {
+            color = ink * clamp(0.5 - d / (soft * 2.0), 0.0, 1.0);
+        }
     }
 }

@@ -1,15 +1,28 @@
 //! GLES 3 painter for Artisan Panel. Each surface owns a dedicated
 //! context, so bindings stay live and context teardown releases all GL objects.
 use glow::{Context, HasContext, PixelUnpackData};
-use rune_paint::{Instance, Kind};
+use rune_paint::{Blend, Instance, KIND_LAYER, Kind};
 use rune_text::ATLAS_SIZE;
+
+struct ImageTex {
+    tex: glow::Texture,
+    width: u32,
+    height: u32,
+    content_gen: u64,
+}
+
+struct LayerTarget {
+    fbo: glow::Framebuffer,
+    tex: glow::Texture,
+}
 
 pub(super) struct Painter {
     previous: Vec<Instance>,
     clear: Option<[f32; 4]>,
     damage: Vec<Bounds>,
     batch: Vec<Instance>,
-    image_gen: Option<u64>,
+    images: Vec<ImageTex>,
+    layers: Vec<LayerTarget>,
     resets: u64,
 }
 
@@ -32,12 +45,12 @@ impl Painter {
             }
             gl.link_program(program);
             if !gl.get_program_link_status(program) {
-                return Err(format!("Panel link: {}", gl.get_program_info_log(program)));
+                return Err(format!("Panel link: {}", gl.get_program_link_status(program)));
             }
             gl.use_program(Some(program));
             gl.bind_vertex_array(Some(gl.create_vertex_array()?));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(gl.create_buffer()?));
-            for loc in [0, 1, 2, 4, 5, 6] {
+            for loc in [0, 1, 2, 3, 4, 5, 6] {
                 gl.enable_vertex_attrib_array(loc);
                 gl.vertex_attrib_pointer_f32(
                     loc,
@@ -50,15 +63,13 @@ impl Painter {
                 gl.vertex_attrib_divisor(loc, 1);
             }
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            for (unit, name) in [(0, "masks"), (1, "preview")] {
-                gl.active_texture(glow::TEXTURE0 + unit);
-                gl.bind_texture(glow::TEXTURE_2D, Some(gl.create_texture()?));
-                for param in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
-                    gl.tex_parameter_i32(glow::TEXTURE_2D, param, glow::LINEAR as i32);
-                }
-                gl.uniform_1_i32(gl.get_uniform_location(program, name).as_ref(), unit as i32);
-            }
             gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(gl.create_texture()?));
+            for param in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, param, glow::LINEAR as i32);
+            }
+            gl.uniform_1_i32(gl.get_uniform_location(program, "masks").as_ref(), 0);
+            gl.uniform_1_i32(gl.get_uniform_location(program, "preview").as_ref(), 1);
             gl.tex_storage_2d(
                 glow::TEXTURE_2D,
                 1,
@@ -74,9 +85,121 @@ impl Painter {
                 clear: None,
                 damage: Vec::new(),
                 batch: Vec::new(),
-                image_gen: None,
+                images: Vec::new(),
+                layers: Vec::new(),
                 resets: 0,
             })
+        }
+    }
+
+    unsafe fn ensure_layer(&mut self, gl: &Context, depth: usize) -> Result<usize, String> {
+        unsafe {
+            while self.layers.len() <= depth {
+                let tex = gl.create_texture()?;
+                gl.active_texture(glow::TEXTURE1);
+                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                for param in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
+                    gl.tex_parameter_i32(glow::TEXTURE_2D, param, glow::NEAREST as i32);
+                }
+                gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, 1280, 800);
+                let fbo = gl.create_framebuffer()?;
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+                gl.framebuffer_texture_2d(
+                    glow::FRAMEBUFFER,
+                    glow::COLOR_ATTACHMENT0,
+                    glow::TEXTURE_2D,
+                    Some(tex),
+                    0,
+                );
+                if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                    return Err("Incomplete offscreen layer framebuffer".into());
+                }
+                gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                gl.active_texture(glow::TEXTURE0);
+                self.layers.push(LayerTarget { fbo, tex });
+            }
+            Ok(depth)
+        }
+    }
+
+    unsafe fn sync_images(
+        &mut self,
+        gl: &Context,
+        rt: &mut rune::Runtime<crate::app::State>,
+    ) -> Result<(), String> {
+        unsafe {
+            while self.images.len() < rt.images.pages.len() {
+                let tex = gl.create_texture()?;
+                gl.active_texture(glow::TEXTURE1);
+                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                for param in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
+                    gl.tex_parameter_i32(glow::TEXTURE_2D, param, glow::LINEAR as i32);
+                }
+                self.images.push(ImageTex {
+                    tex,
+                    width: 0,
+                    height: 0,
+                    content_gen: 0,
+                });
+            }
+            for (idx, page) in rt.images.pages.iter_mut().enumerate() {
+                if page.width == 0 || page.height == 0 {
+                    continue;
+                }
+                let slot = &mut self.images[idx];
+                let dirty_rows = page.dirty.take();
+                if slot.content_gen == page.content_gen()
+                    && slot.width == page.width
+                    && slot.height == page.height
+                    && dirty_rows.is_none()
+                {
+                    continue;
+                }
+                let expected = (page.width as usize) * (page.height as usize) * 4;
+                if page.data().len() < expected {
+                    return Err("Missing preview pixels".into());
+                }
+                gl.active_texture(glow::TEXTURE1);
+                gl.bind_texture(glow::TEXTURE_2D, Some(slot.tex));
+                if slot.width == page.width
+                    && slot.height == page.height
+                    && let Some((y0, y1)) = dirty_rows
+                    && y0 < y1
+                    && y1 <= page.height
+                {
+                    let offset = (y0 as usize) * (page.width as usize) * 4;
+                    gl.tex_sub_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        0,
+                        y0 as i32,
+                        page.width as i32,
+                        (y1 - y0) as i32,
+                        glow::RGBA,
+                        glow::UNSIGNED_BYTE,
+                        PixelUnpackData::Slice(Some(&page.data()[offset..])),
+                    );
+                } else {
+                    gl.tex_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        glow::RGBA8 as i32,
+                        page.width as i32,
+                        page.height as i32,
+                        0,
+                        glow::RGBA,
+                        glow::UNSIGNED_BYTE,
+                        PixelUnpackData::Slice(Some(page.data())),
+                    );
+                    slot.width = page.width;
+                    slot.height = page.height;
+                }
+                slot.content_gen = page.content_gen();
+                self.clear = None;
+            }
+            gl.active_texture(glow::TEXTURE0);
+            Ok(())
         }
     }
 
@@ -86,43 +209,20 @@ impl Painter {
         rt: &mut rune::Runtime<crate::app::State>,
     ) -> Result<bool, String> {
         let atlas = &mut rt.text.atlas;
-        if atlas.page_count() > 1 || rt.images.pages.len() > 1 {
+        if atlas.page_count() > 1 {
             return Err(format!(
-                "Expected at most one atlas page each, got {} glyph and {} image pages",
-                atlas.page_count(),
-                rt.images.pages.len()
+                "Expected at most one glyph atlas page, got {}",
+                atlas.page_count()
             ));
         }
         unsafe {
-            if rt.images.pages.is_empty() {
-                self.image_gen = None;
-            }
-            if let Some(page) = rt.images.pages.first()
-                && self.image_gen != Some(page.content_gen())
-            {
-                if page.data().len() < (page.width * page.height * 4) as usize {
-                    return Err("Missing preview pixels".into());
-                }
-                gl.active_texture(glow::TEXTURE1);
-                gl.tex_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    glow::RGBA8 as i32,
-                    page.width as i32,
-                    page.height as i32,
-                    0,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    PixelUnpackData::Slice(Some(page.data())),
-                );
-                self.clear = None;
-                self.image_gen = Some(page.content_gen());
-                gl.active_texture(glow::TEXTURE0);
-            }
+            self.sync_images(gl, rt)?;
+            let atlas = &mut rt.text.atlas;
             if let Some((x, y, right, bottom)) = atlas.take_dirty_rect(0) {
                 if atlas.data.len() < (bottom * ATLAS_SIZE) as usize {
                     return Err("Missing glyph pixels".into());
                 }
+                gl.active_texture(glow::TEXTURE0);
                 gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, ATLAS_SIZE as i32);
                 gl.tex_sub_image_2d(
                     glow::TEXTURE_2D,
@@ -143,18 +243,27 @@ impl Painter {
                 self.clear = None;
                 self.resets = atlas.resets();
             }
+            let mut has_layers = false;
             for item in &rt.instances {
+                let kind = item.kind();
+                if matches!(kind, Some(Kind::Layer | Kind::LayerEnd)) {
+                    has_layers = true;
+                }
                 if item.spatial_id() != 0
                     || !matches!(
-                        item.kind(),
+                        kind,
                         Some(
                             Kind::Rect
                                 | Kind::Shadow
                                 | Kind::Glyph
                                 | Kind::Inset
+                                | Kind::Gradient
                                 | Kind::Segment
                                 | Kind::Triangle
                                 | Kind::Image
+                                | Kind::Layer
+                                | Kind::LayerEnd
+                                | Kind::Dashed
                         )
                     )
                 {
@@ -169,12 +278,13 @@ impl Painter {
                 && first.rect == [0., 0., 1280., 800.]
                 && first.radii == [0.; 4]
                 && first.fill == [r, g, b, a]
+                && first.params[0] <= 0.
             {
                 items = &items[1..];
             }
 
             let clear = [r, g, b, a];
-            let valid = self.clear == Some(clear);
+            let valid = !has_layers && self.clear == Some(clear);
             self.damage.clear();
             if valid {
                 differences(&self.previous, items, &mut self.damage);
@@ -183,10 +293,15 @@ impl Painter {
                 }
             }
             let area: f32 = self.damage.iter().map(|d| (d.2 - d.0) * (d.3 - d.1)).sum();
-            if !valid || a != 1. || area > 1280. * 800. * 0.5 {
+            if has_layers || !valid || a != 1. || area > 1280. * 800. * 0.5 {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, None);
                 gl.clear_color(r, g, b, a);
                 gl.clear(glow::COLOR_BUFFER_BIT);
-                paint(gl, items);
+                if has_layers {
+                    self.paint_layered(gl, items)?;
+                } else {
+                    paint_flat(gl, items, &self.images);
+                }
             } else {
                 self.batch.clear();
                 for &Bounds(x, y, right, bottom) in &self.damage {
@@ -211,17 +326,86 @@ impl Painter {
                         }
                     }
                 }
-                paint(gl, &self.batch);
+                paint_flat(gl, &self.batch, &self.images);
             }
-            self.clear = Some(clear);
+            self.clear = if has_layers { None } else { Some(clear) };
             self.previous.clear();
             self.previous.extend_from_slice(items);
         }
         Ok(true)
     }
+
+    unsafe fn paint_layered(&mut self, gl: &Context, items: &[Instance]) -> Result<(), String> {
+        struct ActiveLayer {
+            slot: usize,
+            spec: Instance,
+        }
+        unsafe {
+            let mut stack: Vec<ActiveLayer> = Vec::new();
+            let mut run_start = 0usize;
+            let flush = |gl: &Context, slice: &[Instance], images: &[ImageTex]| {
+                if !slice.is_empty() {
+                    paint_flat(gl, slice, images);
+                }
+            };
+            for (idx, item) in items.iter().enumerate() {
+                match item.kind() {
+                    Some(Kind::Layer) => {
+                        flush(gl, &items[run_start..idx], &self.images);
+                        let depth = stack.len();
+                        let slot = self.ensure_layer(gl, depth)?;
+                        let fbo = self.layers[slot].fbo;
+                        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+                        if let Some(Bounds(l, t, r, b)) = bounds(item) {
+                            gl.enable(glow::SCISSOR_TEST);
+                            gl.scissor(
+                                l as i32,
+                                (800. - b).max(0.) as i32,
+                                (r - l).max(0.) as i32,
+                                (b - t).max(0.) as i32,
+                            );
+                        }
+                        gl.clear_color(0., 0., 0., 0.);
+                        gl.clear(glow::COLOR_BUFFER_BIT);
+                        gl.disable(glow::SCISSOR_TEST);
+                        stack.push(ActiveLayer { slot, spec: *item });
+                        run_start = idx + 1;
+                    }
+                    Some(Kind::LayerEnd) => {
+                        flush(gl, &items[run_start..idx], &self.images);
+                        if let Some(active) = stack.pop() {
+                            let parent_fbo = stack.last().map(|p| self.layers[p.slot].fbo);
+                            gl.bind_framebuffer(glow::FRAMEBUFFER, parent_fbo);
+                            let tex = self.layers[active.slot].tex;
+                            gl.active_texture(glow::TEXTURE1);
+                            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                            if active.spec.layer_blend() == Blend::PlusLighter {
+                                gl.blend_func(glow::ONE, glow::ONE);
+                            }
+                            let mut quad: Instance = bytemuck::Zeroable::zeroed();
+                            quad.rect = active.spec.rect;
+                            quad.clip = active.spec.clip;
+                            quad.fill = [0., 0., 0., active.spec.fill[3]];
+                            quad.params = [0., KIND_LAYER, 0., 0.];
+                            paint_raw(gl, std::slice::from_ref(&quad));
+                            if active.spec.layer_blend() == Blend::PlusLighter {
+                                gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+                            }
+                            gl.active_texture(glow::TEXTURE0);
+                        }
+                        run_start = idx + 1;
+                    }
+                    _ => {}
+                }
+            }
+            flush(gl, &items[run_start..], &self.images);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            Ok(())
+        }
+    }
 }
 
-unsafe fn paint(gl: &Context, items: &[Instance]) {
+unsafe fn paint_raw(gl: &Context, items: &[Instance]) {
     unsafe {
         gl.buffer_data_u8_slice(
             glow::ARRAY_BUFFER,
@@ -229,6 +413,33 @@ unsafe fn paint(gl: &Context, items: &[Instance]) {
             glow::STREAM_DRAW,
         );
         gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, items.len() as i32);
+    }
+}
+
+unsafe fn paint_flat(gl: &Context, items: &[Instance], images: &[ImageTex]) {
+    unsafe {
+        let mut bound_page: Option<usize> = None;
+        let mut start = 0usize;
+        for (idx, item) in items.iter().enumerate() {
+            if item.kind() == Some(Kind::Image) {
+                let page = item.params[0].max(0.) as usize;
+                if bound_page != Some(page) {
+                    if idx > start {
+                        paint_raw(gl, &items[start..idx]);
+                        start = idx;
+                    }
+                    if let Some(slot) = images.get(page) {
+                        gl.active_texture(glow::TEXTURE1);
+                        gl.bind_texture(glow::TEXTURE_2D, Some(slot.tex));
+                        gl.active_texture(glow::TEXTURE0);
+                    }
+                    bound_page = Some(page);
+                }
+            }
+        }
+        if start < items.len() {
+            paint_raw(gl, &items[start..]);
+        }
     }
 }
 

@@ -5,6 +5,7 @@ precision highp float;
 layout(location=0) in vec4 rect;
 layout(location=1) in vec4 radii;
 layout(location=2) in vec4 fill;
+layout(location=3) in vec4 border;
 layout(location=4) in vec4 params;
 layout(location=5) in vec4 uv;
 layout(location=6) in vec4 clip;
@@ -12,6 +13,7 @@ layout(location=6) in vec4 clip;
 flat out vec4 box;
 flat out vec4 corners;
 flat out vec4 ink;
+flat out vec4 edge;
 flat out vec4 style;
 flat out vec4 source;
 
@@ -27,6 +29,7 @@ void main() {
     box = rect;
     corners = radii;
     ink = fill;
+    edge = border;
     style = params;
     source = uv;
 }
