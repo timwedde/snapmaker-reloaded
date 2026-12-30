@@ -1,0 +1,2162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Artisan · TE Field interactive study</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font: 14px -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif;
+      color: var(--foreground, #e5e7eb);
+      -webkit-font-smoothing: antialiased;
+    }
+    #study {
+      width: 100%;
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+    #glass {
+      width: 100%;
+      aspect-ratio: 8 / 5;
+      overflow: hidden;
+      position: relative;
+      border-radius: 14px;
+      background: #08090a;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+    }
+
+    /* ============================================================
+       TE BRIGHT (OP-1 Field bead-blasted aluminum)
+       ============================================================ */
+    #panel {
+      --chassis: #dcdbd5;
+      --chassis-well: #d0cfc8;
+      --chassis-seam: #bfbdb4;
+      --oled: #0b0c0e;
+      --oled-bezel: #b5b3aa;
+      --oled-line: #23262d;
+      --oled-ink: #f4f4f0;
+      --oled-dim: #8b909c;
+      --ink: #17181a;
+      --dim: #5e6066;
+      --key: #f4f3ee;
+      --key-edge: #b3b1a8;
+      --key-border: #c5c3ba;
+      --key-hi: #ffffff;
+      --pressed-bg: #18191c;
+      --pressed-ink: #f4f4f0;
+      --pressed-dim: #a0a4ae;
+      --pressed-border: #0d0e10;
+      --pressed-edge: #090a0b;
+      --dark: #25262a;
+      --dark-edge: #111214;
+      --dark-border: #17181b;
+      --dark-hi: #3f4148;
+      --dark-ink: #f4f4f0;
+      --tile-thumb: #121418;
+      --orange: #ff5519;
+      --orange-edge: #b83407;
+      --blue: #2684ff;
+      --blue-edge: #1152ab;
+      --green: #14b876;
+      --green-edge: #0a6e46;
+      --red: #e03124;
+      --stop-bg: #f4f3ee;
+      --stop-border: #d48983;
+      --stop-edge: #b88b87;
+      --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+
+      font: 22px/1.22 "Helvetica Neue", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      letter-spacing: -0.25px;
+      background: var(--chassis);
+      color: var(--ink);
+      width: 1280px;
+      height: 800px;
+      padding: 20px;
+      position: relative;
+      transform-origin: top left;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      overflow: hidden;
+      user-select: none;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ============================================================
+       TE DARK (OP-XY high-contrast anodized obsidian)
+       ============================================================ */
+    #panel.theme-dark {
+      --chassis: #131417;
+      --chassis-well: #0b0c0e;
+      --chassis-seam: #343842;
+      --oled: #040506;
+      --oled-bezel: #484d59;
+      --oled-line: #232730;
+      --oled-ink: #f6f6f2;
+      --oled-dim: #9aa0ad;
+      --ink: #f6f6f2;
+      --dim: #a5abb8;
+      --key: #2a2d34;
+      --key-edge: #07080a;
+      --key-border: #434753;
+      --key-hi: #525766;
+      --pressed-bg: #f4f3ee;
+      --pressed-ink: #121316;
+      --pressed-dim: #555860;
+      --pressed-border: #d8d7d0;
+      --pressed-edge: #9d9c94;
+      --dark: #3b3f4a;
+      --dark-edge: #0a0b0d;
+      --dark-border: #555b69;
+      --dark-hi: #676e7f;
+      --dark-ink: #f6f6f2;
+      --tile-thumb: #090a0c;
+      --stop-bg: #351b1b;
+      --stop-border: #9c3832;
+      --stop-edge: #140909;
+      --red: #ff6257;
+    }
+
+    .mono {
+      font-family: var(--mono);
+      letter-spacing: -0.3px;
+    }
+
+    button {
+      color: inherit;
+      background: none;
+      border: 0;
+      cursor: pointer;
+      font: inherit;
+      letter-spacing: inherit;
+      touch-action: manipulation;
+      padding: 0;
+    }
+    button:disabled {
+      opacity: 0.38;
+      cursor: default;
+    }
+    button:focus-visible {
+      outline: 4px solid var(--orange);
+      outline-offset: -2px;
+    }
+
+    /* Tactile TE physical keycap */
+    #panel .key {
+      background: var(--key);
+      color: var(--ink);
+      border: 1.5px solid var(--key-border);
+      border-radius: 16px;
+      box-shadow: 0 5px 0 var(--key-edge), inset 0 1.5px 0 var(--key-hi);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: flex-start;
+      padding: 16px 20px;
+      text-align: left;
+      position: relative;
+      transition: transform 90ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 90ms cubic-bezier(0.22, 1, 0.36, 1);
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    #panel .key:active:not(:disabled),
+    #panel .key.holding {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 var(--key-edge), inset 0 1px 0 var(--key-hi);
+    }
+    #panel .key.center-key {
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 6px;
+    }
+    #panel .key.row-key {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    #panel .key.orange {
+      background: var(--orange);
+      color: #ffffff;
+      border-color: #d9410d;
+      box-shadow: 0 5px 0 var(--orange-edge), inset 0 1.5px 0 #ff8254;
+    }
+    #panel .key.orange:active:not(:disabled),
+    #panel .key.orange.holding {
+      box-shadow: 0 2px 0 var(--orange-edge), inset 0 1px 0 #ff8254;
+    }
+
+    #panel .key.blue {
+      background: var(--blue);
+      color: #ffffff;
+      border-color: #1668d4;
+      box-shadow: 0 5px 0 var(--blue-edge), inset 0 1.5px 0 #5ea4ff;
+    }
+    #panel .key.blue:active:not(:disabled),
+    #panel .key.blue.holding {
+      box-shadow: 0 2px 0 var(--blue-edge), inset 0 1px 0 #5ea4ff;
+    }
+
+    #panel .key.green {
+      background: var(--green);
+      color: #ffffff;
+      border-color: #0e945e;
+      box-shadow: 0 5px 0 var(--green-edge), inset 0 1.5px 0 #48d69c;
+    }
+    #panel .key.green:active:not(:disabled) {
+      box-shadow: 0 2px 0 var(--green-edge), inset 0 1px 0 #48d69c;
+    }
+
+    #panel .key.dark {
+      background: var(--dark);
+      color: var(--dark-ink);
+      border-color: var(--dark-border);
+      box-shadow: 0 5px 0 var(--dark-edge), inset 0 1.5px 0 var(--dark-hi);
+    }
+    #panel .key.dark:active:not(:disabled),
+    #panel .key.dark.holding {
+      box-shadow: 0 2px 0 var(--dark-edge), inset 0 1px 0 var(--dark-hi);
+    }
+
+    #panel .key.pressed {
+      background: var(--pressed-bg);
+      color: var(--pressed-ink);
+      border-color: var(--pressed-border);
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 var(--pressed-edge), inset 0 2px 4px rgba(0, 0, 0, 0.22);
+    }
+    #panel .key.pressed .file-meta,
+    #panel .key.pressed .k-sub {
+      color: var(--pressed-dim);
+      opacity: 1;
+    }
+
+    #panel .key.stop-key {
+      background: var(--stop-bg);
+      color: var(--red);
+      border-color: var(--stop-border);
+      box-shadow: 0 5px 0 var(--stop-edge), inset 0 1.5px 0 rgba(255, 255, 255, 0.12);
+    }
+    #panel .key.stop-key:active:not(:disabled),
+    #panel .key.stop-key.holding {
+      box-shadow: 0 2px 0 var(--stop-edge), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+    #panel .key.danger {
+      background: #e03124;
+      color: #ffffff;
+      border-color: #b52218;
+      box-shadow: 0 5px 0 #8a170f, inset 0 1.5px 0 #ff6a5e;
+    }
+    #panel .key.home-key {
+      height: 118px;
+    }
+
+    /* Hold-to-act mechanical fill sweep */
+    .hold-fill {
+      position: absolute;
+      inset: 0;
+      width: 0%;
+      background: rgba(11, 12, 14, 0.24);
+      pointer-events: none;
+    }
+    #panel .key.stop-key .hold-fill {
+      background: rgba(224, 49, 36, 0.28);
+    }
+    .hold-content {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .hold-content.inline-hold {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* Recessed jet-black OLED display module */
+    .oled {
+      background: var(--oled);
+      color: var(--oled-ink);
+      border-radius: 18px;
+      border: 3px solid var(--oled-bezel);
+      box-shadow: inset 0 3px 12px rgba(0, 0, 0, 0.9);
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      position: relative;
+      overflow: hidden;
+    }
+    .oled-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-family: var(--mono);
+      font-size: 16px;
+      color: var(--oled-dim);
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .oled-rule {
+      height: 1px;
+      background: var(--oled-line);
+      flex-shrink: 0;
+    }
+
+    /* Recessed hardware well */
+    .well {
+      background: var(--chassis-well);
+      border: 1.5px solid var(--chassis-seam);
+      border-radius: 20px;
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.14);
+      padding: 22px 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 34px;
+    }
+
+    /* Keycap ornaments */
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .ring {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2.5px solid currentColor;
+      opacity: 0.38;
+      flex-shrink: 0;
+    }
+    .k-title {
+      font-size: 23px;
+      font-weight: 750;
+      letter-spacing: -0.4px;
+      line-height: 1.1;
+    }
+    .k-sub {
+      font-size: 16px;
+      font-weight: 600;
+      opacity: 0.78;
+      margin-top: 4px;
+    }
+    .k-big {
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: -0.7px;
+      line-height: 1.05;
+    }
+
+    /* Layout helpers */
+    .row { display: flex; align-items: stretch; gap: 14px; }
+    .col { display: flex; flex-direction: column; gap: 14px; }
+    .fill { flex: 1; min-width: 0; min-height: 0; }
+    .spread { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .center { display: flex; align-items: center; justify-content: center; }
+
+    /* Bottom 5-key mode dock */
+    .dock {
+      height: 92px;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .dock .key {
+      padding: 0 20px;
+      height: 87px;
+    }
+
+    /* File thumbnail grid */
+    .file-grid {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      grid-auto-rows: 176px;
+      gap: 12px;
+      padding: 2px 4px 8px 2px;
+      scrollbar-width: thin;
+    }
+    #panel .file-tile {
+      padding: 12px;
+      gap: 8px;
+      align-items: stretch;
+      justify-content: space-between;
+    }
+    .file-thumb {
+      flex: 1;
+      min-height: 0;
+      border-radius: 10px;
+      background: var(--tile-thumb);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 4px;
+      position: relative;
+    }
+    .batch-box {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      border: 2px solid #6b7280;
+      background: rgba(11, 12, 14, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-size: 18px;
+      font-weight: 800;
+    }
+    .batch-box.checked {
+      background: var(--orange);
+      border-color: var(--orange);
+    }
+    .file-name {
+      font-size: 19px;
+      font-weight: 750;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .file-meta {
+      font-family: var(--mono);
+      font-size: 14px;
+      color: var(--dim);
+      margin-top: 2px;
+    }
+
+    /* Unified TE borderless OLED telemetry row */
+    .te-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      font-family: var(--mono);
+      padding-top: 14px;
+    }
+    .te-metrics .mk {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+    .te-metrics .mv {
+      font-size: 22px;
+      font-weight: 800;
+      color: #f4f4f0;
+      margin-top: 3px;
+    }
+
+    /* OLED meters */
+    .te-bar {
+      height: 12px;
+      background: #1d2026;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .te-bar > div {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Move compact tight D-pad inside recessed well */
+    .jog-tight {
+      display: grid;
+      grid-template-columns: repeat(3, 124px);
+      grid-template-rows: repeat(3, 124px);
+      gap: 10px;
+    }
+    .jog-center {
+      border-radius: 50%;
+      border: 2px solid var(--chassis-seam);
+      margin: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--dim);
+    }
+    .z-tight {
+      display: grid;
+      grid-template-columns: 124px;
+      grid-template-rows: repeat(3, 124px);
+      gap: 10px;
+    }
+
+    /* Settings scrollable category list & controls */
+    .cat-scroll {
+      width: 340px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 2px 4px 8px 2px;
+      scrollbar-width: thin;
+      flex-shrink: 0;
+    }
+    .settings-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 2px 4px 8px 2px;
+      scrollbar-width: thin;
+    }
+    .set-row {
+      background: var(--key);
+      border: 1.5px solid var(--key-border);
+      border-radius: 16px;
+      box-shadow: 0 4px 0 var(--key-edge), inset 0 1px 0 var(--key-hi);
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 86px;
+      flex-shrink: 0;
+    }
+    .te-switch {
+      width: 96px;
+      height: 50px;
+      border-radius: 25px;
+      background: var(--chassis-well);
+      border: 2px solid var(--chassis-seam);
+      position: relative;
+      flex-shrink: 0;
+      transition: background-color 150ms ease;
+    }
+    .te-switch.on {
+      background: var(--green);
+      border-color: #0e945e;
+    }
+    .te-switch i {
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.25);
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .te-switch.on i {
+      transform: translateX(46px);
+    }
+    .te-check {
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      background: var(--chassis-well);
+      border: 2px solid var(--chassis-seam);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+      font-weight: 800;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+    .te-check.on {
+      background: var(--blue);
+      border-color: #1668d4;
+    }
+    .step-bar {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .step-seg {
+      width: 44px;
+      height: 46px;
+      border-radius: 9px;
+      background: var(--chassis-well);
+      border: 1.5px solid var(--chassis-seam);
+    }
+    .step-seg.lit {
+      background: var(--orange);
+      border-color: #d9410d;
+      box-shadow: 0 3px 0 var(--orange-edge);
+    }
+    .mini-seg {
+      display: flex;
+      gap: 6px;
+    }
+    #panel .mini-seg .key {
+      height: 52px;
+      padding: 0 18px;
+      border-radius: 11px;
+      font-size: 18px;
+      font-weight: 750;
+      box-shadow: 0 3px 0 var(--key-edge), inset 0 1px 0 var(--key-hi);
+    }
+
+    /* Mesh board */
+    .board {
+      display: grid;
+      gap: 5px;
+      width: 440px;
+      height: 440px;
+      padding: 8px;
+      background: #14171c;
+      border: 1px solid #2a2e38;
+      border-radius: 12px;
+    }
+    .board span {
+      display: grid;
+      place-items: center;
+      border-radius: 5px;
+      color: #0b0c0e;
+      font-family: var(--mono);
+      font-weight: 700;
+    }
+
+    /* Modal scrim & hardware dialog */
+    .scrim {
+      position: absolute;
+      inset: 0;
+      background: rgba(8, 9, 11, 0.78);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+    }
+    .dialog {
+      width: 660px;
+      max-height: 740px;
+      background: var(--chassis);
+      border: 2px solid var(--oled-bezel);
+      border-radius: 22px;
+      padding: 24px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .wifi-list {
+      max-height: 520px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 2px 6px 8px 2px;
+      scrollbar-width: thin;
+    }
+    .keypad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .keypad .key {
+      height: 76px;
+      font-size: 28px;
+      font-weight: 750;
+    }
+
+    /* TE On-Screen Keyboard */
+    .osk-wrap {
+      position: absolute;
+      inset: 0;
+      background: rgba(8, 9, 11, 0.74);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 20px;
+      z-index: 30;
+    }
+    .osk-deck {
+      background: var(--chassis);
+      border: 2px solid var(--oled-bezel);
+      border-radius: 22px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+    }
+    .osk-top {
+      display: flex;
+      gap: 12px;
+      height: 104px;
+      align-items: stretch;
+    }
+    .osk-top .osk-clear {
+      width: 166px;
+      height: calc(100% - 5px);
+      margin-bottom: 5px;
+    }
+    .osk-row {
+      display: flex;
+      gap: 9px;
+      justify-content: center;
+    }
+    #panel .osk-k {
+      flex: 1;
+      height: 78px;
+      padding: 0;
+      border-radius: 13px;
+      font-size: 27px;
+      font-weight: 750;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .osk-cursor {
+      display: inline-block;
+      width: 3px;
+      height: 36px;
+      background: var(--orange);
+      margin-left: 4px;
+      vertical-align: middle;
+    }
+
+    /* Study toolbar below glass */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--muted-foreground, #9ca3af);
+      padding: 10px 2px 2px;
+    }
+    .toolbar .grp {
+      display: inline-flex;
+      background: var(--secondary, rgba(127,127,127,0.14));
+      border: 1px solid var(--border, rgba(127,127,127,0.25));
+      border-radius: var(--radius, 7px);
+      padding: 2px;
+      gap: 2px;
+      align-items: center;
+    }
+    .toolbar .grp button {
+      padding: 4px 10px;
+      border: 0;
+      border-radius: calc(var(--radius, 7px) - 2px);
+      background: transparent;
+      color: var(--muted-foreground, #9ca3af);
+      font-weight: 600;
+      font-size: 11.5px;
+    }
+    .toolbar .grp button.on {
+      background: var(--card, #1f2937);
+      color: var(--foreground, #ffffff);
+    }
+    .toolbar .act {
+      padding: 5px 10px;
+      border: 1px solid var(--border, rgba(127,127,127,0.3));
+      border-radius: var(--radius, 7px);
+      background: var(--secondary, rgba(127,127,127,0.12));
+      color: var(--foreground, #e5e7eb);
+      font-weight: 600;
+      font-size: 11.5px;
+    }
+    .toolbar .act:hover:not(:disabled) {
+      background: var(--card, rgba(127,127,127,0.22));
+    }
+    .toolbar .spacer { flex: 1; }
+
+    @media (prefers-reduced-motion: reduce) {
+      #panel .key, .te-bar > div, .te-switch, .te-switch i { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="study">
+    <div id="glass"><div id="panel"></div></div>
+    <div class="toolbar">
+      <div class="grp" role="group" aria-label="Theme">
+        <button data-a="theme:0" id="t-light" class="on">Bright</button>
+        <button data-a="theme:1" id="t-dark">Dark</button>
+      </div>
+      <span class="spacer"></span>
+      <button class="act" data-a="reset">Reset</button>
+      <button class="act" data-a="demo">Single print</button>
+      <button class="act" data-a="demodual">Dual print</button>
+      <button class="act" data-a="finish">Finish print</button>
+    </div>
+  </div>
+
+  <script>
+    const panel = document.getElementById("panel");
+    const glass = document.getElementById("glass");
+    const resize = () => {
+      panel.style.transform = "scale(" + glass.clientWidth / 1280 + ")";
+    };
+    new ResizeObserver(resize).observe(glass);
+    resize();
+
+    const baseModels = () => [
+      { id: 0, art: 0, name: "Helix vase", time: "2h 14m", weight: "84 g", mat: "PLA", noz: 0, dual: false, nozT: 210, nozT2: 0, bedT: 60, size: "14.2 MB", uploaded: "Today 14:32" },
+      { id: 1, art: 1, name: "Cable clip × 6", time: "38m", weight: "16 g", mat: "PETG", noz: 1, dual: false, nozT: 235, nozT2: 0, bedT: 75, size: "3.8 MB", uploaded: "Today 11:08" },
+      { id: 2, art: 2, name: "Desk tray", time: "3h 25m", weight: "156 g", mat: "PLA + PVA", noz: 0, dual: true, nozT: 215, nozT2: 205, bedT: 60, size: "21.6 MB", uploaded: "Yesterday 19:15" },
+      { id: 3, art: 3, name: "Bearing spacer", time: "19m", weight: "7 g", mat: "PETG", noz: 0, dual: false, nozT: 235, nozT2: 0, bedT: 75, size: "1.9 MB", uploaded: "Dec 27 16:40" },
+      { id: 4, art: 4, name: "Storage bin", time: "4h 10m", weight: "210 g", mat: "PLA × 2", noz: 0, dual: true, nozT: 215, nozT2: 210, bedT: 60, size: "28.4 MB", uploaded: "Dec 26 09:22" },
+      { id: 5, art: 5, name: "Spool ring", time: "55m", weight: "32 g", mat: "PLA", noz: 0, dual: false, nozT: 210, nozT2: 0, bedT: 60, size: "6.4 MB", uploaded: "Dec 24 20:05" },
+    ];
+    const baseDirs = () => ({
+      Local: ["Workshop", 0, 1, 2, 3],
+      "Local/Workshop": [4, 5],
+      USB: ["Parts", 4, 0],
+      "USB/Parts": [3, 1],
+    });
+    const zones = ["Inner bed", "Whole bed"];
+    const tools = ["Left nozzle", "Right nozzle", "Heated bed"];
+    const STEPS = [0.1, 1, 10, 100];
+    const Z_STEPS = [0.02, 0.05, 0.1];
+    const WIFIS = [
+      ["Workshop 5GHz", "Strong", true],
+      ["Studio Guest", "Strong", true],
+      ["Lab-IoT", "Strong", false],
+      ["FabLab-Bench-A", "Medium", true],
+      ["FabLab-Bench-B", "Medium", true],
+      ["Office-Main", "Medium", true],
+      ["Snapmaker-Setup", "Medium", false],
+      ["Garage-Mesh", "Weak", true],
+      ["Neighbor_5G", "Weak", true],
+      ["PrinterFarm-VLAN", "Weak", true],
+    ];
+
+    const initial = () => ({
+      dark: false,
+      page: 0,
+      setCat: 0,
+      models: baseModels(),
+      dirs: baseDirs(),
+      path: "Local",
+      id: 0,
+      batchMode: false,
+      batchSel: [],
+      zone: 1,
+      actual: [24, 24, 23],
+      targets: [0, 0, 0],
+      active: 0,
+      offset: [0, 0],
+      step: 2,
+      xyz: null,
+      feed: "",
+      mode: "",
+      fromLeveling: false,
+      grid: 1,
+      levelTemp: 70,
+      cal: 0,
+      meshView: 0,
+      saved: null,
+      calibrated: false,
+      zStep: 0,
+      // Settings state
+      machineName: "Artisan A400",
+      wifiEnabled: true,
+      wifi: "Workshop 5GHz",
+      pendingWifi: "",
+      lightLevel: 4,
+      startupVideo: false,
+      runoutSensor: true,
+      autoPowerOff: false,
+      sounds: true,
+      sleepMins: 1,
+      // Modals & OSK
+      modal: "",
+      edit: 0,
+      editZ: 0,
+      draft: 0,
+      fresh: true,
+      osk: null,
+      job: "",
+      amt: 0,
+    });
+
+    let s = initial();
+    let timer;
+
+    function later(fn, ms = 1400) {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        fn();
+        render();
+      }, ms);
+    }
+
+    const fmt = (n) => (n > 0 ? "+" : "") + n.toFixed(2) + " mm";
+    const findModel = (id) => s.models.find((m) => m.id === id);
+    const f = () => findModel(s.id) || null;
+    const key = (a, html, cls = "", disabled = false, style = "") =>
+      `<button data-a="${a}" class="key ${cls}" ${disabled ? "disabled" : ""} ${style ? `style="${style}"` : ""}>${html}</button>`;
+
+    /* Reusable TE Hold-to-Act keycap */
+    function holdKey(action, tag, title, cls = "", style = "", sub = "", ringColor = "currentColor", inline = false) {
+      if (inline) {
+        return `<button data-hold="${action}" class="key ${cls}" ${style ? `style="${style}"` : ""}>
+          <div class="hold-fill"></div>
+          <div class="hold-content inline-hold">
+            <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
+              <circle cx="16" cy="16" r="12" fill="none" stroke="${ringColor}" stroke-opacity="0.32" stroke-width="3.2"/>
+              <circle class="hold-ring" cx="16" cy="16" r="12" fill="none" stroke="${ringColor}" stroke-width="3.6" stroke-linecap="round" stroke-dasharray="75.4" stroke-dashoffset="75.4" transform="rotate(-90 16 16)"/>
+            </svg>
+            <span class="k-title" style="font-size:20px">${title}</span>
+            <span class="mono hold-tag" data-idle="${tag}" style="font-size:13px;opacity:0.8">${tag}</span>
+          </div>
+        </button>`;
+      }
+      return `<button data-hold="${action}" class="key ${cls}" ${style ? `style="${style}"` : ""}>
+        <div class="hold-fill"></div>
+        <div class="hold-content">
+          <div class="spread" style="width:100%">
+            <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+              <circle cx="16" cy="16" r="12" fill="none" stroke="${ringColor}" stroke-opacity="0.32" stroke-width="3"/>
+              <circle class="hold-ring" cx="16" cy="16" r="12" fill="none" stroke="${ringColor}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="75.4" stroke-dashoffset="75.4" transform="rotate(-90 16 16)"/>
+            </svg>
+            <span class="mono hold-tag" data-idle="${tag}" style="font-size:14px;opacity:0.85">${tag}</span>
+          </div>
+          <div>
+            <div class="${cls.includes("compact-hold") ? "k-title" : "k-big"}">${title}</div>
+            ${sub ? `<div class="k-sub">${sub}</div>` : ""}
+          </div>
+        </div>
+      </button>`;
+    }
+
+    function dirFiles() {
+      return (s.dirs[s.path] || []).filter((x) => typeof x === "number" && findModel(x));
+    }
+
+    /* Crisp TE vector 3D model previews */
+    const art = new Map();
+    function preview(artId, h = 240, compact = false) {
+      const k = `${artId}:${h}:${compact}`;
+      if (art.has(k)) return art.get(k);
+      let grid = "";
+      if (!compact) {
+        for (let i = 0; i < 11; i++) {
+          grid += `<path d="M${110 + i * 38} 10l-140 130 M${110 + i * 38} 10l140 130"/>`;
+        }
+      }
+      let model = "";
+      if (artId === 0) {
+        const pts = [];
+        for (let r = 0; r < (compact ? 8 : 14); r++) {
+          const y = 32 + r * (compact ? 22 : 12.5);
+          const rad = 46 - 8 * Math.sin(r * 0.6) + 32 * Math.exp(-((r - (compact ? 5 : 8.5)) ** 2) / (compact ? 6 : 14));
+          pts.push(`<ellipse cx="300" cy="${y.toFixed(1)}" rx="${rad.toFixed(1)}" ry="${(rad * 0.28).toFixed(1)}" fill="none" stroke="${r === 0 ? "#ff5519" : r % 2 === 0 ? "#f4f4f0" : "#5e6573"}" stroke-width="${r === 0 ? 4 : 2}"/>`);
+        }
+        model = `<path d="M254 32 C240 90 220 140 245 196 L355 196 C380 140 360 90 346 32 Z" fill="#15171c" stroke="#f4f4f0" stroke-width="2.6"/>` + pts.join("");
+      } else if (artId === 3 || artId === 5) {
+        const accent = artId === 3 ? "#2684ff" : "#14b876";
+        model = `
+          <path d="M192 108v38a108 46 0 0 0 216 0v-38" fill="#15181f" stroke="#f4f4f0" stroke-width="3"/>
+          <ellipse cx="300" cy="108" rx="108" ry="46" fill="#191d26" stroke="${accent}" stroke-width="3.5"/>
+          <ellipse cx="300" cy="108" rx="60" ry="25" fill="#0b0c0e" stroke="#f4f4f0" stroke-width="2.5"/>
+        `;
+      } else {
+        const box = (x, y, sc, bh, col) => `
+          <g transform="translate(${x} ${y}) scale(${sc})">
+            <path d="M-120 0L-15 -46L120 0L15 46Z" fill="#1a1d24" stroke="${col}" stroke-width="3"/>
+            <path d="M-98 0L-15 -36L98 0L15 36Z" fill="#0b0c0e" stroke="#5b6270" stroke-width="2"/>
+            <path d="M-120 0L15 46v${bh}l-135 -46z" fill="#13151a" stroke="#f4f4f0" stroke-width="2.6"/>
+            <path d="M15 46L120 0v${bh}L15 ${46 + bh}z" fill="#1b1e26" stroke="#f4f4f0" stroke-width="2.6"/>
+          </g>`;
+        if (artId === 1) {
+          for (let j = 0; j < 6; j++) {
+            model += box(205 + (j % 3) * 94, 88 + Math.floor(j / 3) * 62, 0.3, 66, j % 2 ? "#ff5519" : "#2684ff");
+          }
+        } else {
+          model = box(300, artId === 4 ? 72 : 108, 1.05, artId === 4 ? 82 : 42, artId === 4 ? "#14b876" : "#ff5519");
+        }
+      }
+      const vb = compact ? "140 12 320 205" : "0 0 600 240";
+      const svg = `<svg viewBox="${vb}" width="100%" height="${h}" aria-hidden="true">
+        ${grid ? `<g transform="translate(-40 94) scale(1.15 0.9)" stroke="#1e222b" stroke-width="1.1" opacity="0.9">${grid}</g>` : ""}
+        ${model}
+      </svg>`;
+      art.set(k, svg);
+      return svg;
+    }
+
+    function folderSvg() {
+      return `<svg viewBox="0 0 120 84" width="84" height="60" aria-hidden="true">
+        <path d="M12 20h34l10 12h52v40H12z" fill="#1c222d" stroke="#2684ff" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M12 34h96" stroke="#2684ff" stroke-width="2.5"/>
+      </svg>`;
+    }
+
+    function dock() {
+      const items = [
+        ["Files", "#ff5519"],
+        ["Filament", "#ff5519"],
+        ["Move", "#2684ff"],
+        ["Calibrate", "#14b876"],
+        ["Settings", "#f4f4f0"],
+      ];
+      return `<nav class="dock" aria-label="Modes">${items
+        .map(([label, dotColor], i) => {
+          const on = s.page === i;
+          return key(
+            "page:" + i,
+            `<span class="k-title">${label}</span><i class="dot" style="background:${on ? dotColor : "#8d8c84"}"></i>`,
+            "row-key " + (on ? "pressed" : "")
+          );
+        })
+        .join("")}</nav>`;
+    }
+
+    /* ==================== FILES (Rename, Single Delete & Batch Delete) ==================== */
+    function filesView() {
+      const src = s.path.split("/")[0];
+      const inSub = s.path.includes("/");
+      const items = s.dirs[s.path] || [];
+      const filesHere = dirFiles();
+      const m = f();
+
+      const topBar = s.batchMode
+        ? `<div class="row" style="height:74px">
+            ${key("batchall", `<span class="k-title">${s.batchSel.length === filesHere.length && filesHere.length ? "Clear all" : "Select all"}</span>`, "center-key fill")}
+          </div>`
+        : `<div class="row" style="height:74px">
+            ${inSub
+              ? key("up", `<span class="k-title">← ${src}</span><span class="mono k-sub">${s.path.split("/")[1]}</span>`, "row-key dark fill")
+              : `<div class="row fill">
+                  ${key("source:0", `<span class="k-title">Local</span><i class="dot" style="background:${src === "Local" ? "#ff5519" : "#8d8c84"}"></i>`, "row-key fill " + (src === "Local" ? "pressed" : ""))}
+                  ${key("source:1", `<span class="k-title">USB</span><i class="dot" style="background:${src === "USB" ? "#2684ff" : "#8d8c84"}"></i>`, "row-key fill " + (src === "USB" ? "pressed" : ""))}
+                </div>`}
+          </div>`;
+
+      const tiles = items.length
+        ? items
+            .map((item) => {
+              if (typeof item === "string") {
+                const subCount = (s.dirs[s.path + "/" + item] || []).length;
+                return key(
+                  "folder:" + item,
+                  `<div class="file-thumb">${folderSvg()}</div>
+                   <div class="spread" style="gap:8px">
+                     <div style="min-width:0"><div class="file-name">${item}</div><div class="file-meta">FOLDER · ${subCount} ${subCount === 1 ? "FILE" : "FILES"}</div></div>
+                   </div>`,
+                  "file-tile",
+                  s.batchMode
+                );
+              }
+              const md = findModel(item);
+              if (!md) return "";
+              const checked = s.batchSel.includes(item);
+              const sel = s.batchMode ? checked : item === s.id;
+              return `<button data-a="${(s.batchMode ? "batchpick:" : "select:") + item}" ${!s.batchMode ? `data-longpress="${item}"` : ""} class="key file-tile ${sel ? "pressed" : ""}">
+                <div class="file-thumb">
+                  ${preview(md.art, 94, true)}
+                  ${s.batchMode ? `<span class="batch-box ${checked ? "checked" : ""}">${checked ? "✓" : ""}</span>` : ""}
+                </div>
+                <div class="spread" style="gap:8px;align-items:flex-end;width:100%">
+                  <div style="min-width:0"><div class="file-name">${md.name}</div><div class="file-meta">${md.time} · ${md.mat}</div></div>
+                  ${!s.batchMode && sel ? `<i class="dot" style="background:#ff5519;margin-bottom:4px"></i>` : ""}
+                </div>
+              </button>`;
+            })
+            .join("")
+        : `<div class="oled fill center" style="grid-column:span 2;height:220px"><span class="mono" style="color:#8b909c">NO FILES IN THIS FOLDER</span></div>`;
+
+      let rightPane = "";
+      if (s.batchMode) {
+        const chosen = s.batchSel.map(findModel).filter(Boolean);
+        rightPane = `<div class="col fill">
+          <section class="oled fill" style="justify-content:flex-start;gap:14px">
+            <div class="oled-top"><span>SELECTION</span><span style="color:#ff5519">${chosen.length} SELECTED</span></div>
+            <div class="oled-rule"></div>
+            ${chosen.length
+              ? `<div class="col" style="gap:10px;overflow-y:auto">${chosen
+                  .map(
+                    (cm) => `<div class="spread" style="padding:12px 16px;background:#14171c;border-radius:10px">
+                      <b style="font-size:20px">${cm.name}</b>
+                      <span class="mono" style="font-size:15px;color:#8b909c">${cm.mat} · ${cm.time}</span>
+                    </div>`
+                  )
+                  .join("")}</div>`
+              : `<div class="mono" style="color:#8b909c;padding-top:12px">Tap files on the left to select them.</div>`}
+          </section>
+          ${chosen.length === 1
+            ? `<div class="row" style="height:82px">
+                ${key("renamebatch", `<span class="k-title">Rename ${chosen[0].name}</span><span class="mono" style="font-size:15px;color:var(--blue);font-weight:700">EDIT →</span>`, "row-key fill", false, "padding:0 22px")}
+              </div>`
+            : ""}
+          <div class="row" style="height:126px">
+            ${key("togglebatch", `<span class="k-title">Done</span>`, "center-key dark", false, "width:224px")}
+            ${chosen.length
+              ? holdKey("batchdel", "HOLD", `Delete ${chosen.length === 1 ? "file" : chosen.length + " files"}`, "stop-key fill", "", "", "#e03124")
+              : key("noop", `<span class="k-title">Select files</span>`, "center-key fill", true)}
+          </div>
+        </div>`;
+      } else if (!m) {
+        rightPane = `<section class="oled fill center"><span class="mono" style="color:#8b909c">SELECT A G-CODE FILE</span></section>`;
+      } else {
+        const wholeLimited = m.bedT > 80;
+        const zone = wholeLimited ? 0 : s.zone;
+        rightPane = `<div class="col fill">
+          <section class="oled fill">
+            <div class="oled-top">
+              <span>${m.name.toUpperCase()}</span>
+              <span>${m.mat} · ${m.dual ? "DUAL NOZZLE" : tools[m.noz].toUpperCase()}</span>
+            </div>
+            <div class="fill center">${preview(m.art, 250)}</div>
+            <div class="oled-top" style="padding-bottom:10px;font-size:14px">
+              <span>${m.size}</span>
+              <span>UPLOADED ${m.uploaded.toUpperCase()}</span>
+            </div>
+            <div class="oled-rule"></div>
+            <div class="te-metrics">
+              <div><div class="mk" style="color:#8b909c">TIME</div><div class="mv">${m.time}</div></div>
+              <div><div class="mk" style="color:#2684ff">WEIGHT</div><div class="mv">${m.weight}</div></div>
+              <div><div class="mk" style="color:#ff5519">NOZZLE</div><div class="mv">${m.dual ? `${m.nozT}°/${m.nozT2}°` : `${m.nozT}°`}</div></div>
+              <div><div class="mk" style="color:#14b876">BED</div><div class="mv">${m.bedT}°</div></div>
+            </div>
+          </section>
+          <div class="row" style="height:126px">
+            ${key("togglezone", `<div class="spread" style="width:100%"><i class="dot" style="background:${zone ? "#14b876" : "#2684ff"}"></i><span class="mono" style="font-size:16px;font-weight:700;color:${zone ? "#14b876" : "#2684ff"}">${zone ? "≤ 80°" : "≤ 110°"}</span></div><div><div class="k-title">${zones[zone]}</div><div class="k-sub">${wholeLimited ? "Inner required" : "Bed zone"}</div></div>`, "", wholeLimited, "width:224px")}
+            ${holdKey("start", "HOLD", "Hold to print", "orange fill")}
+          </div>
+        </div>`;
+      }
+
+      return `<div class="row fill">
+        <div class="col" style="width:586px">
+          ${topBar}
+          <div class="file-grid">${tiles}</div>
+        </div>
+        ${rightPane}
+      </div>`;
+    }
+
+    /* ==================== ACTIVE PRINTING ==================== */
+    function jobView() {
+      const m = f() || s.models[0];
+      const paused = s.job === "Paused";
+      const done = s.job === "Complete" || s.job === "Stopped";
+      const total = parseInt(m.time.split("h")[0]) * (m.time.includes("h") ? 60 : 0) + parseInt(m.time.split("h").pop());
+      const rem = Math.round(total * (1 - s.amt / 100));
+      const elapsed = total - rem;
+      const fmtMin = (mins) => (mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m` : `${mins}m`);
+      const activeNoz = m.noz;
+      const dual = !!m.dual;
+
+      if (done) {
+        const ok = s.job === "Complete";
+        return `<div class="col fill">
+          <section class="oled fill" style="gap:18px">
+            <div class="oled-top"><span style="color:${ok ? "#14b876" : "#ff5519"}">${ok ? "● PRINT COMPLETE" : "■ PRINT STOPPED"}</span><span>${m.name}</span></div>
+            <div class="row fill" style="align-items:center;gap:32px">
+              <div style="width:500px">${preview(m.art, 300)}</div>
+              <div class="col fill" style="gap:14px">
+                <div style="font-size:44px;font-weight:800;color:${ok ? "#14b876" : "#ff5519"};letter-spacing:-1px">${s.job} · ${s.amt}%</div>
+                <div style="font-size:28px;font-weight:700">${m.name}</div>
+                <div class="oled-rule"></div>
+                <div class="mono" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:19px;color:#b4b8c2">
+                  <div>TIME <b style="color:#fff">${fmtMin(elapsed)}</b></div>
+                  <div>ZONE <b style="color:#fff">${zones[s.zone]}</b></div>
+                  <div>MATERIAL <b style="color:#fff">${m.mat} · ${m.weight}</b></div>
+                  <div>LAYERS <b style="color:#fff">${Math.round(s.amt * 6)} / 600</b></div>
+                </div>
+              </div>
+            </div>
+          </section>
+          <div class="row" style="height:170px">
+            ${holdKey("start", "HOLD", "Hold to print again", "fill")}
+            ${key("files", `<i class="ring"></i><div class="k-big">Back to files</div>`, "orange fill")}
+          </div>
+        </div>`;
+      }
+
+      const controlsDeck = `<div class="row" style="height:224px">
+        ${key(
+          "temp:" + activeNoz,
+          `<i class="ring"></i><div><div class="k-title">${dual ? "Nozzles" : activeNoz ? "Right nozzle" : "Left nozzle"}</div><div class="mono k-sub">${dual ? `L ${s.actual[0]}° · R ${s.actual[1]}°` : `${s.actual[activeNoz]}° / ${s.targets[activeNoz] || "Off"}`}</div></div>`,
+          "orange fill"
+        )}
+        ${key("temp:2", `<i class="ring"></i><div><div class="k-title">Bed</div><div class="mono k-sub">${s.actual[2]}° / ${s.targets[2] || "Off"}</div></div>`, "green fill")}
+        ${key(
+          "offset:" + activeNoz,
+          `<i class="ring"></i><div><div class="k-title">Z offset</div><div class="mono k-sub">${dual ? `L ${s.offset[0] >= 0 ? "+" : ""}${s.offset[0].toFixed(2)} · R ${s.offset[1] >= 0 ? "+" : ""}${s.offset[1].toFixed(2)}` : fmt(s.offset[activeNoz])}</div></div>`,
+          "blue fill"
+        )}
+        ${key("pause", `<i class="dot" style="background:${paused ? "#14b876" : "#f4f4f0"}"></i><div><div class="k-big">${paused ? "Resume" : "Pause"}</div><div class="k-sub">${paused ? "Continue" : "Hold"}</div></div>`, "dark fill", s.job === "Heating")}
+        ${holdKey("stop", "HOLD", "Stop", "stop-key compact-hold", "width:196px", "End job", "#e03124")}
+      </div>`;
+
+      return `<div class="col fill">
+        <section class="oled fill" style="gap:14px">
+          <div class="oled-top">
+            <span style="color:${paused ? "#2684ff" : "#ff5519"};font-weight:700">● ${s.job.toUpperCase()} · ${zones[s.zone].toUpperCase()}</span>
+            <span>${m.name} · ${m.mat} · ${dual ? "Dual nozzle" : tools[activeNoz]}</span>
+          </div>
+          <div class="row fill" style="align-items:center;gap:28px">
+            <div style="width:480px">${preview(m.art, 300)}</div>
+            <div class="col fill" style="gap:18px;justify-content:center">
+              <div class="spread" style="align-items:baseline">
+                <span class="mono" style="font-size:84px;font-weight:800;line-height:1;letter-spacing:-3px">${s.amt}%</span>
+                <div style="text-align:right">
+                  <div class="mono" style="font-size:26px;font-weight:700;color:#f4f4f0">${fmtMin(rem)} left</div>
+                  <div class="mono" style="font-size:17px;color:#8b909c;margin-top:4px">Elapsed ${fmtMin(elapsed)} · L${Math.round(s.amt * 6)}/600</div>
+                </div>
+              </div>
+              <div class="te-bar" style="height:16px"><div style="width:${s.amt}%;background:${paused ? "#2684ff" : "#ff5519"}"></div></div>
+              <div class="te-metrics" style="padding-top:6px">
+                <div><div class="mk" style="color:${dual || activeNoz === 0 ? "#ff5519" : "#8b909c"}">LEFT NOZ</div><div class="mv" style="font-size:19px">${s.actual[0]}°<span style="color:#8b909c;font-weight:500">/${s.targets[0] || "Off"}</span></div></div>
+                <div><div class="mk" style="color:${dual || activeNoz === 1 ? "#ff5519" : "#8b909c"}">RIGHT NOZ</div><div class="mv" style="font-size:19px">${s.actual[1]}°<span style="color:#8b909c;font-weight:500">/${s.targets[1] || "Off"}</span></div></div>
+                <div><div class="mk" style="color:#14b876">BED</div><div class="mv" style="font-size:19px">${s.actual[2]}°<span style="color:#8b909c;font-weight:500">/${s.targets[2] || "Off"}</span></div></div>
+                <div><div class="mk" style="color:#2684ff">${dual ? "Z L / R" : "Z OFFSET"}</div><div class="mv" style="font-size:${dual ? 17 : 19}px">${dual ? `${s.offset[0] >= 0 ? "+" : ""}${s.offset[0].toFixed(2)} / ${s.offset[1] >= 0 ? "+" : ""}${s.offset[1].toFixed(2)}` : fmt(s.offset[activeNoz])}</div></div>
+              </div>
+            </div>
+          </div>
+        </section>
+        ${controlsDeck}
+      </div>`;
+    }
+
+    /* ==================== FILAMENT ==================== */
+    function filamentView() {
+      const n = s.active;
+      const hotEnough = s.actual[n] > 180;
+      const canFeed = hotEnough && !s.feed;
+      const statusText = s.feed || (hotEnough ? "READY TO FEED" : "HEAT > 180 °C TO FEED");
+
+      const nozzleCard = (i) => {
+        const isAct = s.active === i;
+        const pct = Math.min(100, Math.round((s.actual[i] / 260) * 100));
+        return `<button data-a="picknozzle:${i}" style="flex:1;text-align:left;padding:24px 28px;border-radius:14px;background:${isAct ? "#15181f" : "#0f1115"};border:2px solid ${isAct ? "#ff5519" : "#22262e"};display:flex;flex-direction:column;justify-content:space-between;gap:12px">
+          <div class="spread" style="width:100%">
+            <span class="mono" style="font-size:17px;color:${isAct ? "#ff5519" : "#8b909c"};font-weight:700">${i ? "T1 · RIGHT NOZZLE" : "T0 · LEFT NOZZLE"}</span>
+            <span class="mono" style="font-size:15px;color:${isAct ? "#14b876" : "#6c727f"}">${isAct ? "● ACTIVE" : "STANDBY"}</span>
+          </div>
+          <div class="mono" style="font-size:84px;font-weight:800;line-height:1;letter-spacing:-3px;color:${isAct ? "#f4f4f0" : "#7e8490"}">
+            ${s.actual[i]}° <span style="font-size:26px;color:#8b909c;font-weight:600">/ ${s.targets[i] ? s.targets[i] + "°C" : "Off"}</span>
+          </div>
+          <div class="te-bar" style="width:100%"><div style="width:${pct}%;background:${s.actual[i] > 180 ? "#ff5519" : "#4b515e"}"></div></div>
+        </button>`;
+      };
+
+      return `<div class="col fill">
+        <section class="oled fill" style="gap:16px">
+          <div class="oled-top">
+            <span>DUAL EXTRUDER</span>
+            <span style="color:${canFeed ? "#14b876" : "#ff5519"}">${statusText}</span>
+          </div>
+          <div class="row fill">${nozzleCard(0)}${nozzleCard(1)}</div>
+        </section>
+        <div class="row" style="height:208px">
+          <div class="row fill">
+            ${key("temp:" + n, `<i class="ring"></i><div><div class="k-big">${s.targets[n] ? "Set temp" : "Heat"}</div><div class="mono k-sub">${tools[n]} · ${s.targets[n] ? s.targets[n] + "°" : "Off"}</div></div>`, "orange fill")}
+            ${key("cool:" + n, `<i class="dot" style="background:${s.targets[n] ? "#2684ff" : "#6c727f"}"></i><div><div class="k-big">Cooldown</div><div class="k-sub">Heater off</div></div>`, "dark fill", !s.targets[n])}
+          </div>
+          <div class="row fill">
+            ${key("feed:Load", `<i class="ring"></i><div><div class="k-big">Load</div><div class="k-sub">Feed filament</div></div>`, "green fill", !canFeed)}
+            ${key("feed:Unload", `<i class="ring"></i><div><div class="k-big">Unload</div><div class="k-sub">Retract filament</div></div>`, "fill", !canFeed)}
+          </div>
+        </div>
+      </div>`;
+    }
+
+    /* ==================== MOVE ==================== */
+    function moveView() {
+      const homed = !!s.xyz;
+      const jogBtn = (axis, dir, extraCls = "") =>
+        key(
+          `jog:${axis}:${dir}`,
+          `<span class="k-big">${"XYZ"[axis]}${dir > 0 ? "+" : "−"}</span>`,
+          "center-key " + extraCls,
+          !homed
+        );
+      const crosshair = `<div class="jog-center" aria-hidden="true">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>
+        </svg>
+      </div>`;
+
+      return `<div class="row fill">
+        <div class="col" style="width:420px">
+          <section class="oled fill" style="justify-content:space-between">
+            <div class="oled-top">
+              <span>POSITION · MM</span>
+              <span style="color:${homed ? "#14b876" : "#8b909c"}">${homed ? "● HOMED" : "UNHOMED"}</span>
+            </div>
+            <div class="col" style="gap:16px">
+              ${["X", "Y", "Z"]
+                .map(
+                  (ax, i) => `<div class="spread" style="border-bottom:1px solid #22262e;padding-bottom:14px">
+                    <span class="mono" style="font-size:28px;color:#2684ff;font-weight:700">${ax}</span>
+                    <span class="mono" id="axis${i}" style="font-size:58px;font-weight:800;letter-spacing:-2px">${homed ? s.xyz[i].toFixed(1) : "—"}</span>
+                  </div>`
+                )
+                .join("")}
+            </div>
+            <div class="mono" style="font-size:15px;color:#8b909c">${homed ? `STEP SIZE · ${STEPS[s.step]} MM` : "HOLD HOME TO UNLOCK JOG PAD"}</div>
+          </section>
+          ${holdKey("home", homed ? "HOLD TO RE-HOME" : "HOLD TO HOME", "Home all axes", (homed ? "dark" : "blue") + " home-key compact-hold")}
+        </div>
+        <div class="col fill">
+          <div class="row" style="height:86px">
+            ${STEPS.map((mm, i) => key("step:" + i, `<span class="k-title">${mm} mm</span>`, "center-key fill " + (i === s.step ? "pressed" : ""))).join("")}
+          </div>
+          <div class="well fill">
+            <div class="jog-tight">
+              <div></div>${jogBtn(1, -1)}<div></div>
+              ${jogBtn(0, -1)}${crosshair}${jogBtn(0, 1)}
+              <div></div>${jogBtn(1, 1)}<div></div>
+            </div>
+            <div style="width:2px;height:260px;background:var(--chassis-seam);border-radius:1px"></div>
+            <div class="z-tight">
+              ${jogBtn(2, 1, "blue")}
+              <div class="jog-center" aria-hidden="true">
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/>
+                </svg>
+              </div>
+              ${jogBtn(2, -1, "blue")}
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    /* ==================== CALIBRATE ==================== */
+    function readings() {
+      const n = [3, 5, 9][s.grid];
+      const values = Array.from({ length: n * n }, (_, i) => {
+        const x = ((i % n) / (n - 1)) * 2 - 1;
+        const y = (Math.floor(i / n) / (n - 1)) * 2 - 1;
+        return Math.round(100 * (0.068 * x - 0.041 * y + 0.025 * Math.sin(x * 2 + y * 3) + 0.019 * x * y)) / 100;
+      });
+      return { n, values, min: Math.min(...values), max: Math.max(...values) };
+    }
+    function heatColor(v) {
+      const a = v < 0 ? [38, 132, 255] : [20, 184, 118];
+      const b = v < 0 ? [20, 184, 118] : [255, 85, 25];
+      const t = Math.min(1, Math.max(0, v / 0.13 + (v < 0 ? 1 : 0)));
+      return "rgb(" + a.map((c, i) => Math.round(c + (b[i] - c) * t)).join(",") + ")";
+    }
+    function meshHtml(plot = false, size = 440) {
+      const { n, values } = readings();
+      if (plot && s.meshView) {
+        const proj = (x, y) => [310 + ((x - y) * 240) / (n - 1), 110 + ((x + y) * 130) / (n - 1) - values[y * n + x] * 500];
+        let faces = "";
+        for (let y = 0; y < n - 1; y++) {
+          for (let x = 0; x < n - 1; x++) {
+            const pts = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]];
+            const avg = pts.reduce((acc, [a, b]) => acc + values[b * n + a], 0) / 4;
+            faces += `<polygon points="${pts.map(([a, b]) => proj(a, b).join(",")).join(" ")}" fill="${heatColor(avg)}" stroke="#0b0c0e" stroke-width="1.6"/>`;
+          }
+        }
+        return `<svg viewBox="0 0 620 470" width="100%" height="${size}"><path d="M70 276L310 146 550 276 310 406Z" stroke="#3a404d" stroke-dasharray="6 4" fill="#12141a"/>${faces}</svg>`;
+      }
+      return `<div class="board" style="width:${size}px;height:${size}px;grid-template-columns:repeat(${n},1fr);font-size:${n === 9 ? 15 : n === 5 ? 21 : 27}px">${values
+        .map((v, i) => {
+          const done = s.mode === "Probing" && i < Math.ceil(n * n * 0.55);
+          const bg = plot ? heatColor(v) : done ? "#14b876" : "#1f232c";
+          const txt = plot ? (v > 0 ? "+" : "") + v.toFixed(2) : done ? "✓" : "•";
+          return `<span style="background:${bg};color:${plot || done ? "#0b0c0e" : "#5e6573"}">${txt}</span>`;
+        })
+        .join("")}</div>`;
+    }
+    function nozzlesSvg(w = 290) {
+      return `<svg width="${w}" height="${Math.round(w * 0.8)}" viewBox="0 0 320 256">
+        <path d="M22 224h276" stroke="#3a404d" stroke-width="8" stroke-linecap="round"/>
+        ${[0, 1]
+          .map((i) => {
+            const act = s.mode === "Auto measuring" && i === s.cal;
+            const measured = s.mode === "Auto complete" || (s.mode === "Auto measuring" && i < s.cal);
+            const fill = measured ? "#14b876" : act ? "#ff5519" : "#444a57";
+            return `<g transform="translate(${45 + 125 * i} ${act ? 34 : 0})" fill="${fill}">
+              <rect x="7" y="10" rx="8" width="93" height="74"/>
+              <path d="M0 92h106v32l-43 38v10H43v-10L0 124Z"/>
+              <text x="54" y="60" font-size="36" font-weight="800" fill="#0b0c0e" text-anchor="middle">${i ? "R" : "L"}</text>
+            </g>`;
+          })
+          .join("")}
+      </svg>`;
+    }
+
+    function calibrateView() {
+      if (!s.mode) {
+        return `<div class="row fill">
+          <div class="col fill">
+            <section class="oled fill" style="justify-content:space-between">
+              <div class="oled-top"><span>BED LEVELING + AUTO Z</span><span>${s.saved ? "MESH SAVED" : "NOT RUN"}</span></div>
+              <div class="fill center">${meshHtml(false, 250)}</div>
+              <div>
+                <div style="font-size:28px;font-weight:750">Heated bed leveling</div>
+                <div class="mono" style="font-size:16px;color:#8b909c;margin-top:4px">PROBES MESH, THEN CALIBRATES Z OFFSET</div>
+              </div>
+            </section>
+            <div class="row" style="height:112px">
+              ${key("level", `<div class="k-title">Set up leveling</div><div class="k-sub">Grid, bed temp &amp; auto Z</div>`, "green fill")}
+              ${s.saved ? key("saved", `<div class="k-title">View mesh</div><div class="k-sub">Saved</div>`, "dark") : ""}
+            </div>
+          </div>
+          <div class="col fill">
+            <section class="oled fill" style="justify-content:space-between">
+              <div class="oled-top"><span>DUAL NOZZLE Z</span><span>${s.calibrated ? "SAVED" : "READY"}</span></div>
+              <div class="fill center">${nozzlesSvg(250)}</div>
+              <div>
+                <div style="font-size:28px;font-weight:750">Z offset calibration</div>
+                <div class="mono" style="font-size:16px;color:${s.calibrated ? "#14b876" : "#8b909c"};margin-top:4px">${s.calibrated ? "● CALIBRATION SAVED" : "MEASURE BOTH NOZZLES ONLY"}</div>
+              </div>
+            </section>
+            <div class="row" style="height:112px">
+              ${key("zcal", `<div class="k-title">Start automatic calibration</div><div class="k-sub">Left &amp; right nozzles</div>`, "blue fill")}
+            </div>
+          </div>
+        </div>`;
+      }
+
+      const { n, values, min, max } = readings();
+      const result = s.mode === "Level complete" || s.mode === "Saved mesh";
+      const saved = s.mode === "Saved mesh";
+
+      if (result) {
+        return `<div class="row fill">
+          <section class="oled fill" style="justify-content:space-between">
+            <div class="oled-top"><span>BED MESH · ${n}×${n}</span><span>${s.levelTemp} °C · Z CALIBRATED</span></div>
+            <div class="fill center">${meshHtml(true, 470)}</div>
+            <div class="oled-top"><span>UNITS: MM</span><span>${s.meshView ? "HEIGHT EXAGGERATED" : "FRONT EDGE ↓"}</span></div>
+          </section>
+          <div class="col" style="width:454px">
+            <div class="row" style="height:96px">
+              ${key("meshView:0", `<span class="k-title">Heights</span>`, "center-key fill " + (s.meshView === 0 ? "pressed" : ""))}
+              ${key("meshView:1", `<span class="k-title">3D</span>`, "center-key fill " + (s.meshView === 1 ? "pressed" : ""))}
+            </div>
+            <section class="oled fill" style="justify-content:flex-start;gap:18px">
+              <div class="oled-top"><span style="color:#14b876">${saved ? "SAVED MESH" : "● MESH + Z COMPLETE"}</span><span>${n}×${n}</span></div>
+              <div class="oled-rule"></div>
+              <div class="spread"><span>Range</span><b class="mono" style="font-size:32px">${(max - min).toFixed(2)} mm</b></div>
+              <div class="oled-rule"></div>
+              <div class="spread"><span>Lowest</span><b class="mono" style="font-size:26px;color:#2684ff">${fmt(min)}</b></div>
+              <div class="spread"><span>Highest</span><b class="mono" style="font-size:26px;color:#ff5519">${fmt(max)}</b></div>
+              ${!saved ? `<div class="oled-rule"></div><div class="spread"><span>Nozzle Z</span><b class="mono" style="font-size:20px;color:#14b876">L &amp; R Measured ✓</b></div>` : ""}
+            </section>
+            <div class="row" style="height:126px">
+              ${saved
+                ? key("cancelcal", `<span class="k-title">Back</span>`, "center-key dark fill")
+                : key("cancelcal", `<span class="k-title">Discard</span>`, "center-key") +
+                  key("save", `<span class="k-title">Save all</span>`, "center-key green fill")}
+            </div>
+          </div>
+        </div>`;
+      }
+
+      if (s.mode.startsWith("Auto")) {
+        const done = s.mode === "Auto complete";
+        return `<div class="row fill">
+          <section class="oled fill" style="justify-content:space-between">
+            <div class="oled-top"><span>${s.fromLeveling ? "STEP 2/2 · AUTO Z CALIBRATION" : "AUTOMATIC Z CALIBRATION"}</span><span>DUAL FDM</span></div>
+            <div class="fill center">${nozzlesSvg(360)}</div>
+            <div class="mono" style="font-size:20px;color:${done ? "#14b876" : "#ff5519"}">${done ? "● BOTH NOZZLES MEASURED" : `● MEASURING ${tools[s.cal].toUpperCase()}…`}</div>
+          </section>
+          <div class="col" style="width:454px">
+            <section class="oled fill" style="justify-content:flex-start;gap:16px">
+              <div class="oled-top"><span>STATUS</span><span>${done ? "DONE" : "RUNNING"}</span></div>
+              <div class="oled-rule"></div>
+              ${s.fromLeveling ? `<div class="spread" style="padding:16px 18px;background:#14171c;border-radius:12px"><b style="font-size:22px">Bed mesh (${n}×${n})</b><span class="mono" style="color:#14b876;font-size:17px">PROBED ✓</span></div>` : ""}
+              ${[0, 1]
+                .map((i) => {
+                  const st = done || i < s.cal ? ["MEASURED ✓", "#14b876"] : i === s.cal ? ["MEASURING…", "#ff5519"] : ["WAITING", "#8b909c"];
+                  return `<div class="spread" style="padding:18px;background:#14171c;border-radius:12px">
+                    <b style="font-size:24px">${tools[i]}</b>
+                    <span class="mono" style="color:${st[1]};font-size:18px">${st[0]}</span>
+                  </div>`;
+                })
+                .join("")}
+            </section>
+            <div class="row" style="height:126px">
+              ${done
+                ? key("cancelcal", `<span class="k-title">Discard</span>`, "center-key") +
+                  key("save", `<span class="k-title">Save calibration</span>`, "center-key green fill")
+                : key("cancelcal", `<span class="k-title">Stop calibration</span>`, "center-key danger fill")}
+            </div>
+          </div>
+        </div>`;
+      }
+
+      const setup = s.mode === "Bed setup";
+      return `<div class="row fill">
+        <section class="oled fill" style="justify-content:space-between">
+          <div class="oled-top"><span>${setup ? "HEATED BED LEVELING" : "STEP 1/2 · BED LEVELING"}</span><span>${n} × ${n}</span></div>
+          <div class="fill center">${meshHtml(false, 460)}</div>
+          <div class="mono" style="font-size:17px;color:#8b909c">${setup ? "AUTO Z CALIBRATION RUNS AFTER PROBING" : s.mode === "Heating" ? `HEATING BED TO ${s.levelTemp}°C · LEFT NOZZLE 150°C` : `PROBING ${Math.ceil(values.length * 0.55)} OF ${values.length} POINTS`}</div>
+        </section>
+        <div class="col" style="width:454px;justify-content:space-between">
+          ${setup
+            ? `<div class="col" style="gap:12px">
+                <div class="mono" style="font-size:16px;font-weight:700;color:var(--dim)">PROBE GRID</div>
+                <div class="row" style="height:106px">
+                  ${["3 × 3", "5 × 5", "9 × 9"]
+                    .map((g, i) => key("grid:" + i, `<span class="k-title">${g}</span>`, "center-key fill " + (i === s.grid ? "pressed" : "")))
+                    .join("")}
+                </div>
+                <div class="mono" style="font-size:16px;font-weight:700;color:var(--dim);margin-top:8px">BED TEMPERATURE</div>
+                <div class="row" style="height:106px">
+                  ${[50, 60, 70, 80]
+                    .map((t) => key("setlevel:" + t, `<span class="k-title">${t}°</span>`, "center-key fill " + (t === s.levelTemp ? "pressed" : "")))
+                    .join("")}
+                </div>
+                <section class="oled" style="padding:18px 22px;margin-top:8px">
+                  <div class="spread"><span class="mono" style="color:#8b909c">AFTER MESH</span><b class="mono" style="color:#2684ff;font-size:20px">AUTO Z OFFSET</b></div>
+                </section>
+              </div>
+              <div class="row" style="height:126px">
+                ${key("cancelcal", `<span class="k-title">Back</span>`, "center-key")}
+                ${key("probe", `<span class="k-title">Heat &amp; level bed</span>`, "center-key orange fill")}
+              </div>`
+            : `<section class="oled fill" style="justify-content:flex-start;gap:16px">
+                <div class="oled-top"><span style="color:#ff5519">● ${s.mode.toUpperCase()}</span><span>STEP 1/2</span></div>
+                <div class="oled-rule"></div>
+                <div style="font-size:34px;font-weight:800">${s.mode === "Heating" ? "Warming up…" : "Measuring bed…"}</div>
+                <div class="mono" style="font-size:17px;color:#8b909c">Next: Automatic Z offset calibration</div>
+              </section>
+              <div class="row" style="height:126px">${key("cancelcal", `<span class="k-title">Stop leveling</span>`, "center-key danger fill")}</div>`}
+        </div>
+      </div>`;
+    }
+
+    /* ==================== SETTINGS (Full-Height Scrollable Categories) ==================== */
+    function settingsView() {
+      const lightPct = s.lightLevel * 20;
+      const cats = [
+        ["General", "#ff5519", s.machineName],
+        ["Network", "#2684ff", s.wifiEnabled ? s.wifi : "Wi-Fi off"],
+        ["Hardware", "#14b876", `Light ${lightPct}% · Sensors`],
+        ["Calibration", "#2684ff", `Default ${s.levelTemp}°C`],
+        ["Storage", "#ff5519", `${s.models.length} local files`],
+        ["System", "#f4f4f0", "Firmware V3.0.0"],
+      ];
+
+      let rows = "";
+      if (s.setCat === 0) {
+        rows = `
+          <button data-a="editname" class="set-row" style="text-align:left;width:100%">
+            <div><div class="k-title">Machine name</div><div class="k-sub">Text input · opens keyboard</div></div>
+            <div class="spread" style="gap:12px"><span class="mono" style="font-size:21px;font-weight:700">${s.machineName}</span><span class="mono" style="color:var(--blue);font-weight:700">EDIT →</span></div>
+          </button>
+          <div class="set-row">
+            <div><div class="k-title">Appearance</div><div class="k-sub">Bright aluminum or dark obsidian</div></div>
+            <div class="mini-seg">
+              ${key("theme:0", "Bright", "center-key " + (!s.dark ? "pressed" : ""))}
+              ${key("theme:1", "Dark", "center-key " + (s.dark ? "pressed" : ""))}
+            </div>
+          </div>
+          <div class="set-row">
+            <div><div class="k-title">Screen sleep</div><div class="k-sub">Idle timeout</div></div>
+            <div class="mini-seg">
+              ${["Never", "10 min", "30 min"].map((lbl, i) => key("setsleep:" + i, lbl, "center-key " + (s.sleepMins === i ? "pressed" : ""))).join("")}
+            </div>
+          </div>
+          <button data-a="togglesetting:sounds" class="set-row" style="text-align:left;width:100%">
+            <div><div class="k-title">Touch &amp; alert sounds</div><div class="k-sub">Audio feedback on completion</div></div>
+            <span class="te-switch ${s.sounds ? "on" : ""}"><i></i></span>
+          </button>`;
+      } else if (s.setCat === 1) {
+        rows = `
+          <button data-a="togglesetting:wifiEnabled" class="set-row" style="text-align:left;width:100%">
+            <div><div class="k-title">Wi-Fi</div><div class="k-sub">Wireless network radio</div></div>
+            <span class="te-switch ${s.wifiEnabled ? "on" : ""}"><i></i></span>
+          </button>
+          <button data-a="openwifi" class="set-row" style="text-align:left;width:100%" ${!s.wifiEnabled ? "disabled" : ""}>
+            <div><div class="k-title">Wi-Fi network</div><div class="k-sub">${WIFIS.length} networks available</div></div>
+            <div class="spread" style="gap:12px"><span class="mono" style="font-size:20px;font-weight:700;color:var(--blue)">${s.wifiEnabled ? s.wifi : "Disconnected"}</span><span class="mono" style="color:var(--dim);font-weight:700">SELECT →</span></div>
+          </button>
+          <div class="set-row">
+            <div><div class="k-title">IP address</div><div class="k-sub">Local network</div></div>
+            <span class="mono" style="font-size:20px;font-weight:700;color:var(--dim)">${s.wifiEnabled ? "192.168.1.42" : "—"}</span>
+          </div>`;
+      } else if (s.setCat === 2) {
+        rows = `
+          <div class="set-row">
+            <div><div class="k-title">Enclosure light</div><div class="mono k-sub">${lightPct}% brightness</div></div>
+            <div class="step-bar">
+              ${[0, 1, 2, 3, 4, 5]
+                .map((lvl) =>
+                  lvl === 0
+                    ? `<button data-a="setlight:0" class="key center-key ${s.lightLevel === 0 ? "pressed" : ""}" style="height:46px;padding:0 14px;border-radius:10px;font-size:16px;font-weight:750;box-shadow:0 3px 0 var(--key-edge)">Off</button>`
+                    : `<button data-a="setlight:${lvl}" class="step-seg ${s.lightLevel >= lvl ? "lit" : ""}" aria-label="${lvl * 20}%"></button>`
+                )
+                .join("")}
+            </div>
+          </div>
+          <button data-a="togglesetting:runoutSensor" class="set-row" style="text-align:left;width:100%">
+            <div><div class="k-title">Filament runout detection</div><div class="k-sub">Checkbox · pause print if spool empties</div></div>
+            <span class="te-check ${s.runoutSensor ? "on" : ""}">${s.runoutSensor ? "✓" : ""}</span>
+          </button>
+          <button data-a="togglesetting:autoPowerOff" class="set-row" style="text-align:left;width:100%">
+            <div><div class="k-title">Auto cooldown after idle</div><div class="k-sub">Disable heaters after 15 minutes idle</div></div>
+            <span class="te-check ${s.autoPowerOff ? "on" : ""}">${s.autoPowerOff ? "✓" : ""}</span>
+          </button>`;
+      } else if (s.setCat === 3) {
+        rows = `
+          <button data-a="editlevelnum" class="set-row" style="text-align:left;width:100%">
+            <div><div class="k-title">Default leveling bed temp</div><div class="k-sub">Number input · opens keypad</div></div>
+            <span class="mono" style="font-size:24px;font-weight:800;color:var(--orange)">${s.levelTemp} °C</span>
+          </button>
+          <div class="set-row">
+            <div><div class="k-title">Default probe grid</div><div class="k-sub">Used for heated bed leveling</div></div>
+            <div class="mini-seg">
+              ${["3×3", "5×5", "9×9"].map((g, i) => key("grid:" + i, g, "center-key " + (s.grid === i ? "pressed" : ""))).join("")}
+            </div>
+          </div>`;
+      } else if (s.setCat === 4) {
+        rows = `
+          <div class="set-row">
+            <div><div class="k-title">Local G-code storage</div><div class="k-sub">${s.models.length} files stored on touchscreen</div></div>
+            <span class="mono" style="font-size:20px;font-weight:700;color:var(--green)">1.8 GB free</span>
+          </div>
+          <div class="set-row">
+            <div><div class="k-title">USB drive</div><div class="k-sub">FAT32 removable storage</div></div>
+            <span class="mono" style="font-size:20px;font-weight:700;color:var(--blue)">Mounted</span>
+          </div>`;
+      } else {
+        rows = `
+          <button data-a="togglesetting:startupVideo" class="set-row" style="text-align:left;width:100%">
+            <div><div class="k-title">Startup video</div><div class="k-sub">Play animation &amp; sound on next boot</div></div>
+            <span class="te-switch ${s.startupVideo ? "on" : ""}"><i></i></span>
+          </button>
+          <div class="set-row">
+            <div><div class="k-title">Controller firmware</div><div class="k-sub">Snapmaker Reloaded · Online</div></div>
+            <span class="mono" style="font-size:20px;font-weight:700;color:var(--green)">V3.0.0</span>
+          </div>
+          <div class="set-row">
+            <div><div class="k-title">Panel build</div><div class="k-sub">Artisan Panel · GLES 3</div></div>
+            <span class="mono" style="font-size:20px;font-weight:700;color:var(--dim)">v1.0.0</span>
+          </div>`;
+      }
+
+      return `<div class="row fill">
+        <div class="cat-scroll">
+          ${cats
+            .map(([name, dot, sub], i) =>
+              key(
+                "setcat:" + i,
+                `<div style="min-width:0"><div class="k-title">${name}</div><div class="k-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${sub}</div></div><i class="dot" style="background:${s.setCat === i ? dot : "#8d8c84"}"></i>`,
+                "row-key " + (s.setCat === i ? "pressed" : ""),
+                false,
+                "height:96px"
+              )
+            )
+            .join("")}
+        </div>
+        <div class="settings-scroll">${rows}</div>
+      </div>`;
+    }
+
+    /* ==================== TE ON-SCREEN KEYBOARD ==================== */
+    function oskView() {
+      if (!s.osk) return "";
+      const o = s.osk;
+      const shown = o.secret ? "•".repeat(o.value.length) : o.value;
+      const rows =
+        o.symbols === 2
+          ? [
+              ["[", "]", "{", "}", "#", "%", "^", "*", "+", "="],
+              ["_", "\\", "|", "~", "<", ">", "$", "&", "@", "."],
+              [",", "?", "!", "'", '"', "-", "/"],
+            ]
+          : o.symbols === 1
+            ? [
+                ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+                ["-", "/", ":", ";", "(", ")", "_", "&", "@", "."],
+                [",", "?", "!", "'", '"', "+", "="],
+              ]
+            : [
+                ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+                ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
+                ["z", "x", "c", "v", "b", "n", "m"],
+              ];
+      const ch = (c) => (o.shift && !o.symbols ? c.toUpperCase() : c);
+      const leftModLabel = o.symbols === 1 ? "#+=" : o.symbols === 2 ? "123" : "⇧";
+
+      return `<div class="osk-wrap">
+        <div class="osk-deck" role="dialog" aria-modal="true">
+          <div class="osk-top">
+            <section class="oled fill" style="padding:14px 22px;justify-content:center">
+              <div class="oled-top" style="margin-bottom:4px">
+                <span>${o.label.toUpperCase()}</span>
+                <span>TAP OUTSIDE TO CANCEL</span>
+              </div>
+              <div class="mono" style="font-size:34px;font-weight:750;min-height:42px;color:#f4f4f0">${shown}<span class="osk-cursor"></span></div>
+            </section>
+            ${holdKey("oskclear", "HOLD", "Clear", "dark compact-hold osk-clear")}
+          </div>
+
+          <div class="osk-row">
+            ${rows[0].map((c) => key("oskins:" + ch(c), ch(c), "osk-k")).join("")}
+          </div>
+          <div class="osk-row" style="padding:0 ${o.symbols ? 0 : 38}px">
+            ${rows[1].map((c) => key("oskins:" + ch(c), ch(c), "osk-k")).join("")}
+          </div>
+          <div class="osk-row">
+            ${key("oskshift", leftModLabel, "osk-k " + ((o.shift && !o.symbols) || o.symbols === 2 ? "pressed" : "dark"), false, "flex:1.45")}
+            ${rows[2].map((c) => key("oskins:" + ch(c), ch(c), "osk-k")).join("")}
+            ${key("oskbsp", "⌫", "osk-k dark", false, "flex:1.45")}
+          </div>
+          <div class="osk-row">
+            ${key("osksym", o.symbols ? "ABC" : "123", "osk-k dark", false, "flex:1.6")}
+            ${key("oskins: ", "Space", "osk-k", false, "flex:5.4")}
+            ${key("oskdone", "Done", "osk-k orange", false, "flex:2.2")}
+          </div>
+        </div>
+      </div>`;
+    }
+
+    /* ==================== MODALS (Tap Outside to Dismiss — Zero Cancel/Done Clutter) ==================== */
+    function dialogView() {
+      if (s.osk) return oskView();
+      if (!s.modal) return "";
+
+      if (s.modal === "wifi") {
+        return `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true">
+          <section class="oled" style="padding:18px 22px">
+            <div class="oled-top"><span>WI-FI NETWORKS (${WIFIS.length})</span><span style="color:#2684ff">CONNECTED: ${s.wifi}</span></div>
+          </section>
+          <div class="wifi-list">
+            ${WIFIS.map(([name, sig, locked]) =>
+              key(
+                "pickwifi:" + name,
+                `<div><div class="k-title">${name}</div><div class="mono k-sub">${sig} signal · ${locked ? "WPA2" : "Open"}</div></div><i class="dot" style="background:${s.wifi === name ? "#14b876" : "#8d8c84"}"></i>`,
+                "row-key " + (s.wifi === name ? "pressed" : ""),
+                false,
+                "height:82px"
+              )
+            ).join("")}
+          </div>
+        </div></div>`;
+      }
+
+      if (s.modal === "temperature" || s.modal === "levelnum") {
+        const isLevelNum = s.modal === "levelnum";
+        const i = s.edit;
+        const bed = isLevelNum || i === 2;
+        const dualPrintNoz = !isLevelNum && !bed && !!s.job && !!(f() && f().dual);
+        const max = isLevelNum ? 80 : bed ? (s.zone ? 80 : 110) : 300;
+        const over = s.draft > max;
+        const heading = isLevelNum ? "DEFAULT LEVELING BED TEMP" : `${tools[i].toUpperCase()} TARGET`;
+        return `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true">
+          ${dualPrintNoz
+            ? `<div class="row" style="height:68px">
+                ${key("switchnoztemp:0", `<span class="k-title">Left nozzle</span><span class="mono k-sub" style="margin:0">${s.actual[0]}°</span>`, "row-key fill " + (i === 0 ? "pressed" : ""), false, "padding:0 18px")}
+                ${key("switchnoztemp:1", `<span class="k-title">Right nozzle</span><span class="mono k-sub" style="margin:0">${s.actual[1]}°</span>`, "row-key fill " + (i === 1 ? "pressed" : ""), false, "padding:0 18px")}
+              </div>`
+            : ""}
+          <section class="oled" style="padding:18px 24px">
+            <div class="spread">
+              <div>
+                <div class="mono" style="font-size:15px;color:#8b909c">${heading}</div>
+                <div class="mono" style="font-size:17px;color:#8b909c;margin-top:4px">${isLevelNum ? "Range 50–80 °C" : `Current ${s.actual[i]} °C · Max ${max} °C`}</div>
+              </div>
+              <div class="mono" style="font-size:52px;font-weight:800;color:${over ? "#ff5519" : "#f4f4f0"}">${s.draft ? s.draft + "°" : "Off"}</div>
+            </div>
+          </section>
+          <div class="row" style="height:74px">
+            ${(isLevelNum ? [50, 60, 70, 80] : bed ? [0, 50, 60, 80] : [0, 200, 210, 235])
+              .map((n) => key("set:" + n, `<span class="k-title">${n ? n + "°" : "Off"}</span>`, "center-key fill " + (s.draft === n ? "pressed" : "")))
+              .join("")}
+          </div>
+          <div class="keypad">
+            ${[1, 2, 3, 4, 5, 6, 7, 8, 9, "Clear", 0, "⌫"]
+              .map((k) => key("key:" + k, k, "center-key"))
+              .join("")}
+          </div>
+          ${key(isLevelNum ? "applylevelnum" : "applytemp", `<span class="k-title">${over ? "Max " + max + " °C" : "Apply"}</span>`, "center-key orange", over, "height:84px;width:100%")}
+        </div></div>`;
+      }
+
+      if (s.modal === "offset") {
+        const noz = s.editZ;
+        const dualPrint = !!s.job && !!(f() && f().dual);
+        return `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true">
+          ${dualPrint
+            ? `<div class="row" style="height:68px">
+                ${key("switchnozz:0", `<span class="k-title">Left nozzle</span><span class="mono k-sub" style="margin:0">${fmt(s.offset[0])}</span>`, "row-key fill " + (noz === 0 ? "pressed" : ""), false, "padding:0 18px")}
+                ${key("switchnozz:1", `<span class="k-title">Right nozzle</span><span class="mono k-sub" style="margin:0">${fmt(s.offset[1])}</span>`, "row-key fill " + (noz === 1 ? "pressed" : ""), false, "padding:0 18px")}
+              </div>`
+            : ""}
+          <section class="oled" style="padding:22px 24px">
+            <div class="oled-top"><span>LIVE Z OFFSET</span><span>${tools[noz].toUpperCase()}</span></div>
+            <div class="mono center" style="font-size:66px;font-weight:800;color:#2684ff;padding:18px 0">${fmt(s.offset[noz])}</div>
+          </section>
+          <div class="row" style="height:76px">
+            ${["0.02 mm", "0.05 mm", "0.10 mm"]
+              .map((lbl, i) => key("zStep:" + i, `<span class="k-title">${lbl}</span>`, "center-key fill " + (s.zStep === i ? "pressed" : "")))
+              .join("")}
+          </div>
+          <div class="row" style="height:124px">
+            ${key("live:-1", `<span class="k-big">−</span><span class="k-sub">Closer</span>`, "center-key blue fill")}
+            ${key("live:1", `<span class="k-big">+</span><span class="k-sub">Farther</span>`, "center-key blue fill")}
+          </div>
+        </div></div>`;
+      }
+      return "";
+    }
+
+    function render() {
+      cancelHold();
+      panel.classList.toggle("theme-dark", s.dark);
+      const body = s.job
+        ? jobView()
+        : [filesView, filamentView, moveView, calibrateView, settingsView][s.page]();
+      panel.innerHTML = body + (!s.job && !s.mode ? dock() : "") + dialogView();
+
+      document.getElementById("t-light").classList.toggle("on", !s.dark);
+      document.getElementById("t-dark").classList.toggle("on", s.dark);
+      document.querySelector('[data-a="finish"]').disabled = s.job !== "Printing" || !!s.modal || !!s.osk;
+      document.querySelector('[data-a="demo"]').disabled = !!s.mode || !!s.job || !!s.modal || !!s.osk;
+      document.querySelector('[data-a="demodual"]').disabled = !!s.mode || !!s.job || !!s.modal || !!s.osk;
+    }
+
+    function ready() {
+      s.actual = s.targets.map((t, i) => t || s.actual[i]);
+      s.job = "Printing";
+      s.amt = 64;
+    }
+    function begin(demo) {
+      const m = f() || s.models[0];
+      if (!m) return;
+      s.id = m.id;
+      s.modal = "";
+      s.osk = null;
+      s.batchMode = false;
+      s.amt = 0;
+      s.offset = [0, 0];
+      if (m.bedT > 80) s.zone = 0;
+      s.targets = m.dual ? [m.nozT, m.nozT2, m.bedT] : [0, 0, m.bedT];
+      if (!m.dual) s.targets[m.noz] = m.nozT;
+      s.active = m.noz;
+      if (demo) ready();
+      else {
+        s.job = "Heating";
+        later(ready, 1600);
+      }
+    }
+
+    function startFeed(tool, kind) {
+      s.active = tool;
+      if (s.actual[tool] <= 180 || s.feed) return;
+      s.feed = kind === "Load" ? "LOADING FILAMENT…" : "UNLOADING FILAMENT…";
+      later(() => {
+        s.feed = kind === "Load" ? "FILAMENT LOADED" : "FILAMENT UNLOADED";
+        later(() => (s.feed = ""), 900);
+      }, 950);
+    }
+
+    function deleteIds(ids) {
+      const set = new Set(ids);
+      s.dirs[s.path] = (s.dirs[s.path] || []).filter((x) => typeof x === "string" || !set.has(x));
+      if (set.has(s.id)) {
+        const remaining = dirFiles();
+        s.id = remaining.length ? remaining[0] : null;
+      }
+      s.batchSel = [];
+      s.batchMode = false;
+    }
+
+    /* Unified Hold-to-Act mechanical gesture (380ms for OSK Clear, 750ms for hardware/delete) */
+    let holdState = null;
+    function cancelHold() {
+      if (!holdState) return;
+      cancelAnimationFrame(holdState.raf);
+      const { btn } = holdState;
+      btn.classList.remove("holding");
+      const fill = btn.querySelector(".hold-fill");
+      const ring = btn.querySelector(".hold-ring");
+      const tag = btn.querySelector(".hold-tag");
+      if (fill) fill.style.width = "0%";
+      if (ring) ring.style.strokeDashoffset = "75.4";
+      if (tag) tag.textContent = tag.dataset.idle;
+      holdState = null;
+    }
+    function fireHold(action) {
+      if (action === "start") begin(false);
+      else if (action === "stop") {
+        clearTimeout(timer);
+        s.job = "Stopped";
+        s.targets = [0, 0, 0];
+        s.modal = "";
+      } else if (action === "home") {
+        s.xyz = [0, 0, 0];
+      } else if (action === "oskclear") {
+        if (s.osk) s.osk.value = "";
+      } else if (action === "delfile") {
+        if (s.id !== null) deleteIds([s.id]);
+      } else if (action === "batchdel") {
+        if (s.batchSel.length) deleteIds(s.batchSel);
+      }
+      render();
+    }
+    /* Long-press on a file tile (420ms) enters selection mode */
+    let lpTimer = null;
+    let suppressClick = false;
+    function cancelLongPress() {
+      if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+    }
+    panel.addEventListener("pointerdown", (e) => {
+      const tile = e.target.closest("[data-longpress]");
+      if (tile && e.button === 0 && !s.batchMode) {
+        const id = Number(tile.dataset.longpress);
+        lpTimer = setTimeout(() => {
+          lpTimer = null;
+          suppressClick = true;
+          s.batchMode = true;
+          s.batchSel = [id];
+          render();
+        }, 420);
+        return;
+      }
+      const btn = e.target.closest("[data-hold]");
+      if (!btn || btn.disabled || holdState || e.button !== 0) return;
+      const action = btn.dataset.hold;
+      const dur = action === "oskclear" ? 380 : 750;
+      btn.setPointerCapture(e.pointerId);
+      btn.classList.add("holding");
+      const start = performance.now();
+      const tick = (now) => {
+        if (!holdState) return;
+        const p = Math.min(1, (now - start) / dur);
+        const fill = btn.querySelector(".hold-fill");
+        const ring = btn.querySelector(".hold-ring");
+        const tag = btn.querySelector(".hold-tag");
+        if (fill) fill.style.width = (p * 100).toFixed(1) + "%";
+        if (ring) ring.style.strokeDashoffset = (75.4 * (1 - p)).toFixed(1);
+        if (tag) tag.textContent = p >= 1 ? "DONE" : "HOLDING…";
+        if (p >= 1) {
+          cancelHold();
+          fireHold(action);
+          return;
+        }
+        holdState.raf = requestAnimationFrame(tick);
+      };
+      holdState = { btn, id: e.pointerId, raf: requestAnimationFrame(tick) };
+    });
+    for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      panel.addEventListener(ev, (e) => {
+        cancelLongPress();
+        if (suppressClick) setTimeout(() => (suppressClick = false), 50);
+        if (holdState && e.pointerId === holdState.id) cancelHold();
+      });
+    }
+
+    function click(a) {
+      const sep = a.indexOf(":");
+      const k = sep === -1 ? a : a.slice(0, sep);
+      const rest = sep === -1 ? "" : a.slice(sep + 1);
+      const [v, w] = rest.split(":");
+      const n = Number(v);
+
+      if (s.feed && ["page", "demo", "picknozzle", "temp", "cool"].includes(k)) {
+        clearTimeout(timer);
+        s.feed = "";
+      }
+
+      switch (k) {
+        case "theme": s.dark = n === 1; break;
+        case "reset": {
+          clearTimeout(timer);
+          const keepDark = s.dark;
+          s = initial();
+          s.dark = keepDark;
+          break;
+        }
+        case "page": s.page = n; s.batchMode = false; s.batchSel = []; break;
+        case "setcat": s.setCat = n; break;
+        case "source": s.path = n ? "USB" : "Local"; s.id = dirFiles()[0] ?? null; break;
+        case "folder": s.path += "/" + v; s.id = dirFiles()[0] ?? null; break;
+        case "up": s.path = s.path.split("/")[0]; s.id = dirFiles()[0] ?? null; break;
+        case "select": s.id = n; break;
+        case "togglebatch":
+          s.batchMode = !s.batchMode;
+          s.batchSel = [];
+          break;
+        case "batchpick": {
+          const idx = s.batchSel.indexOf(n);
+          if (idx === -1) s.batchSel.push(n);
+          else s.batchSel.splice(idx, 1);
+          break;
+        }
+        case "batchall": {
+          const filesHere = dirFiles();
+          s.batchSel = s.batchSel.length === filesHere.length ? [] : [...filesHere];
+          break;
+        }
+        case "renamebatch": {
+          const m = s.batchSel.length === 1 ? findModel(s.batchSel[0]) : null;
+          if (m) s.osk = { field: "rename", targetId: m.id, label: "Rename file", value: m.name, secret: false, shift: false, symbols: 0 };
+          break;
+        }
+        case "togglezone": s.zone = s.zone ? 0 : 1; break;
+        case "demo": s.id = 0; begin(true); break;
+        case "demodual": s.id = 2; begin(true); break;
+        case "finish": s.job = "Complete"; s.amt = 100; s.targets = [0, 0, 0]; s.modal = ""; break;
+        case "files": s.page = 0; s.job = ""; s.amt = 0; break;
+        case "pause": s.job = s.job === "Paused" ? "Printing" : "Paused"; break;
+        case "offset": s.editZ = Number.isFinite(n) && v !== "" ? n : (f() || s.models[0]).noz; s.modal = "offset"; break;
+        case "live": {
+          const noz = s.editZ;
+          s.offset[noz] = +(s.offset[noz] + n * Z_STEPS[s.zStep]).toFixed(2);
+          break;
+        }
+        case "picknozzle": s.active = n; break;
+        case "temp": s.edit = n; s.draft = s.targets[n]; s.fresh = true; s.modal = "temperature"; break;
+        case "switchnoztemp": s.edit = n; s.draft = s.targets[n]; s.fresh = true; break;
+        case "switchnozz": s.editZ = n; break;
+        case "cool": s.targets[n] = 0; s.actual[n] = 24; break;
+        case "set": s.draft = n; s.fresh = true; break;
+        case "key":
+          s.draft = v === "Clear" ? 0 : v === "⌫" ? Math.floor(s.draft / 10) : s.fresh ? n : Math.min(999, s.draft * 10 + n);
+          s.fresh = false;
+          break;
+        case "applytemp": s.targets[s.edit] = s.draft; s.actual[s.edit] = s.draft || 24; s.modal = ""; break;
+        case "applylevelnum": s.levelTemp = Math.max(50, Math.min(80, s.draft || 70)); s.modal = ""; break;
+        case "close": s.modal = ""; break;
+        case "step": case "grid": case "meshView": case "zStep": s[k] = n; break;
+        case "jog": moveAxis(n, Number(w) * STEPS[s.step]); break;
+        case "feed": startFeed(s.active, v); break;
+        case "level": s.mode = "Bed setup"; s.fromLeveling = true; break;
+        case "setlevel": s.levelTemp = n; break;
+        case "probe":
+          s.mode = "Heating";
+          s.fromLeveling = true;
+          s.targets = [150, 0, s.levelTemp];
+          later(() => {
+            s.mode = "Probing";
+            s.actual = [150, 24, s.levelTemp];
+            later(() => {
+              s.cal = 0;
+              s.mode = "Auto measuring";
+              later(() => {
+                s.cal = 1;
+                later(() => { s.mode = "Level complete"; s.meshView = 0; }, 1300);
+              }, 1300);
+            }, 1500);
+          }, 1200);
+          break;
+        case "zcal":
+          s.fromLeveling = false;
+          s.cal = 0;
+          s.mode = "Auto measuring";
+          later(() => { s.cal = 1; later(() => (s.mode = "Auto complete"), 1300); }, 1300);
+          break;
+        case "saved": s.mode = "Saved mesh"; s.fromLeveling = false; s.grid = s.saved.grid; s.levelTemp = s.saved.temp; s.meshView = 0; break;
+        case "save":
+          if (s.mode === "Level complete") { s.saved = { grid: s.grid, temp: s.levelTemp }; s.calibrated = true; }
+          if (s.mode === "Auto complete") s.calibrated = true;
+          endCal();
+          break;
+        case "cancelcal": endCal(); break;
+        // Settings & OSK
+        case "setlight": s.lightLevel = n; break;
+        case "setsleep": s.sleepMins = n; break;
+        case "togglesetting": s[v] = !s[v]; break;
+        case "openwifi": s.modal = "wifi"; break;
+        case "pickwifi": {
+          const found = WIFIS.find((x) => x[0] === rest);
+          s.modal = "";
+          if (found && found[2] && rest !== s.wifi) {
+            s.pendingWifi = rest;
+            s.osk = { field: "wifi", label: `Password for ${rest}`, value: "", secret: true, shift: false, symbols: 0 };
+          } else {
+            s.wifi = rest;
+          }
+          break;
+        }
+        case "editname":
+          s.osk = { field: "name", label: "Machine name", value: s.machineName, secret: false, shift: false, symbols: 0 };
+          break;
+        case "editlevelnum":
+          s.draft = s.levelTemp; s.fresh = true; s.modal = "levelnum"; break;
+        case "oskins":
+          if (s.osk && s.osk.value.length < 28) {
+            s.osk.value += rest;
+            if (s.osk.shift && !s.osk.symbols) s.osk.shift = false;
+          }
+          break;
+        case "oskbsp": if (s.osk) s.osk.value = s.osk.value.slice(0, -1); break;
+        case "oskshift":
+          if (s.osk) {
+            if (s.osk.symbols === 1) s.osk.symbols = 2;
+            else if (s.osk.symbols === 2) s.osk.symbols = 1;
+            else s.osk.shift = !s.osk.shift;
+          }
+          break;
+        case "osksym": if (s.osk) s.osk.symbols = s.osk.symbols ? 0 : 1; break;
+        case "oskcancel": s.osk = null; break;
+        case "oskdone":
+          if (s.osk) {
+            const val = s.osk.value.trim();
+            if (s.osk.field === "name" && val) s.machineName = val;
+            if (s.osk.field === "wifi" && s.pendingWifi) s.wifi = s.pendingWifi;
+            if (s.osk.field === "rename" && val) {
+              const targetId = s.osk.targetId ?? s.id;
+              const m = findModel(targetId);
+              if (m) m.name = val;
+              s.id = targetId;
+              s.batchMode = false;
+              s.batchSel = [];
+            }
+            s.osk = null;
+          }
+          break;
+      }
+      render();
+    }
+
+    function endCal() {
+      clearTimeout(timer);
+      if (["Heating", "Probing", "Level complete", "Auto measuring"].includes(s.mode)) s.targets[2] = 0;
+      s.mode = "";
+      s.fromLeveling = false;
+      s.cal = 0;
+    }
+
+    function moveAxis(axis, delta) {
+      if (!s.xyz) return;
+      s.xyz[axis] = Math.min(400, Math.max(0, s.xyz[axis] + delta));
+      const el = document.getElementById("axis" + axis);
+      if (el) el.textContent = s.xyz[axis].toFixed(1);
+    }
+
+    document.addEventListener("click", (e) => {
+      if (suppressClick) { suppressClick = false; return; }
+      if (e.target.classList.contains("scrim")) return click("close");
+      if (e.target.classList.contains("osk-wrap")) return click("oskcancel");
+      const b = e.target.closest("button[data-a]");
+      if (b && !b.disabled) click(b.dataset.a);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (s.osk) {
+        if (e.key === "Escape") click("oskcancel");
+        else if (e.key === "Enter") click("oskdone");
+        else if (e.key === "Backspace") click("oskbsp");
+        else if (e.key.length === 1) click("oskins:" + e.key);
+        return;
+      }
+      if (e.key === "Escape" && s.modal) click("close");
+    });
+
+    render();
+  </script>
+</body>
+</html>
