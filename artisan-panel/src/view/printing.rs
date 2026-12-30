@@ -356,7 +356,8 @@ pub(super) fn files(s: &State, t: Theme) -> El {
         .child(grid);
 
     // Right pane: Batch selection mode OR Normal preview + zone + hold-to-print
-    let right = if s.batch_mode {
+    let deleted = s.hold_completed(HoldAction::DeleteSelected);
+    let right = if s.batch_mode || deleted {
         let chosen = &s.batch_sel;
         let has_rename = chosen.len() == 1;
         let rename_h = if has_rename { 82. + 14. } else { 0. };
@@ -442,7 +443,9 @@ pub(super) fn files(s: &State, t: Theme) -> El {
             }));
         }
         let del_w = right_w - 224. - 14.;
-        let del_title = if chosen.len() == 1 {
+        let del_title = if deleted {
+            "Delete".into()
+        } else if chosen.len() == 1 {
             "Delete file".into()
         } else {
             format!("Delete {} files", chosen.len())
@@ -461,7 +464,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                     true,
                     State::exit_batch,
                 ))
-                .child(if chosen.is_empty() {
+                .child(if chosen.is_empty() && !deleted {
                     key_button(
                         t,
                         "batch-empty",
@@ -484,7 +487,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                         del_w,
                         124.,
                         KeyStyle::Stop,
-                        true,
+                        !deleted,
                     )
                 }),
         )
@@ -627,7 +630,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
             "Reading G-code…"
         } else if s.status.read_only {
             "Controls locked"
-        } else if s.status.busy {
+        } else if s.status.busy && !s.hold_completed(HoldAction::StartPrint) {
             "Preparing…"
         } else {
             "Hold to print"
@@ -666,16 +669,16 @@ pub(super) fn files(s: &State, t: Theme) -> El {
     row().size(FULL_W, BODY_H).gap(14.).child(left).child(right)
 }
 
-pub(super) fn job(s: &State, t: Theme) -> El {
+pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
     use Phase::*;
     let st = &s.status;
-    let done = matches!(st.phase, Complete | Stopped | Failed);
-    let ready = st.ready();
+    let done = matches!(phase, Complete | Stopped | Failed);
+    let ready = st.ready() && s.feedback_phase().is_none();
     let dual = s.info.as_ref().is_some_and(|i| i.dual) || (st.targets[0] > 0 && st.targets[1] > 0);
     let active_noz = st.tool.min(1);
     let zone = if st.whole { "WHOLE BED" } else { "INNER BED" };
 
-    let title = match st.phase {
+    let title = match phase {
         Complete => "PRINT COMPLETE",
         Failed => "PRINT FAILED",
         Stopped => "PRINT STOPPED",
@@ -691,7 +694,7 @@ pub(super) fn job(s: &State, t: Theme) -> El {
     let pct = (st.progress * 100.).clamp(0., 100.);
 
     if done {
-        let ok = st.phase == Complete;
+        let ok = phase == Complete;
         let accent = if ok { GREEN } else { ORANGE };
         let oled_h = FULL_H - 168. - 16.;
         let info = s.info.as_ref();
@@ -812,8 +815,8 @@ pub(super) fn job(s: &State, t: Theme) -> El {
     // Active print: full-width OLED cockpit + unified 5-key bottom deck
     let deck_h = 224.;
     let oled_h = FULL_H - deck_h - 16.;
-    let paused = st.phase == Paused;
-    let active = ready && matches!(st.phase, Printing | Paused);
+    let paused = phase == Paused;
+    let active = ready && matches!(phase, Printing | Paused);
     let accent = if paused { BLUE } else { ORANGE };
 
     let rem_text = s
@@ -1081,7 +1084,7 @@ pub(super) fn job(s: &State, t: Theme) -> El {
             stop_w,
             deck_h,
             KeyStyle::Stop,
-            st.connected && st.phase != Stopping,
+            st.connected && phase != Stopping,
         ));
 
     col().size(FULL_W, FULL_H).gap(16.).child(top).child(deck)

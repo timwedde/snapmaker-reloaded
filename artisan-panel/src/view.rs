@@ -452,8 +452,8 @@ pub(super) fn hold_key(
     style: KeyStyle,
     enabled: bool,
 ) -> El {
-    let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
     let done = s.hold_completed(action);
+    let (_, _, _, ink, sub_ink) = style.colors(t, enabled || done);
     let progress = if done {
         1.
     } else if enabled {
@@ -513,7 +513,7 @@ pub(super) fn hold_key(
     }
     let face = face.child(content);
 
-    let box_el = key_box(t, w, h, style, enabled, face).key(id.into()).role("button");
+    let box_el = key_box(t, w, h, style, enabled || done, face).key(id.into()).role("button");
     // Keep the Home face steady during a jog, but never start a hold while moving.
     if enabled && !(action == HoldAction::Home && s.status.busy) {
         box_el
@@ -579,7 +579,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return root.child(update::screen(s, t, update));
     }
 
-    let body = if s.status.phase == Phase::Idle && !s.setup {
+    let feedback = s.feedback_phase();
+    let phase = feedback.unwrap_or(s.status.phase);
+    let body = if phase == Phase::Idle && !s.setup {
         let page_view = match s.page {
             0 => printing::files(s, t),
             1 => controls::filament(s, t, FULL_W, BODY_H),
@@ -606,7 +608,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 t.oled_dim,
             ))
     } else if matches!(
-        s.status.phase,
+        phase,
         Phase::Starting
             | Phase::Heating
             | Phase::Printing
@@ -619,10 +621,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             | Phase::Failed
     ) {
         let done = matches!(
-            s.status.phase,
+            phase,
             Phase::Complete | Phase::Stopped | Phase::Failed
         );
-        printing::job(s, t).key(format!("job-{done}-{}", s.dark))
+        printing::job(s, t, phase).key(format!("job-{done}-{}", s.dark))
     } else {
         calibrate::calibrate(s, t, FULL_W, FULL_H)
             .key(format!("cal-{}-{:?}-{}", s.setup, s.status.phase, s.dark))
@@ -675,6 +677,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .child(dialog)
                     .transition(Transition::offset(0., 760.)),
             );
+    }
+    if feedback.is_some() || s.hold_completed(HoldAction::DeleteSelected) {
+        // The outgoing controls no longer describe the live machine or file list.
+        root = root.child(
+            el().absolute(0., 0.)
+                .size(w, h)
+                .on_press(|_: &mut State, _: &mut Tx| {}),
+        );
     }
     root
 }

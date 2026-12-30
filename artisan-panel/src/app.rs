@@ -34,7 +34,7 @@ pub enum HoldAction {
     ClearOsk,
 }
 
-const HOLD_FEEDBACK: Duration = Duration::from_millis(100);
+const HOLD_FEEDBACK: Duration = Duration::from_millis(350);
 
 impl HoldAction {
     fn fill_duration(self) -> Duration {
@@ -401,7 +401,7 @@ pub struct State {
     pub modal: Option<Modal>,
     pub osk: Option<OskState>,
     pub hold: Option<(HoldAction, Instant)>,
-    completed_hold: Option<(HoldAction, Instant)>,
+    completed_hold: Option<(HoldAction, Instant, Phase)>,
     pub draft: u16,
     pub fresh: bool,
     pub usb: bool,
@@ -1001,7 +1001,19 @@ impl State {
         self.select(i);
     }
     pub fn hold_completed(&self, action: HoldAction) -> bool {
-        self.completed_hold.is_some_and(|(a, _)| a == action)
+        self.completed_hold.is_some_and(|(a, _, _)| a == action)
+    }
+
+    // Only the presentation lingers. Commands and telemetry use the live phase.
+    pub fn feedback_phase(&self) -> Option<Phase> {
+        match self.completed_hold {
+            Some((
+                HoldAction::StartPrint | HoldAction::PrintAgain | HoldAction::StopPrint,
+                _,
+                phase,
+            )) => Some(phase),
+            _ => None,
+        }
     }
 
     pub fn hold_progress(&self, action: HoldAction) -> f32 {
@@ -1266,10 +1278,9 @@ impl State {
                 let elapsed = start.elapsed();
                 if elapsed >= action.duration() {
                     self.hold = None;
+                    let phase = self.status.phase;
                     self.fire_hold(action);
-                    if self.error.is_none() && self.status.error.is_none() {
-                        self.completed_hold = Some((action, Instant::now()));
-                    }
+                    self.completed_hold = Some((action, Instant::now(), phase));
                 } else if elapsed >= action.fill_duration() {
                     // The full sweep is still cancellable. No more animation frames needed.
                     tx.wake_after(action.duration() - elapsed);
@@ -1281,7 +1292,7 @@ impl State {
             }
             dirty = true;
         }
-        if let Some((_, fired)) = self.completed_hold {
+        if let Some((_, fired, _)) = self.completed_hold {
             let remaining = HOLD_FEEDBACK.saturating_sub(fired.elapsed());
             if remaining.is_zero() {
                 self.completed_hold = None;
@@ -1476,6 +1487,14 @@ impl State {
             )
         {
             self.modal = None;
+        }
+        // Stop is also available inside the error dialog.
+        let error = self.error.is_some() || self.status.error.is_some();
+        if !self.status.connected
+            || (error && !self.hold_completed(HoldAction::StopPrint))
+            || (self.status.phase == Phase::Failed && previous != Phase::Failed)
+        {
+            dirty |= self.completed_hold.take().is_some();
         }
         if dirty {
             if telemetry_changed

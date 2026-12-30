@@ -40,7 +40,7 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                         .max_lines(5),
                 ),
         );
-        if printing && s.status.connected {
+        if (printing || s.hold_completed(HoldAction::StopPrint)) && s.status.connected {
             msg = msg.child(hold_key(
                 s,
                 t,
