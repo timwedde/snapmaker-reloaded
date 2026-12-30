@@ -17,6 +17,7 @@ struct LayerTarget {
 }
 
 pub(super) struct Painter {
+    programs: [glow::Program; 2],
     previous: Vec<Instance>,
     clear: Option<[f32; 4]>,
     damage: Vec<Bounds>,
@@ -30,7 +31,7 @@ pub(super) struct Painter {
 }
 
 impl Painter {
-    pub(super) unsafe fn new(gl: &Context) -> Result<Self, String> {
+    unsafe fn program(gl: &Context, full_shader: bool) -> Result<glow::Program, String> {
         unsafe {
             let program = gl.create_program()?;
             for (stage, source) in [
@@ -38,7 +39,8 @@ impl Painter {
                 (glow::FRAGMENT_SHADER, include_str!("panel.frag")),
             ] {
                 let shader = gl.create_shader(stage)?;
-                gl.shader_source(shader, source);
+                let defines = if full_shader { "#define FULL_SHADER 1" } else { "" };
+                gl.shader_source(shader, &source.replacen("// CLIP_MODE", defines, 1));
                 gl.compile_shader(shader);
                 if !gl.get_shader_compile_status(shader) {
                     return Err(format!("Panel shader: {}", gl.get_shader_info_log(shader)));
@@ -51,6 +53,18 @@ impl Painter {
                 return Err(format!("Panel link: {}", gl.get_program_link_status(program)));
             }
             gl.use_program(Some(program));
+            if let Some(block) = gl.get_uniform_block_index(program, "SpatialTable") {
+                gl.uniform_block_binding(program, block, 0);
+            }
+            gl.uniform_1_i32(gl.get_uniform_location(program, "masks").as_ref(), 0);
+            gl.uniform_1_i32(gl.get_uniform_location(program, "preview").as_ref(), 1);
+            Ok(program)
+        }
+    }
+
+    pub(super) unsafe fn new(gl: &Context) -> Result<Self, String> {
+        unsafe {
+            let programs = [Self::program(gl, false)?, Self::program(gl, true)?];
             gl.bind_vertex_array(Some(gl.create_vertex_array()?));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(gl.create_buffer()?));
             for loc in [0, 1, 2, 3, 4, 5, 6] {
@@ -83,17 +97,12 @@ impl Painter {
                 glow::DYNAMIC_DRAW,
             );
             gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(spatial_ubo));
-            if let Some(block) = gl.get_uniform_block_index(program, "SpatialTable") {
-                gl.uniform_block_binding(program, block, 0);
-            }
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(gl.create_texture()?));
             for param in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, param, glow::LINEAR as i32);
             }
-            gl.uniform_1_i32(gl.get_uniform_location(program, "masks").as_ref(), 0);
-            gl.uniform_1_i32(gl.get_uniform_location(program, "preview").as_ref(), 1);
             gl.tex_storage_2d(
                 glow::TEXTURE_2D,
                 1,
@@ -105,6 +114,7 @@ impl Painter {
             gl.enable(glow::BLEND);
             gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             Ok(Self {
+                programs,
                 previous: Vec::new(),
                 clear: None,
                 damage: Vec::new(),
@@ -287,8 +297,11 @@ impl Painter {
                 self.spatial_prev.extend_from_slice(spatial_src);
                 self.clear = None;
             }
+            // Avoid per-fragment spatial table lookups on ordinary rectangular clips.
+            let mut full_shader = spatial_src.iter().any(|n| n.fade != [0; 4]);
             let mut has_layers = false;
             for item in &rt.instances {
+                full_shader |= item.fade != [0; 4] || matches!(item.kind(), Some(Kind::Triangle | Kind::Dashed));
                 let kind = item.kind();
                 if matches!(kind, Some(Kind::Layer | Kind::LayerEnd)) {
                     has_layers = true;
@@ -312,6 +325,7 @@ impl Painter {
                     return Err(format!("Unsupported panel instance: {item:?}"));
                 }
             }
+            gl.use_program(Some(self.programs[full_shader as usize]));
             let [r, g, b, a] = rt.clear_color();
 
             let mut items = rt.instances.as_slice();
@@ -403,6 +417,10 @@ impl Painter {
                         flush(gl, &items[run_start..idx], &self.images);
                         let depth = stack.len();
                         let slot = self.ensure_layer(gl, depth)?;
+                        // The previous composite may still sample this target on unit 1.
+                        gl.active_texture(glow::TEXTURE1);
+                        gl.bind_texture(glow::TEXTURE_2D, None);
+                        gl.active_texture(glow::TEXTURE0);
                         let fbo = self.layers[slot].fbo;
                         gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
                         if let Some(Bounds(l, t, r, b)) = bounds(item, &self.spatial_table) {

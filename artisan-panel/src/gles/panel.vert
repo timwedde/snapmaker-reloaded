@@ -1,4 +1,5 @@
 #version 300 es
+// CLIP_MODE
 precision highp float;
 precision highp int;
 
@@ -33,6 +34,7 @@ flat out vec4 source;
 flat out vec4 clipRect;
 flat out uvec4 instFade;
 flat out uint spatialId;
+flat out float opacity;
 
 void main() {
     uint bits = floatBitsToUint(params.y);
@@ -70,4 +72,5 @@ void main() {
     clipRect = vec4(clip.xy + off, clip.zw + off);
     instFade = fade;
     spatialId = sid;
+    opacity = spatial_nodes[sid].opacity;
 }

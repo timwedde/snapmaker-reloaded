@@ -1,4 +1,5 @@
 #version 300 es
+// CLIP_MODE
 precision highp float;
 precision highp int;
 
@@ -25,6 +26,7 @@ flat in vec4 source;
 flat in vec4 clipRect;
 flat in uvec4 instFade;
 flat in uint spatialId;
+flat in float opacity;
 out vec4 color;
 
 float sdRounded(vec2 p, vec2 extent, vec4 r4) {
@@ -229,10 +231,10 @@ void main() {
     vec2 pixel = vec2(gl_FragCoord.x, 800.0 - gl_FragCoord.y);
     vec2 local = pixel - box.xy;
     vec4 col;
-    if (style.y == 0.0 && style.x <= 0.0 && spatialId == 0u && (instFade.x | instFade.y | instFade.w) == 0u) {
+    if (style.y == 0.0 && spatialId == 0u && (instFade.x | instFade.y | instFade.w) == 0u) {
         vec2 minEdge = min(local, box.zw - local);
         float radius = max(max(corners.x, corners.y), max(corners.z, corners.w));
-        if (min(minEdge.x, minEdge.y) >= 0.5 && max(minEdge.x, minEdge.y) >= radius) {
+        if (min(minEdge.x, minEdge.y) >= max(style.z, 0.5) + max(style.x, 0.0) && max(minEdge.x, minEdge.y) >= radius) {
             color = ink;
             return;
         }
@@ -286,8 +288,10 @@ void main() {
         }
     } else if (style.y == 5.0) {
         col = ink * clamp(0.5 - stroke(pixel), 0.0, 1.0);
+#ifdef FULL_SHADER
     } else if (style.y == 6.0) {
         col = ink * triangleCov(pixel, corners.xy, corners.zw, source.xy, uint(style.x + 0.5));
+#endif
     } else if (style.y == 7.0) {
         vec2 pos = clamp(local * source.zw / box.zw, vec2(0.5), source.zw - 0.5);
         vec2 uv = (source.xy + pos) / vec2(textureSize(preview, 0));
@@ -298,6 +302,7 @@ void main() {
         // Offscreen FBO layer composite: exact 1:1 premultiplied texel at current pixel.
         vec4 rgba = texelFetch(preview, ivec2(gl_FragCoord.xy), 0);
         col = rgba * ink.a * clamp(0.5 - roundedBox(local), 0.0, 1.0);
+#ifdef FULL_SHADER
     } else if (style.y == 10.0) {
         float soft = max(style.z, 0.5);
         if (source.w > 0.5) {
@@ -323,6 +328,7 @@ void main() {
             float t = clamp(local.y / max(box.w, 1.0), 0.0, 1.0);
             col = mix(ink, edge, t) * (ring * dashCov(arc.x, arc.y, source.xyz));
         }
+#endif
     } else {
         float soft = max(style.z, 0.5);
         float d = roundedBox(local);
@@ -333,13 +339,13 @@ void main() {
         }
     }
 
-    float mask = 1.0;
+    float mask = opacity;
+#ifdef FULL_SHADER
     if ((instFade.x | instFade.y | instFade.w) != 0u) {
         mask *= evalClipMask(pixel, clipRect, instFade);
     }
     if (spatialId != 0u) {
         uint cur = spatialId;
-        mask *= spatial_nodes[cur].opacity;
         for (int step = 0; step < 4; step++) {
             SpatialNode sn = spatial_nodes[cur];
             if ((sn.fade.x | sn.fade.y | sn.fade.w) != 0u) {
@@ -350,5 +356,6 @@ void main() {
             cur = parent;
         }
     }
+#endif
     color = col * mask;
 }

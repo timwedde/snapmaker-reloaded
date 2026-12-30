@@ -99,9 +99,14 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .child(spacer())
                 .child(dot(if active { dot_rgb } else { 0x8d8c84 })),
         );
-        cat_list = cat_list.child(tap(item, format!("setcat-{i}"), move |s| {
-            s.settings_cat = i;
-        }));
+        cat_list = cat_list.child(
+            item.key(format!("setcat-{i}"))
+                .role("button")
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    s.settings_cat = i;
+                    tx.motion_curve(Curve::tween(0.15, TE_EASE));
+                }),
+        );
     }
 
     let mut rows = col()

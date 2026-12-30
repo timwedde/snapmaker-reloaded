@@ -1095,5 +1095,22 @@ mod tests {
         rt.touch(2, rune::TouchPhase::Ended, 200., 610., 0.15);
         rt.frame(0.016);
         assert!(rt.state.hold.is_none());
+
+        rt.update(|s, tx| {
+            s.page = 4;
+            tx.instant();
+        });
+        rt.frame(0.016);
+        rt.touch(4, rune::TouchPhase::Started, 150., 170., 0.3);
+        rt.frame(0.016);
+        rt.touch(4, rune::TouchPhase::Ended, 150., 170., 0.32);
+        let mut layered = false;
+        for _ in 0..12 {
+            rt.frame(0.016);
+            assert_eq!(unsupported(&rt.instances), 0, "Settings transition");
+            layered |= rt.instances.iter().any(|i| i.kind() == Some(Kind::Layer));
+        }
+        assert_eq!(rt.state.settings_cat, 1);
+        assert!(layered, "exercise the offscreen compositing path");
     }
 }
