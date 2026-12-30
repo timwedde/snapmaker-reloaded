@@ -8,6 +8,7 @@ use rune::{App, AppSpec, Curve, Easing, Pixels, Tx};
 #[cfg(feature = "machine")]
 use std::sync::{Arc, Mutex};
 use std::{
+    collections::BTreeSet,
     path::PathBuf,
     sync::mpsc::{self, Receiver},
     time::{Duration, Instant},
@@ -125,29 +126,16 @@ fn downscale_rgba(w: u32, h: u32, src: &[u8], max_w: u32, max_h: u32) -> (u32, u
     (dw, dh, dst)
 }
 
-fn decode_tile(info: Info) -> TileRaw {
-    let thumb = info.thumbnail.and_then(|png| {
-        let dec = rune_codecs::png::decode_rgba8(
-            &png,
-            rune_codecs::DecodeLimits {
-                max_width: 2048,
-                max_height: 2048,
-                ..Default::default()
-            },
-        )
-        .ok()?;
-        Some(downscale_rgba(
-            dec.info.width,
-            dec.info.height,
-            &dec.pixels,
-            144,
-            96,
-        ))
-    });
-    TileRaw {
-        seconds: info.seconds,
-        material: info.material,
-        thumb,
+impl Preview {
+    fn tile(&self) -> TileRaw {
+        TileRaw {
+            seconds: self.info.seconds,
+            material: self.info.material.clone(),
+            thumb: self
+                .image
+                .as_ref()
+                .map(|img| downscale_rgba(img.info.width, img.info.height, &img.pixels, 144, 96)),
+        }
     }
 }
 
@@ -166,36 +154,67 @@ impl TilePreview {
     }
 }
 
-type TileBatch = (u64, Vec<(usize, PathBuf)>);
-type TileResult = (u64, usize, TileRaw);
+struct TileBatch {
+    generation: u64,
+    files: Vec<(usize, PathBuf)>,
+    folders: Vec<(usize, PathBuf)>,
+    first: Option<mpsc::Sender<PreviewResult>>,
+}
+
+enum Tile {
+    File(TileRaw),
+    Folder(Option<usize>),
+}
+type TileResult = (u64, usize, Tile);
 
 fn tile_worker(
     wake: impl Fn() + Send + 'static,
-) -> (mpsc::Sender<TileBatch>, mpsc::Receiver<TileResult>) {
-    let (req_tx, req_rx) = mpsc::channel::<TileBatch>();
-    let (res_tx, res_rx) = mpsc::channel::<TileResult>();
+) -> (mpsc::Sender<TileBatch>, Receiver<TileResult>) {
+    let (tx, rx) = mpsc::channel::<TileBatch>();
+    let (results, tiles) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut pending: Option<TileBatch> = None;
-        'outer: loop {
-            let Some((gen_id, jobs)) = pending.take().or_else(|| req_rx.recv().ok()) else {
-                break;
-            };
-            // Always jump to the newest directory scan if another arrived.
-            let (gen_id, jobs) = req_rx.try_iter().last().unwrap_or((gen_id, jobs));
-            for (idx, path) in jobs {
-                if let Ok(newer) = req_rx.try_recv() {
+        let mut pending = None;
+        while let Some(batch) = pending.take().or_else(|| rx.recv().ok()) {
+            let mut batch = rx.try_iter().last().unwrap_or(batch);
+            let mut last_wake = Instant::now();
+            let files = batch.files.into_iter().map(|(i, p)| (i, p, false));
+            let folders = batch.folders.into_iter().map(|(i, p)| (i, p, true));
+            for (idx, path, folder) in files.chain(folders) {
+                if let Ok(newer) = rx.try_recv() {
                     pending = Some(newer);
-                    continue 'outer;
+                    break;
                 }
-                if let Ok(info) = gcode::inspect(&path) {
-                    if res_tx.send((gen_id, idx, decode_tile(info))).is_ok() {
-                        wake();
+                let first = batch.first.is_some();
+                let tile = if folder {
+                    Tile::Folder(gcode::child_count(&path))
+                } else {
+                    // Reuse the initial selection's PNG and metadata for its thumbnail.
+                    // Explicit taps have a separate worker so they never wait for the grid.
+                    let result = gcode::inspect(&path).map(Preview::decode);
+                    let tile = result.as_ref().ok().map(Preview::tile);
+                    if let Some(reply) = batch.first.take() {
+                        let _ = reply.send(result);
                     }
+                    let Some(tile) = tile else {
+                        if first {
+                            wake();
+                        }
+                        continue;
+                    };
+                    Tile::File(tile)
+                };
+                if results.send((batch.generation, idx, tile)).is_err() {
+                    return;
+                }
+                if first || last_wake.elapsed() >= Duration::from_millis(50) {
+                    wake();
+                    last_wake = Instant::now();
                 }
             }
+            wake();
         }
     });
-    (req_tx, res_rx)
+    (tx, tiles)
 }
 
 type PreviewResult = Result<Preview, String>;
@@ -245,7 +264,7 @@ pub struct State {
     pub tiles: Vec<Option<TilePreview>>,
     pub selected: Option<usize>,
     pub batch_mode: bool,
-    pub batch_sel: Vec<usize>,
+    pub batch_sel: BTreeSet<usize>,
     pub info: Option<Info>,
     pub preview: Pixels,
     pub ratio: Option<f32>,
@@ -374,7 +393,7 @@ impl State {
             tiles: vec![],
             selected: None,
             batch_mode: false,
-            batch_sel: vec![],
+            batch_sel: BTreeSet::new(),
             info: None,
             preview: Pixels::new(),
             ratio: None,
@@ -403,6 +422,12 @@ impl State {
         if self.status.busy {
             return;
         }
+        if matches!(
+            self.osk.as_ref().map(|o| &o.field),
+            Some(OskField::RenameFile(_))
+        ) {
+            self.osk = None;
+        }
         self.usb = usb;
         self.dir = dir;
         self.loading = None;
@@ -428,9 +453,9 @@ impl State {
                 .iter()
                 .enumerate()
                 .map(|(i, e)| {
-                    Some(TilePreview::from_raw(decode_tile(
-                        crate::simulator::example(i, &e.name),
-                    )))
+                    Some(TilePreview::from_raw(
+                        Preview::decode(crate::simulator::example(i, &e.name)).tile(),
+                    ))
                 })
                 .collect();
             self.select(0);
@@ -450,20 +475,26 @@ impl State {
             vec![]
         });
         self.tiles = (0..self.files.len()).map(|_| None).collect();
-        let jobs: Vec<(usize, PathBuf)> = self
-            .files
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| !e.folder && e.path.is_absolute())
-            .take(128)
-            .map(|(i, e)| (i, e.path.clone()))
-            .collect();
-        if !jobs.is_empty() {
-            let _ = self.tile_req.send((self.tile_gen, jobs));
-        }
-        if let Some(first) = self.files.iter().position(|e| !e.folder) {
-            self.select(first);
-        }
+        let paths = |folders: bool| {
+            self.files
+                .iter()
+                .enumerate()
+                .filter(move |(_, e)| e.folder == folders)
+                .map(|(i, e)| (i, e.path.clone()))
+        };
+        let files: Vec<_> = paths(false).take(128).collect();
+        let first = files.first().map(|(i, _)| {
+            let (tx, rx) = mpsc::channel();
+            self.selected = Some(*i);
+            self.loading = Some(rx);
+            tx
+        });
+        let _ = self.tile_req.send(TileBatch {
+            generation: self.tile_gen,
+            files,
+            folders: paths(true).collect(),
+            first,
+        });
     }
     pub fn select(&mut self, i: usize) {
         if self.status.busy {
@@ -499,20 +530,18 @@ impl State {
         }
         self.batch_mode = true;
         self.batch_sel.clear();
-        self.batch_sel.push(i);
+        self.batch_sel.insert(i);
     }
     pub fn toggle_batch_item(&mut self, i: usize) {
         if self.files.get(i).is_none_or(|e| e.folder) {
             return;
         }
-        if let Some(pos) = self.batch_sel.iter().position(|&x| x == i) {
-            self.batch_sel.remove(pos);
-        } else {
-            self.batch_sel.push(i);
+        if !self.batch_sel.insert(i) {
+            self.batch_sel.remove(&i);
         }
     }
     pub fn toggle_batch_all(&mut self) {
-        let all: Vec<usize> = self
+        let all: BTreeSet<usize> = self
             .files
             .iter()
             .enumerate()
@@ -532,10 +561,9 @@ impl State {
         if self.batch_sel.is_empty() {
             return;
         }
-        let mut indices = std::mem::take(&mut self.batch_sel);
-        indices.sort_unstable();
-        indices.dedup();
+        let indices = std::mem::take(&mut self.batch_sel);
         let mut failed = None;
+        let mut changed_on_disk = false;
         for &i in indices.iter().rev() {
             let Some(entry) = self.files.get(i) else {
                 continue;
@@ -549,11 +577,20 @@ impl State {
                     continue;
                 }
             }
+            changed_on_disk |= entry.path.is_absolute();
             self.files.remove(i);
             if i < self.tiles.len() {
                 self.tiles.remove(i);
             }
         }
+        if changed_on_disk {
+            self.browse(self.usb, self.dir.clone());
+            if failed.is_some() {
+                self.error = failed;
+            }
+            return;
+        }
+        self.loading = None;
         self.batch_mode = false;
         if let Some(err) = failed {
             self.error = Some(err);
@@ -612,7 +649,12 @@ impl State {
         self.whole_bed = !self.whole_bed;
         self.save_settings();
     }
-    pub fn open_osk(&mut self, field: OskField, label: impl Into<String>, value: impl Into<String>) {
+    pub fn open_osk(
+        &mut self,
+        field: OskField,
+        label: impl Into<String>,
+        value: impl Into<String>,
+    ) {
         self.open_osk_with(field, label, value, false);
     }
     #[allow(dead_code)]
@@ -661,7 +703,8 @@ impl State {
         let Some(entry) = self.files.get(i).cloned() else {
             return;
         };
-        if raw_name.contains('/') || raw_name.contains('\\') || raw_name == "." || raw_name == ".." {
+        if raw_name.contains('/') || raw_name.contains('\\') || raw_name == "." || raw_name == ".."
+        {
             self.error = Some("Invalid filename.".into());
             return;
         }
@@ -726,13 +769,21 @@ impl State {
                             .into(),
                     );
                 } else {
-                    let limited = self.info.as_ref().and_then(|i| i.bed).is_some_and(|t| t > 80);
+                    let limited = self
+                        .info
+                        .as_ref()
+                        .and_then(|i| i.bed)
+                        .is_some_and(|t| t > 80);
                     let whole = if limited { false } else { self.whole_bed };
                     self.start_job(whole);
                 }
             }
             HoldAction::PrintAgain => {
-                let limited = self.info.as_ref().and_then(|i| i.bed).is_some_and(|t| t > 80);
+                let limited = self
+                    .info
+                    .as_ref()
+                    .and_then(|i| i.bed)
+                    .is_some_and(|t| t > 80);
                 let whole = if limited { false } else { self.whole_bed };
                 self.send(Command::Finish);
                 self.start_job(whole);
@@ -867,13 +918,15 @@ impl State {
                 tx.wake_after(Duration::from_millis(250));
             }
         }
-        while let Ok((gen_id, idx, raw)) = self.tile_rx.try_recv() {
-            if gen_id == self.tile_gen
-                && let Some(slot) = self.tiles.get_mut(idx)
-            {
-                *slot = Some(TilePreview::from_raw(raw));
-                dirty = true;
+        while let Ok((generation, idx, tile)) = self.tile_rx.try_recv() {
+            if generation != self.tile_gen || idx >= self.files.len() {
+                continue;
             }
+            match tile {
+                Tile::File(raw) => self.tiles[idx] = Some(TilePreview::from_raw(raw)),
+                Tile::Folder(count) => self.files[idx].children = count,
+            }
+            dirty |= self.page == 0 && self.status.phase == Phase::Idle;
         }
         if let Some(rx) = &self.loading {
             match rx.try_recv() {
@@ -900,6 +953,15 @@ impl State {
         #[cfg(feature = "machine")]
         {
             let next = self.updates.lock().unwrap();
+            // Keep raw sensor readings current, including across safety thresholds.
+            // Idle pages that do not display them need no commit for sensor noise.
+            if self.status.phase == Phase::Idle
+                && !self.setup
+                && self.page != 1
+                && self.modal.is_none()
+            {
+                self.status.actual = next.actual;
+            }
             if self.status != *next {
                 if !next.connected {
                     self.modal = None;
@@ -1020,22 +1082,23 @@ mod tests {
             instances
                 .iter()
                 .filter(|item| {
-                    item.spatial_id() != 0 || !matches!(
-                        item.kind(),
-                        Some(
-                            Kind::Rect
-                                | Kind::Shadow
-                                | Kind::Glyph
-                                | Kind::Inset
-                                | Kind::Gradient
-                                | Kind::Segment
-                                | Kind::Triangle
-                                | Kind::Image
-                                | Kind::Layer
-                                | Kind::LayerEnd
-                                | Kind::Dashed
+                    item.spatial_id() != 0
+                        || !matches!(
+                            item.kind(),
+                            Some(
+                                Kind::Rect
+                                    | Kind::Shadow
+                                    | Kind::Glyph
+                                    | Kind::Inset
+                                    | Kind::Gradient
+                                    | Kind::Segment
+                                    | Kind::Triangle
+                                    | Kind::Image
+                                    | Kind::Layer
+                                    | Kind::LayerEnd
+                                    | Kind::Dashed
+                            )
                         )
-                    )
                 })
                 .count()
         };
@@ -1054,7 +1117,10 @@ mod tests {
             });
             rt.frame(0.016);
             let bad = unsupported(&rt.instances);
-            assert_eq!(bad, 0, "screen {name} emitted {bad} unsupported GLES instances");
+            assert_eq!(
+                bad, 0,
+                "screen {name} emitted {bad} unsupported GLES instances"
+            );
         }
 
         // Verify mid-flight keycap press_offset & animated progress bar stay GLES-safe.
@@ -1073,10 +1139,18 @@ mod tests {
         });
         rt.touch(1, rune::TouchPhase::Started, 120., 660., 0.02);
         rt.frame(0.05);
-        assert_eq!(unsupported(&rt.instances), 0, "mid-animation frame emitted unsupported GLES instances");
+        assert_eq!(
+            unsupported(&rt.instances),
+            0,
+            "mid-animation frame emitted unsupported GLES instances"
+        );
         rt.touch(1, rune::TouchPhase::Ended, 120., 660., 0.06);
         rt.frame(0.016);
-        assert_eq!(unsupported(&rt.instances), 0, "tapping into modal emitted unsupported GLES instances");
+        assert_eq!(
+            unsupported(&rt.instances),
+            0,
+            "tapping into modal emitted unsupported GLES instances"
+        );
         rt.update(|s, tx| {
             s.modal = None;
             tx.instant();
