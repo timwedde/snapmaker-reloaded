@@ -453,7 +453,8 @@ pub(super) fn hold_key(
     enabled: bool,
 ) -> El {
     let done = s.hold_completed(action);
-    let (_, _, _, ink, sub_ink) = style.colors(t, enabled || done);
+    let lit = enabled || (done && action != HoldAction::Home);
+    let (_, _, _, ink, sub_ink) = style.colors(t, lit);
     let progress = if done {
         1.
     } else if enabled {
@@ -513,7 +514,7 @@ pub(super) fn hold_key(
     }
     let face = face.child(content);
 
-    let box_el = key_box(t, w, h, style, enabled || done, face).key(id.into()).role("button");
+    let box_el = key_box(t, w, h, style, lit, face).key(id.into()).role("button");
     // Keep the Home face steady during a jog, but never start a hold while moving.
     if enabled && !(action == HoldAction::Home && s.status.busy) {
         box_el

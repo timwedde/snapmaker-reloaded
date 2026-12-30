@@ -82,7 +82,11 @@ impl Simulation {
         }
         match cmd {
             Light(level) => s.brightness = Some(level),
-            Home => s.xyz = Some([0.; 3]),
+            Home => {
+                s.xyz = Some([0.; 3]);
+                s.busy = true;
+                self.schedule(1500);
+            }
             Jog {
                 delta,
                 speed,

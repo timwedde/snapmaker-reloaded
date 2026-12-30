@@ -377,6 +377,7 @@ pub struct State {
     pub selector_preview: Option<(Selector, usize)>,
     pub pending_light: Option<u8>,
     restore_light: bool,
+    pub homing: bool,
     active_jog: Option<Jog>,
     jogs: VecDeque<Jog>,
     pub setup: bool,
@@ -558,6 +559,7 @@ impl State {
             selector_preview: None,
             pending_light: None,
             restore_light: true,
+            homing: false,
             active_jog: None,
             jogs: VecDeque::new(),
             setup: false,
@@ -1048,6 +1050,7 @@ impl State {
             HoldAction::Home => {
                 if self.status.ready() {
                     self.send(Command::Home);
+                    self.homing = self.status.busy;
                 }
             }
             HoldAction::DeleteSelected => self.delete_selected_files(),
@@ -1435,6 +1438,9 @@ impl State {
                 dirty = true;
                 telemetry_changed = true;
             }
+        }
+        if !self.status.busy || !self.status.connected {
+            self.homing = false;
         }
         let jog_changed = self.poll_jogs(tx) || self.renew_jog(tx, false);
         dirty |= jog_changed;
@@ -1887,6 +1893,11 @@ mod tests {
         rt.state.completed_hold.as_mut().unwrap().1 -= HOLD_FEEDBACK;
         rt.frame(0.016);
         assert!(!rt.state.hold_completed(HoldAction::Home));
+        assert!(rt.state.homing);
+        rt.touch(3, rune::TouchPhase::Started, 200., 58., 0.26);
+        rt.frame(0.016);
+        assert!(rt.state.hold.is_none());
+        rt.touch(3, rune::TouchPhase::Ended, 200., 58., 0.27);
 
         rt.update(|s, tx| {
             s.page = 4;

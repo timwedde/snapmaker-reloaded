@@ -39,7 +39,9 @@ pub(super) fn movement(s: &State, t: Theme, h: f32) -> El {
             t,
             "hold-home",
             HoldAction::Home,
-            if homed {
+            if s.homing {
+                "HOMING…"
+            } else if homed {
                 "HOLD TO RE-HOME"
             } else {
                 "HOLD TO HOME"
@@ -53,7 +55,7 @@ pub(super) fn movement(s: &State, t: Theme, h: f32) -> El {
             } else {
                 KeyStyle::Blue
             },
-            s.status.connected && !s.status.read_only,
+            s.status.connected && !s.status.read_only && !s.homing,
         ))
         .child(
             oled(t, left_w, oled_h)
