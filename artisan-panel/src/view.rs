@@ -3,6 +3,8 @@ mod controls;
 mod dialogs;
 mod keyboard;
 mod printing;
+mod selector;
+use selector::selector;
 mod settings;
 #[cfg(feature = "machine")]
 mod update;

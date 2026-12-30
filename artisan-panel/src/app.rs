@@ -14,6 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod hold_jog;
+
 pub const MONO_BOLD: &[u8] = include_bytes!("../assets/IBMPlexMono-Bold.ttf");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -345,6 +347,7 @@ fn list_files((usb, dir): (bool, PathBuf)) -> Result<Vec<Entry>, String> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Selector {
+    JogMode,
     Light,
     Jog(usize),
     Theme,
@@ -368,6 +371,9 @@ pub struct State {
     pub machine_name: String,
     pub tool: usize,
     pub step: usize,
+    pub hold_mode: bool,
+    pub hold_speed: usize,
+    continuous: Option<hold_jog::Continuous>,
     pub jog_speed: [u16; 2],
     pub z_step: usize,
     pub whole_bed: bool,
@@ -549,6 +555,9 @@ impl State {
             machine_name: saved.machine_name,
             tool: 0,
             step: 2,
+            hold_mode: false,
+            hold_speed: 1,
+            continuous: None,
             jog_speed: saved.jog_speed,
             z_step: 0,
             whole_bed: false,
@@ -842,6 +851,11 @@ impl State {
     }
     pub fn apply_selector(&mut self, kind: Selector, index: usize) {
         match kind {
+            Selector::JogMode => {
+                if self.jog_configurable() {
+                    self.hold_mode = index == 1;
+                }
+            }
             Selector::Theme => self.set_dark(index == 1),
             Selector::Jog(group) => {
                 self.set_jog_speed(group, crate::machine::JOG_SPEEDS[group][index])
@@ -1089,10 +1103,13 @@ impl State {
             && st.error.is_none()
             && self.error.is_none()
             && self.hold.is_none()
-            && (!st.busy || self.active_jog.is_some())
+            && (!st.busy || self.active_jog.is_some() || self.continuous.is_some())
     }
 
     pub fn jog_button(&self, axis: usize, sign: f32) -> (bool, bool) {
+        if self.hold_mode {
+            return self.continuous_button(axis, sign);
+        }
         let active = self
             .active_jog
             .as_ref()
@@ -1108,7 +1125,7 @@ impl State {
     }
 
     pub fn jog(&mut self, axis: usize, sign: f32, tx: &mut Tx) {
-        if !self.can_jog(axis, sign) {
+        if self.hold_mode || !self.can_jog(axis, sign) {
             return;
         }
         let mm = sign * crate::machine::JOG_STEPS[self.step];
@@ -1131,6 +1148,7 @@ impl State {
 
     pub fn cancel_jogs(&mut self) {
         self.jogs.clear();
+        self.release_continuous();
     }
 
     fn poll_jogs(&mut self, tx: &mut Tx) -> bool {
@@ -1392,7 +1410,7 @@ impl State {
                 telemetry_changed = true;
             }
         }
-        let jog_changed = self.poll_jogs(tx);
+        let jog_changed = self.poll_jogs(tx) || self.renew_jog(tx, false);
         dirty |= jog_changed;
         if self.status.has_light
             && !self.waiting_for_storage

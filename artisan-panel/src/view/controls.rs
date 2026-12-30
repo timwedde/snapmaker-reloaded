@@ -6,10 +6,10 @@ use crate::{
 
 pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
     let homed = s.status.xyz.is_some();
-    let left_w = 420.;
+    let left_w = selector::POSITION_W;
     let right_w = w - left_w - 14.;
-    let step_h = 84.;
-    let oled_h = h - step_h - 14.;
+    let step_h = selector::MODE_H;
+    let oled_h = h - step_h - selector::MODE_H - 28.;
 
     let mut axes = col().w_full().grow(1.).gap(0.);
     for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
@@ -71,36 +71,33 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
                             mono("UNHOMED", 14., 600., t.oled_dim)
                         }),
                 )
-                .child(axes)
-                .child(mono(
-                    if homed {
-                        format!("STEP SIZE · {} MM", JOG_STEPS[s.step])
-                    } else {
-                        "HOLD HOME TO UNLOCK JOG PAD".into()
-                    },
-                    13.,
-                    600.,
-                    t.oled_dim,
-                )),
-        );
+                .child(axes),
+        )
+        .child(selector(s, t, crate::app::Selector::JogMode));
 
-    // Top step bar (0.1, 1, 10, 100 mm)
     let step_w = (right_w - 36.) / 4.;
     let mut step_bar = row().size(right_w, step_h).gap(12.);
     for (i, mm) in JOG_STEPS.into_iter().enumerate() {
+        let (title, selected) = if s.hold_mode {
+            (format!("{}%", crate::machine::HOLD_PERCENT[i]), s.hold_speed)
+        } else {
+            (format!("{mm} mm"), s.step)
+        };
         step_bar = step_bar.child(key_button(
             t,
             format!("step-{i}"),
-            format!("{mm} mm"),
+            title,
             step_w,
             step_h,
-            if i == s.step {
-                KeyStyle::Pressed
-            } else {
-                KeyStyle::Normal
-            },
+            if i == selected { KeyStyle::Pressed } else { KeyStyle::Normal },
             true,
-            move |s| s.step = i,
+            move |s| {
+                if s.hold_mode {
+                    if s.jog_configurable() { s.hold_speed = i; }
+                } else {
+                    s.step = i;
+                }
+            },
         ));
     }
 
@@ -109,22 +106,42 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
         let (enabled, pressed) = s.jog_button(axis, sign);
         let style = if pressed { KeyStyle::Pressed } else { style };
         let (_, _, _, ink, _) = style.colors(t, enabled);
-        key_box(
+        let key = key_box(
             t, pad, pad, style, enabled,
             row().center().child(label(name, 26., 750., ink)),
         )
         .key(format!("jog-{name}"))
-        .role("button")
-        .press_on_down()
-        .on_press(move |s: &mut State, tx: &mut Tx| s.jog(axis, sign, tx))
-        .on_touch(move |s: &mut State, ev: rune::TouchEvent, tx| {
-            match ev.phase {
-                rune::TouchPhase::Started => s.jog(axis, sign, tx),
-                rune::TouchPhase::Cancelled => s.cancel_jogs(),
-                _ => tx.live_only(),
-            }
-            true
-        })
+        .role("button");
+        if s.hold_mode {
+            return key
+                .on_touch(move |s: &mut State, ev: rune::TouchEvent, tx| {
+                    let inside = (0. ..ev.w).contains(&ev.x) && (0. ..ev.h).contains(&ev.y);
+                    match ev.phase {
+                        rune::TouchPhase::Started => s.jog_contact(axis, sign, ev.id, true, tx),
+                        rune::TouchPhase::Cancelled => s.cancel_jogs(),
+                        rune::TouchPhase::Moved if inside => tx.live_only(),
+                        _ => s.jog_contact(axis, sign, ev.id, false, tx),
+                    }
+                    true
+                })
+                .on_drag(move |s: &mut State, d: &mut rune::Drag, tx| {
+                    if d.phase == rune::Phase::Down {
+                        s.jog_contact(axis, sign, u64::MAX, true, tx);
+                    } else if d.phase == rune::Phase::Up || d.x < 0. || d.y < 0. || d.x >= d.w || d.y >= d.h {
+                        s.jog_contact(axis, sign, u64::MAX, false, tx);
+                    }
+                });
+        }
+        key.press_on_down()
+            .on_press(move |s: &mut State, tx: &mut Tx| s.jog(axis, sign, tx))
+            .on_touch(move |s: &mut State, ev: rune::TouchEvent, tx| {
+                match ev.phase {
+                    rune::TouchPhase::Started => s.jog(axis, sign, tx),
+                    rune::TouchPhase::Cancelled => s.cancel_jogs(),
+                    _ => tx.live_only(),
+                }
+                true
+            })
     };
 
     let center_badge = |svg_path: &str| {

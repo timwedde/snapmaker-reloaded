@@ -12,6 +12,7 @@ pub fn jog_speed(delta: [f32; 3], [xy, z]: [u16; 2]) -> u16 {
     }
 }
 
+pub const HOLD_PERCENT: [u32; 4] = [10, 25, 50, 100];
 pub const JOG_STEPS: [f32; 4] = [0.1, 1., 10., 100.];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,7 +89,7 @@ impl Status {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub enum Command {
     #[cfg(feature = "machine")]
     ReviewUpdate,
@@ -100,6 +101,8 @@ pub enum Command {
     CheckController,
     Light(u8),
     Home,
+    #[cfg(feature = "machine")]
+    HoldJog(std::sync::mpsc::Receiver<(std::time::Instant, u8, u16)>),
     Jog {
         expires: std::time::Instant,
         delta: [f32; 3],

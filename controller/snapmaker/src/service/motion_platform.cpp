@@ -327,6 +327,118 @@ err_code_t MotionPlatformService::hmi_cb_move_absoluty(void *obj, sacp_hmi_messa
   return E_SUCCESS;
 }
 
+namespace {
+  // The motion task owns the planner. The normal HMI task can only renew or
+  // close this session, never start a move on its own.
+  struct HoldJog {
+    uint16_t token, feed;
+    uint8_t mask;
+    uint32_t peer;
+    uint8_t channel;
+    uint32_t renewed;
+    bool open;
+
+    bool live(uint32_t now) const { return open && uint32_t(now - renewed) < 120; }
+  };
+  HoldJog hold_jog{};
+
+  void close_hold() {
+    taskENTER_CRITICAL();
+    hold_jog.open = false;
+    taskEXIT_CRITICAL();
+  }
+
+  // 01:39: begin sequence (LE16), direction bits (+X,-X,+Y,-Y,+Z,-Z), mm/min (LE16).
+  err_code_t hold_update(void *, sacp_hmi_message_t *msg) {
+    if (msg->length != 5)
+      return host_hmi.send_ack(msg, E_PARAM);
+    const uint16_t token = msg->data[0] | (msg->data[1] << 8);
+    const uint8_t mask = msg->data[2];
+    const uint16_t feed = msg->data[3] | (msg->data[4] << 8);
+    const bool valid = !(mask & 0xC0) && !(mask & (mask >> 1) & 0x15)
+      && (mask ? feed >= 180 && feed <= ((mask & 0x30) ? 80 : 200) * 60 : !feed);
+    taskENTER_CRITICAL();
+    const uint32_t now = millis();
+    const bool accepted = hold_jog.live(now) && token == hold_jog.token
+      && hold_jog.peer == msg->peer && hold_jog.channel == msg->ch;
+    if (accepted) {
+      hold_jog.open = valid && mask;
+      hold_jog.mask = mask;
+      hold_jog.feed = feed;
+      hold_jog.renewed = now;
+    }
+    taskEXIT_CRITICAL();
+    return host_hmi.send_ack(msg, !valid ? E_PARAM : accepted ? E_SUCCESS : E_INVALID_STATE);
+  }
+
+  bool hold_allowed(MotionPlatformService *motion) {
+    return smprinter.get_sys_status() == SYSTEM_STATUS_IDLE && system_svc.allow_moving()
+      && smprinter.get_toolhead_type() == TH_TYPE_3DP && motion->is_all_axes_homed() && motion->get_active_coordinate_system() == -1
+      && soft_endstop.enabled();
+  }
+
+  err_code_t hold_begin(void *obj, sacp_hmi_message_t *msg) {
+    auto motion = static_cast<MotionPlatformService *>(obj);
+    if (msg->length || !hold_allowed(motion) || planner.busy())
+      return host_hmi.send_ack(msg, E_INVALID_STATE);
+
+    // Arm without moving. No motion until a fresh contact update echoes the token.
+    taskENTER_CRITICAL();
+    hold_jog = {uint16_t(msg->seq), 0, 0, msg->peer, msg->ch, millis(), true};
+    taskEXIT_CRITICAL();
+    msg->data[0] = E_SUCCESS;
+    msg->data[1] = msg->seq;
+    msg->data[2] = msg->seq >> 8;
+    msg->length = 3;
+    if (host_hmi.send_ack(msg) != E_SUCCESS) {
+      close_hold();
+      return E_FAILURE;
+    }
+    while (hold_allowed(motion)) {
+      taskENTER_CRITICAL();
+      const HoldJog jog = hold_jog;
+      taskEXIT_CRITICAL();
+      if (!jog.live(millis()) || ((jog.mask & 0x20) && bedlevel_svc.get_z_drop_limit_status()))
+        break;
+
+      // Feed short contiguous lines with enough lookahead for acceleration.
+      // On release the finite tail already has a planned deceleration to rest.
+      const float speed = jog.feed / 60.0f;
+      const uint8_t depth = (jog.mask & 0x30) ? 3 + jog.feed / 1200 : 3 + jog.feed / 3000;
+      if (!jog.mask || planner.movesplanned() >= depth || !planner.moves_free()) {
+        idle();
+        vTaskDelay(1);
+        continue;
+      }
+
+      const uint8_t axes = (jog.mask & 3 ? 1 : 0) | (jog.mask & 12 ? 2 : 0) | (jog.mask & 48 ? 4 : 0);
+      const int count = !!(axes & 1) + !!(axes & 2) + !!(axes & 4);
+      const float step = fmaxf(0.1f, speed * 0.016f / sqrtf(count));
+      xyze_pos_t target = current_position;
+      for (uint8_t i = 0; i < 3; ++i) {
+        const int dir = (jog.mask >> (2 * i)) & 3;
+        target[i] += dir == 1 ? step : dir == 2 ? -step : 0;
+      }
+      const xyze_pos_t requested = target;
+      apply_motion_limits(target);
+      // Stop the entire vector at an edge, never slide along it.
+      if (target.x != requested.x || target.y != requested.y || target.z != requested.z)
+        break;
+      if (!planner.buffer_line(target, speed, active_extruder, 0, axes))
+        break;
+      current_position = target;
+    }
+    close_hold();
+    planner.synchronize();
+    msg->cmd_id = SACP_CMD_ID_GLOABL_NOTIFY_MOVE_ABSOLUTELY;
+    msg->attr &= ~SACP_CB_ATTR_ACK;
+    msg->length = MotionPlatformService::hmi_cb_publish_coordinate_info(obj, msg->data);
+    uint8_t reply[8];
+    uint16_t length = sizeof(reply);
+    return host_hmi.send_sync(msg, reply, &length);
+  }
+}
+
 enum MotionSACPHomeAxis {
   SACP_HOME_ALL,
   SACP_HOME_X,
@@ -689,6 +801,11 @@ void MotionPlatformService::init() {
 
   host_hmi.register_callback(SACP_CMD_SET_GLOBAL_REQ, SACP_CMD_ID_GLOBAL_REQ_IDLE_JOG,
             (void *)this, hmi_cb_move_absoluty, SACP_CB_ATTR_BLOCKED_WITH_MOTION);
+
+  host_hmi.register_callback(SACP_CMD_SET_GLOBAL_REQ, SACP_CMD_ID_GLOBAL_HOLD_BEGIN,
+            (void *)this, hold_begin, SACP_CB_ATTR_BLOCKED_WITH_MOTION);
+  host_hmi.register_callback(SACP_CMD_SET_GLOBAL_REQ, SACP_CMD_ID_GLOBAL_HOLD_UPDATE,
+            (void *)this, hold_update);
 
   host_hmi.register_callback(SACP_CMD_SET_GLOBAL_REQ, SACP_CMD_ID_GLOABL_REQ_HOME,
             (void *)this, hmi_cb_request_home, SACP_CB_ATTR_BLOCKED_WITH_MOTION);
@@ -1545,6 +1662,7 @@ void MotionPlatformService::run() {
 
 
 void MotionPlatformService::do_quickstop() {
+  close_hold();
   // quickstop_stepper();
   planner.quick_stop();
   #if MB_SNAPMAKER

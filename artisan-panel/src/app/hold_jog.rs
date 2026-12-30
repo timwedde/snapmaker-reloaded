@@ -1,0 +1,213 @@
+use super::*;
+use crate::machine::HOLD_PERCENT;
+
+const RENEW: Duration = Duration::from_millis(32);
+
+pub(super) struct Continuous {
+    fingers: [Option<u64>; 6],
+    last: Instant,
+    #[cfg(feature = "machine")]
+    updates: mpsc::Sender<(Instant, u8, u16)>,
+}
+
+fn button(axis: usize, sign: f32) -> usize {
+    2 * axis + usize::from(sign < 0.)
+}
+
+impl Continuous {
+    fn mask(&self) -> u8 {
+        self.fingers.iter().enumerate().fold(
+            0,
+            |mask, (i, id)| {
+                if id.is_some() { mask | (1 << i) } else { mask }
+            },
+        )
+    }
+
+    fn direction(&self) -> [f32; 3] {
+        std::array::from_fn(|i| {
+            if self.fingers[2 * i].is_some() {
+                1.
+            } else if self.fingers[2 * i + 1].is_some() {
+                -1.
+            } else {
+                0.
+            }
+        })
+    }
+}
+
+impl State {
+    pub fn jog_configurable(&self) -> bool {
+        !self.status.busy
+            && self.jogs.is_empty()
+            && self.continuous.is_none()
+            && self.hold.is_none()
+    }
+
+    pub(super) fn continuous_button(&self, axis: usize, sign: f32) -> (bool, bool) {
+        let i = button(axis, sign);
+        let pressed = |idx: usize| {
+            self.continuous
+                .as_ref()
+                .is_some_and(|c| c.fingers[idx].is_some())
+        };
+        (self.jog_ready() && !pressed(i ^ 1), pressed(i))
+    }
+
+    pub fn jog_contact(&mut self, axis: usize, sign: f32, id: u64, down: bool, tx: &mut Tx) {
+        let i = button(axis, sign);
+        if down {
+            if !self.hold_mode || self.continuous_button(axis, sign) != (true, false) {
+                return;
+            }
+            if self.continuous.is_none() {
+                #[cfg(feature = "machine")]
+                let (updates, rx) = mpsc::channel();
+                #[cfg(feature = "machine")]
+                self.send(Command::HoldJog(rx));
+                #[cfg(not(feature = "machine"))]
+                {
+                    self.status.busy = true;
+                }
+                if !self.status.busy {
+                    return;
+                }
+                self.continuous = Some(Continuous {
+                    fingers: [None; 6],
+                    last: Instant::now(),
+                    #[cfg(feature = "machine")]
+                    updates,
+                });
+            }
+        }
+        let Some(c) = &mut self.continuous else {
+            return;
+        };
+        if !down && c.fingers[i] != Some(id) {
+            return;
+        }
+        c.fingers[i] = down.then_some(id);
+        if c.mask() == 0 {
+            self.release_continuous();
+        } else {
+            self.renew_jog(tx, true);
+        }
+        tx.instant();
+    }
+
+    pub(super) fn release_continuous(&mut self) {
+        // Dropping the sole sender is a stop, even during UART preflight.
+        if self.continuous.take().is_some() {
+            #[cfg(not(feature = "machine"))]
+            {
+                self.status.busy = false;
+            }
+        }
+    }
+
+    pub(super) fn renew_jog(&mut self, tx: &mut Tx, changed: bool) -> bool {
+        if self.continuous.is_none() {
+            return false;
+        }
+        if !self.status.busy || !self.jog_ready() {
+            self.release_continuous();
+            return true;
+        }
+        let c = self.continuous.as_mut().unwrap();
+        let elapsed = c.last.elapsed();
+        if elapsed >= Duration::from_millis(100) {
+            self.release_continuous();
+            return true;
+        }
+        if !changed && elapsed < RENEW {
+            tx.wake_after(RENEW - elapsed);
+            return false;
+        }
+        let dir = c.direction();
+        let feed = (u32::from(crate::machine::jog_speed(dir, self.jog_speed))
+            * 60
+            * HOLD_PERCENT[self.hold_speed]
+            / 100) as u16;
+        c.last = Instant::now();
+        tx.wake_after(RENEW);
+        #[cfg(feature = "machine")]
+        {
+            if c.updates.send((c.last, c.mask(), feed)).is_err() {
+                self.release_continuous();
+                return true;
+            }
+            changed
+        }
+        #[cfg(not(feature = "machine"))]
+        {
+            let travel = elapsed.as_secs_f32() * f32::from(feed)
+                / 60.
+                / (c.mask().count_ones() as f32).sqrt();
+            if let Some(xyz) = &mut self.status.xyz {
+                let target = std::array::from_fn(|i| xyz[i] + dir[i] * travel);
+                if target.iter().any(|v| !(0. ..=400.).contains(v)) {
+                    self.release_continuous();
+                } else {
+                    *xyz = target;
+                }
+            }
+            true
+        }
+    }
+}
+
+#[cfg(all(test, not(feature = "machine")))]
+#[test]
+fn continuous_contacts_release_independently_and_cannot_restart_after_cancel() {
+    use rune::{Env, Runtime, TouchPhase::*};
+    let mut s = State::new();
+    s.page = 2;
+    let mut rt = Runtime::new(s, view::view, (1280., 800.), Env::new(true, 1.));
+    rt.poll = Some(State::poll);
+    rt.frame(0.);
+    let mut time = 0.;
+    let mut touch = |rt: &mut Runtime<State>, id, phase, x, y| {
+        time += 0.01;
+        rt.touch(id, phase, x, y, time);
+        rt.frame(0.01);
+    };
+    touch(&mut rt, 0, Started, 310., 625.);
+    touch(&mut rt, 0, Ended, 310., 625.);
+    assert!(rt.state.hold_mode);
+    touch(&mut rt, 1, Started, 892., 397.);
+    assert!(!rt.state.status.busy);
+    touch(&mut rt, 1, Ended, 892., 397.);
+    rt.update(|s, t| {
+        s.status.xyz = Some([100.; 3]);
+        t.instant();
+    });
+    rt.frame(0.);
+    touch(&mut rt, 2, Started, 892., 397.);
+    touch(&mut rt, 3, Started, 1090., 263.);
+    assert_eq!(
+        rt.state.continuous.as_ref().unwrap().direction(),
+        [1., 0., 1.]
+    );
+    rt.state.continuous.as_mut().unwrap().last -= Duration::from_millis(40);
+    rt.frame(0.04);
+    let [x, y, z] = rt.state.status.xyz.unwrap();
+    assert!(x > 100. && z > 100. && y == 100.);
+    touch(&mut rt, 2, Ended, 892., 397.);
+    assert_eq!(
+        rt.state.continuous.as_ref().unwrap().direction(),
+        [0., 0., 1.]
+    );
+    touch(&mut rt, 3, Moved, 900., 610.);
+    assert!(!rt.state.status.busy);
+    touch(&mut rt, 3, Moved, 1090., 263.);
+    assert!(rt.state.continuous.is_none());
+    touch(&mut rt, 3, Ended, 1090., 263.);
+    touch(&mut rt, 4, Started, 892., 397.);
+    touch(&mut rt, 4, Cancelled, 892., 397.);
+    assert!(!rt.state.status.busy);
+    touch(&mut rt, 5, Started, 892., 397.);
+    rt.state.continuous.as_mut().unwrap().last -= Duration::from_millis(120);
+    rt.frame(0.12);
+    assert!(!rt.state.status.busy);
+}

@@ -186,7 +186,7 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
         };
         if !matches!(
             command,
-            Command::Stop | Command::Pause | Command::Jog { .. }
+            Command::Stop | Command::Pause | Command::Jog { .. } | Command::HoldJog(_)
         ) {
             s.refresh_if_due();
         }
@@ -431,6 +431,80 @@ impl Session<'_> {
         crate::calibration::execute(self, command)
     }
 
+    fn jog_position(&mut self) -> Result<[f32; 3], String> {
+        if self.status.phase != Idle || self.job.is_some() {
+            return Err("Idle machine required".into());
+        }
+        self.verify_hardware()?;
+        self.check_recovery()?;
+        let xyz = self.position()?.ok_or("Home before moving")?;
+        self.safe()?;
+        if !matches!(self.state, Some((0, _, t)) if t.elapsed() < Duration::from_secs(1)) {
+            return Err("Fresh idle state required".into());
+        }
+        Ok(xyz)
+    }
+
+    fn hold_jog(&mut self, updates: Receiver<(Instant, u8, u16)>) -> Result<(), String> {
+        self.jog_position()?;
+        let arm = self.request(1, 0x38, &[])?;
+        let &[0, lo, hi] = arm.as_slice() else {
+            return Err(format!(
+                "Hold jog refused ({arm:?}). Check controller firmware."
+            ));
+        };
+        let mut last_position = Instant::now();
+        let mut last_input = Instant::now();
+        loop {
+            if self.events.iter().any(|e| (e.set, e.id) == (1, 0x33)) {
+                break;
+            }
+            // Never manufacture a heartbeat on the UART thread. Drain to the
+            // latest UI contact, and give release priority over queued updates.
+            let mut latest = None;
+            let mut stop = self.safe().is_err()
+                || !matches!(self.state, Some((0, _, t)) if t.elapsed() < Duration::from_secs(1));
+            while !stop {
+                match updates.try_recv() {
+                    Ok(input) => latest = Some(input),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => stop = true,
+                }
+            }
+            if let Some((at, _, _)) = latest {
+                last_input = at;
+            }
+            stop |= last_input.elapsed() >= Duration::from_millis(90);
+            if !stop && latest.is_none() {
+                self.receive(Duration::from_millis(3))?;
+                continue;
+            }
+            let (_, mask, feed) = latest.filter(|_| !stop).unwrap_or((last_input, 0, 0));
+            let [a, b] = feed.to_le_bytes();
+            let reply = self.request(1, 0x39, &[lo, hi, mask, a, b])?;
+            // E_INVALID_STATE also occurs when we reach an edge during an update.
+            if reply == [13] {
+                break;
+            }
+            accepted(&reply)?;
+            if stop {
+                break;
+            }
+            if last_position.elapsed() >= Duration::from_millis(120) {
+                self.position()?.ok_or("Lost homing during jog")?;
+                self.publish();
+                last_position = Instant::now();
+            }
+        }
+        let done = self.wait(1, 0x33, Duration::from_secs(3))?;
+        self.safe()?;
+        let finished = telemetry::coordinates(&done)?;
+        if finished.is_none() || self.position()? != finished {
+            return Err("Hold jog readback mismatch".into());
+        }
+        Ok(())
+    }
+
     fn execute(&mut self, command: Command) -> Result<(), String> {
         if self.status.read_only {
             return Err("Machine controls locked. Check controller firmware and faults.".into());
@@ -454,6 +528,7 @@ impl Session<'_> {
                 self.status.brightness = Some(level);
             }
             Home => self.home()?,
+            HoldJog(updates) => self.hold_jog(updates)?,
             Jog {
                 delta,
                 speed,
@@ -468,16 +543,7 @@ impl Session<'_> {
                 {
                     return Err("Invalid jog step or speed".into());
                 }
-                if self.status.phase != Idle || self.job.is_some() {
-                    return Err("Idle machine required".into());
-                }
-                self.verify_hardware()?;
-                self.check_recovery()?;
-                let xyz = self.position()?.ok_or("Home before moving")?;
-                self.safe()?;
-                if !matches!(self.state, Some((0, _, t)) if t.elapsed() < Duration::from_secs(1)) {
-                    return Err("Fresh idle state required".into());
-                }
+                let xyz = self.jog_position()?;
                 let mut data = vec![axes as u8];
                 for (axis, mm) in delta.into_iter().enumerate() {
                     if mm != 0. {
