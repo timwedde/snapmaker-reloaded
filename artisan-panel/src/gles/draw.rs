@@ -147,7 +147,14 @@ impl Painter {
                 if item.spatial_id() != 0
                     || !matches!(
                         item.kind(),
-                        Some(Kind::Rect | Kind::Glyph | Kind::Segment | Kind::Image)
+                        Some(
+                            Kind::Rect
+                                | Kind::Shadow
+                                | Kind::Glyph
+                                | Kind::Segment
+                                | Kind::Triangle
+                                | Kind::Image
+                        )
                     )
                 {
                     return Err(format!("Unsupported panel instance: {item:?}"));
@@ -230,10 +237,10 @@ struct Bounds(f32, f32, f32, f32);
 fn bounds(item: &Instance) -> Option<Bounds> {
     let [x, y, w, h] = item.rect;
     let [l, t, r, b] = item.clip;
-    let pad = if item.kind() == Some(Kind::Glyph) {
-        0.
-    } else {
-        1.
+    let pad = match item.kind() {
+        Some(Kind::Glyph) => 0.,
+        Some(Kind::Shadow) => 1. + 3. * item.params[2],
+        _ => 1.,
     };
     let left = (x - pad).max(l).max(0.);
     let top = (y - pad).max(t).max(0.);

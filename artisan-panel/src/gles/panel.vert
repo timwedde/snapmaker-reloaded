@@ -17,8 +17,9 @@ flat out vec4 source;
 
 void main() {
     vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-    // Expand shapes for fractional edge coverage. Glyphs already include their mask bounds.
-    float pad = params.y == 2.0 ? 0.0 : 1.0;
+    // Expand shapes for fractional edge coverage (and 3σ blur radius for shadows).
+    // Glyphs already include their mask bounds.
+    float pad = params.y == 2.0 ? 0.0 : (params.y == 1.0 ? 1.0 + 3.0 * params.z : 1.0);
     vec2 lo = max(rect.xy - pad, clip.xy);
     vec2 hi = min(rect.xy + rect.zw + pad, clip.zw);
     vec2 pixel = mix(lo, max(lo, hi), corner);

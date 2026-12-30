@@ -852,7 +852,14 @@ mod tests {
                     item.spatial_id() != 0
                         || !matches!(
                             item.kind(),
-                            Some(Kind::Rect | Kind::Glyph | Kind::Segment | Kind::Image)
+                            Some(
+                                Kind::Rect
+                                    | Kind::Shadow
+                                    | Kind::Glyph
+                                    | Kind::Segment
+                                    | Kind::Triangle
+                                    | Kind::Image
+                            )
                         )
                 })
                 .count();
@@ -882,7 +889,14 @@ mod tests {
                 item.spatial_id() != 0
                     || !matches!(
                         item.kind(),
-                        Some(Kind::Rect | Kind::Glyph | Kind::Segment | Kind::Image)
+                        Some(
+                            Kind::Rect
+                                | Kind::Shadow
+                                | Kind::Glyph
+                                | Kind::Segment
+                                | Kind::Triangle
+                                | Kind::Image
+                        )
                     )
             })
             .count();
@@ -890,5 +904,51 @@ mod tests {
             bad_anim, 0,
             "mid-animation frame emitted {bad_anim} unsupported GLES instances"
         );
+        rt.touch(1, rune::TouchPhase::Ended, 120., 660., 0.06);
+        rt.frame(0.016);
+        let bad_modal = rt
+            .instances
+            .iter()
+            .filter(|item| {
+                item.spatial_id() != 0
+                    || !matches!(
+                        item.kind(),
+                        Some(
+                            Kind::Rect
+                                | Kind::Shadow
+                                | Kind::Glyph
+                                | Kind::Segment
+                                | Kind::Triangle
+                                | Kind::Image
+                        )
+                    )
+            })
+            .count();
+        assert_eq!(
+            bad_modal, 0,
+            "tapping into modal emitted {bad_modal} unsupported GLES instances"
+        );
+        rt.update(|s, tx| {
+            s.modal = None;
+            tx.instant();
+        });
+        rt.frame(0.016);
+
+        // Verify hold-to-act registers press ownership on pointer down.
+        rt.update(|s, tx| {
+            s.status.phase = Phase::Idle;
+            s.page = 2;
+            tx.instant();
+        });
+        rt.frame(0.016);
+        rt.touch(2, rune::TouchPhase::Started, 200., 610., 0.10);
+        rt.frame(0.016);
+        assert!(
+            matches!(rt.state.hold, Some((HoldAction::Home, _))),
+            "hold-to-home should activate on pointer down"
+        );
+        rt.touch(2, rune::TouchPhase::Ended, 200., 610., 0.15);
+        rt.frame(0.016);
+        assert!(rt.state.hold.is_none());
     }
 }

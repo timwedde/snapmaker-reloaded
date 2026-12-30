@@ -245,8 +245,14 @@ pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + '
     e.key(key.into())
         .role("button")
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            tx.motion_curve(TE_UI_CURVE);
-            action(s)
+            let before = (s.page, s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
+            action(s);
+            let after = (s.page, s.setup, s.modal.is_some(), s.osk.is_some(), s.dark);
+            if before != after {
+                tx.instant();
+            } else {
+                tx.motion_curve(TE_UI_CURVE);
+            }
         })
 }
 
@@ -299,38 +305,28 @@ pub(super) fn key_box_with(
         f
     };
 
-    if pressed {
-        let drop = (raised_bevel - 2.).clamp(1., 3.);
-        let edge_h = (h - drop).max(1.);
-        let face_h = (edge_h - 2.).max(1.);
-        el().size(w, h)
-            .child(
-                el().absolute(0., drop)
-                    .size(w, edge_h)
-                    .radius(radius)
-                    .fill(c(edge)),
-            )
-            .child(build_face(drop, face_h))
-    } else {
-        let face_h = (h - raised_bevel).max(1.);
-        let mut face_el = build_face(0., face_h);
-        if enabled {
-            let press_drop = (raised_bevel - 2.).clamp(1., 3.);
-            face_el = face_el
-                .group_press()
-                .press_offset(0., press_drop)
-                .press_motion(TE_KEY_DOWN, TE_KEY_UP);
-        }
-        let mut outer = el()
-            .size(w, h)
-            .radius(radius)
-            .fill(c(edge))
-            .child(face_el);
-        if enabled {
-            outer = outer.press_group();
-        }
-        outer
+    let press_drop = (raised_bevel - 2.).clamp(1., 3.);
+    let edge_h = (h - press_drop).max(1.);
+    let face_h = (h - raised_bevel).max(1.);
+    let edge_el = el()
+        .absolute(0., press_drop)
+        .size(w, edge_h)
+        .radius(radius)
+        .fill(c(edge));
+
+    let mut face_el = build_face(if pressed { press_drop } else { 0. }, face_h);
+    if enabled && !pressed {
+        face_el = face_el
+            .group_press()
+            .press_offset(0., press_drop)
+            .press_motion(TE_KEY_DOWN, TE_KEY_UP);
     }
+
+    let mut outer = el().size(w, h).child(edge_el).child(face_el);
+    if enabled && !pressed {
+        outer = outer.press_group();
+    }
+    outer
 }
 
 pub(super) fn key_box(
@@ -488,9 +484,11 @@ pub(super) fn hold_key(
 
     let box_el = key_box(t, w, h, style, enabled, face).key(id.into()).role("button");
     if enabled {
-        box_el.on_pressing_change(move |s: &mut State, down: bool, tx: &mut Tx| {
-            s.set_hold(action, down, tx);
-        })
+        box_el
+            .on_press(|_: &mut State, _: &mut Tx| {})
+            .on_pressing_change(move |s: &mut State, down: bool, tx: &mut Tx| {
+                s.set_hold(action, down, tx);
+            })
     } else {
         box_el
     }

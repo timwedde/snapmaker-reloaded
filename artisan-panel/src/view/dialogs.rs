@@ -12,6 +12,7 @@ fn dialog_shell(t: Theme, w: f32) -> El {
         .radius(22.)
         .fill(c(t.chassis))
         .border(2., c(t.oled_bezel))
+        .shadow(24., 64., c(0x000000).alpha(0.60))
         .on_press(|_: &mut State, _: &mut Tx| {})
 }
 

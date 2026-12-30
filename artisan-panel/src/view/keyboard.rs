@@ -236,6 +236,7 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
             .radius(22.)
             .fill(c(t.chassis))
             .border(2., c(t.oled_bezel))
+            .shadow(20., 60., c(0x000000).alpha(0.60))
             .on_press(|_: &mut State, _: &mut Tx| {})
             .child(row().w_full().gap(12.).child(input_oled).child(clear_btn))
             .child(row0)
