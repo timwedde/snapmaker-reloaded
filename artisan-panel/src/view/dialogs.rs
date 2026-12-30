@@ -441,7 +441,7 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                 KeyStyle::Orange,
                 !over,
                 |s| {
-                    s.bed_temp = s.draft.clamp(50, 80);
+                    s.set_bed_temp(s.draft);
                     s.modal = None;
                 },
             ))

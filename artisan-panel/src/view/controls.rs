@@ -283,7 +283,8 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
                     .radius(4.)
                     .fill(c(0x1d2026))
                     .child(
-                        el().size((card_w - 48.) * pct, 12.)
+                        el().key(format!("fil-bar-{i}"))
+                            .size((card_w - 48.) * pct, 12.)
                             .radius(4.)
                             .fill(c(if a > 180. { ORANGE } else { 0x4b515e })),
                     ),

@@ -1,0 +1,140 @@
+use crate::machine::JOG_SPEEDS;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub dark: bool,
+    pub machine_name: String,
+    pub grid: usize,
+    pub bed_temp: u16,
+    pub jog_speed: [u16; 2],
+    pub whole_bed: bool,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self {
+            dark: false,
+            machine_name: "Artisan A400".into(),
+            grid: 5,
+            bed_temp: 70,
+            jog_speed: [120, 60],
+            whole_bed: true,
+        }
+    }
+}
+
+pub fn path() -> PathBuf {
+    if cfg!(target_os = "android") {
+        return PathBuf::from(if cfg!(feature = "machine") {
+            "/sdcard/Android/data/dev.snapmaker.artisanpanel.machine/files/settings.conf"
+        } else {
+            "/sdcard/Android/data/dev.snapmaker.artisanpanel/files/settings.conf"
+        });
+    }
+    if let Some(p) = std::env::var_os("ARTISAN_SETTINGS") {
+        return PathBuf::from(p);
+    }
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(xdg).join("artisan-panel/settings.conf");
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join(".config/artisan-panel/settings.conf");
+    }
+    PathBuf::from(".artisan-panel.conf")
+}
+
+pub fn load() -> Saved {
+    load_from(&path())
+}
+
+pub fn save(saved: &Saved) {
+    let _ = save_to(&path(), saved);
+}
+
+pub fn load_from(path: &Path) -> Saved {
+    let mut out = Saved::default();
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return out;
+    };
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let v = v.trim();
+        match k.trim() {
+            "dark" => {
+                if let Ok(b) = v.parse() {
+                    out.dark = b;
+                }
+            }
+            "machine_name" => {
+                let clean: String = v.chars().filter(|c| !c.is_control()).take(36).collect();
+                let clean = clean.trim();
+                if !clean.is_empty() {
+                    out.machine_name = clean.to_owned();
+                }
+            }
+            "grid" => {
+                if let Ok(n) = v.parse::<usize>()
+                    && matches!(n, 3 | 5 | 9)
+                {
+                    out.grid = n;
+                }
+            }
+            "bed_temp" => {
+                if let Ok(t) = v.parse::<u16>() {
+                    out.bed_temp = t.clamp(50, 80);
+                }
+            }
+            "jog_speed_xy" => {
+                if let Ok(s) = v.parse::<u16>()
+                    && JOG_SPEEDS[0].contains(&s)
+                {
+                    out.jog_speed[0] = s;
+                }
+            }
+            "jog_speed_z" => {
+                if let Ok(s) = v.parse::<u16>()
+                    && JOG_SPEEDS[1].contains(&s)
+                {
+                    out.jog_speed[1] = s;
+                }
+            }
+            "whole_bed" => {
+                if let Ok(b) = v.parse() {
+                    out.whole_bed = b;
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    let clean_name: String = saved
+        .machine_name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(36)
+        .collect();
+    let body = format!(
+        "dark={}\nmachine_name={}\ngrid={}\nbed_temp={}\njog_speed_xy={}\njog_speed_z={}\nwhole_bed={}\n",
+        saved.dark,
+        clean_name.trim(),
+        saved.grid,
+        saved.bed_temp.clamp(50, 80),
+        saved.jog_speed[0],
+        saved.jog_speed[1],
+        saved.whole_bed,
+    );
+    let tmp = path.with_extension("conf.tmp");
+    std::fs::write(&tmp, body)?;
+    std::fs::rename(tmp, path)
+}

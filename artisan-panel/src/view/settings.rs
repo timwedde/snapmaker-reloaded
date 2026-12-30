@@ -26,13 +26,15 @@ fn setting_row(t: Theme, w: f32, title: &str, subtitle: &str, right: El) -> El {
 }
 
 #[cfg(any(not(feature = "machine"), target_os = "android"))]
-fn switch_pill(t: Theme, on: bool) -> El {
-    el().size(92., 48.)
+fn switch_pill(t: Theme, id: &str, on: bool) -> El {
+    el().key(format!("sw-track-{id}"))
+        .size(92., 48.)
         .radius(24.)
         .fill(c(if on { GREEN } else { t.well }))
         .border(2., c(if on { GREEN_BORDER } else { t.seam }))
         .child(
-            el().absolute(if on { 48. } else { 4. }, 4.)
+            el().key(format!("sw-knob-{id}"))
+                .absolute(if on { 48. } else { 4. }, 4.)
                 .size(36., 36.)
                 .radius(18.)
                 .fill(c(WHITE)),
@@ -133,7 +135,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                         KeyStyle::Normal
                     },
                     true,
-                    |s| s.dark = false,
+                    |s| s.set_dark(false),
                 ))
                 .child(mini_key_button(
                     t,
@@ -147,7 +149,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                         KeyStyle::Normal
                     },
                     true,
-                    |s| s.dark = true,
+                    |s| s.set_dark(true),
                 ));
             rows = rows.child(name_row).child(setting_row(
                 t,
@@ -179,7 +181,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                             KeyStyle::Normal
                         },
                         true,
-                        move |s| s.jog_speed[group] = speed,
+                        move |s| s.set_jog_speed(group, speed),
                     ));
                 }
                 rows = rows.child(setting_row(t, right_w, title, sub, seg));
@@ -200,7 +202,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                         KeyStyle::Normal
                     },
                     true,
-                    move |s| s.grid = n,
+                    move |s| s.set_grid(n),
                 ));
             }
             let temp_row = tap(
@@ -242,7 +244,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                         .err()
                         .copied()
                         .unwrap_or("Play the Snapmaker animation and sound on the next boot."),
-                    switch_pill(t, on),
+                    switch_pill(t, "startup-video", on),
                 );
                 rows = rows.child(if current.is_ok() {
                     tap(item, "startup-video", |s| {
@@ -265,7 +267,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     right_w,
                     "Startup video",
                     "Available on Artisan Android hardware",
-                    switch_pill(t, false),
+                    switch_pill(t, "startup-video", false),
                 ));
             }
             rows = rows.child(setting_row(

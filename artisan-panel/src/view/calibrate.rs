@@ -382,7 +382,7 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                             KeyStyle::Normal
                         },
                         true,
-                        move |s| s.grid = g,
+                        move |s| s.set_grid(g),
                     ));
                 }
                 let t_w = (right_w - 30.) / 4.;
@@ -400,7 +400,7 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                             KeyStyle::Normal
                         },
                         true,
-                        move |s| s.bed_temp = deg,
+                        move |s| s.set_bed_temp(deg),
                     ));
                 }
                 col()

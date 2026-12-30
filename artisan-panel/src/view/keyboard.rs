@@ -31,6 +31,12 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
         }
     };
 
+    let shown = if osk.secret {
+        "•".repeat(osk.value.chars().count())
+    } else {
+        osk.value.clone()
+    };
+
     let top_h = 100.;
     let clear_w = 166.;
     let input_oled = oled(t, inner_w - clear_w - 12., top_h)
@@ -48,7 +54,7 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
                 .w_full()
                 .center_y()
                 .gap(4.)
-                .child(label(&osk.value, 32., 750., t.oled_ink).elide_middle())
+                .child(label(shown, 32., 750., t.oled_ink).elide_middle())
                 .child(el().size(3., 34.).radius(1.5).fill(c(ORANGE))),
         );
 

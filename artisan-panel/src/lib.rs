@@ -17,6 +17,7 @@ mod machine;
 #[cfg(feature = "machine")]
 #[allow(unsafe_code)]
 mod sacp;
+mod settings;
 #[cfg(not(feature = "machine"))]
 mod simulator;
 mod view;

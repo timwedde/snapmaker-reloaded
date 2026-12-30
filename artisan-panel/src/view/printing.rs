@@ -534,7 +534,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
         let zone_btn = if whole_limited {
             zone_box
         } else {
-            tap(zone_box, "toggle-zone", |s| s.whole_bed = !s.whole_bed)
+            tap(zone_box, "toggle-zone", State::toggle_whole_bed)
         };
 
         let start_title = if s.status.read_only {
@@ -747,7 +747,8 @@ pub(super) fn job(s: &State, t: Theme) -> El {
                 .radius(5.)
                 .fill(c(0x1d2026))
                 .child(
-                    el().size(bar_w * st.progress.clamp(0., 1.), 16.)
+                    el().key("job-bar-fill")
+                        .size(bar_w * st.progress.clamp(0., 1.), 16.)
                         .radius(5.)
                         .fill(c(accent)),
                 ),

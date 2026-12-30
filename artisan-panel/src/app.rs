@@ -1,9 +1,10 @@
 use crate::{
     gcode::{self, Entry, Info},
     machine::{Command, Phase, Status},
+    settings::{self, Saved},
     view,
 };
-use rune::{App, AppSpec, Pixels, Tx};
+use rune::{App, AppSpec, Curve, Easing, Pixels, Tx};
 #[cfg(feature = "machine")]
 use std::sync::{Arc, Mutex};
 use std::{
@@ -49,6 +50,7 @@ pub struct OskState {
     pub field: OskField,
     pub label: String,
     pub value: String,
+    pub secret: bool,
     pub shift: bool,
     pub symbols: u8,
 }
@@ -212,20 +214,25 @@ impl State {
             });
             (commands, updates)
         };
+        let saved = if local_storage_ready() {
+            settings::load()
+        } else {
+            Saved::default()
+        };
         let mut s = Self {
             status: Status::default(),
-            dark: false,
+            dark: saved.dark,
             page: 0,
             settings_cat: 0,
-            machine_name: "Artisan A400".into(),
+            machine_name: saved.machine_name,
             tool: 0,
             step: 2,
-            jog_speed: [120, 60],
+            jog_speed: saved.jog_speed,
             z_step: 0,
-            whole_bed: true,
+            whole_bed: saved.whole_bed,
             setup: false,
-            grid: 5,
-            bed_temp: 70,
+            grid: saved.grid,
+            bed_temp: saved.bed_temp,
             surface: false,
             modal: None,
             osk: None,
@@ -400,12 +407,78 @@ impl State {
             self.select(first);
         }
     }
+    fn apply_saved(&mut self, saved: Saved) {
+        self.dark = saved.dark;
+        self.machine_name = saved.machine_name;
+        self.grid = saved.grid;
+        self.bed_temp = saved.bed_temp;
+        self.jog_speed = saved.jog_speed;
+        self.whole_bed = saved.whole_bed;
+    }
+    pub fn save_settings(&self) {
+        settings::save(&Saved {
+            dark: self.dark,
+            machine_name: self.machine_name.clone(),
+            grid: self.grid,
+            bed_temp: self.bed_temp,
+            jog_speed: self.jog_speed,
+            whole_bed: self.whole_bed,
+        });
+    }
+    pub fn set_dark(&mut self, dark: bool) {
+        if self.dark != dark {
+            self.dark = dark;
+            self.save_settings();
+        }
+    }
+    pub fn set_grid(&mut self, grid: usize) {
+        if self.grid != grid {
+            self.grid = grid;
+            self.save_settings();
+        }
+    }
+    pub fn set_bed_temp(&mut self, celsius: u16) {
+        let clamped = celsius.clamp(50, 80);
+        if self.bed_temp != clamped {
+            self.bed_temp = clamped;
+            self.save_settings();
+        }
+    }
+    pub fn set_jog_speed(&mut self, group: usize, speed: u16) {
+        if self.jog_speed[group] != speed {
+            self.jog_speed[group] = speed;
+            self.save_settings();
+        }
+    }
+    pub fn toggle_whole_bed(&mut self) {
+        self.whole_bed = !self.whole_bed;
+        self.save_settings();
+    }
     pub fn open_osk(&mut self, field: OskField, label: impl Into<String>, value: impl Into<String>) {
+        self.open_osk_with(field, label, value, false);
+    }
+    #[allow(dead_code)]
+    pub fn open_osk_secret(
+        &mut self,
+        field: OskField,
+        label: impl Into<String>,
+        value: impl Into<String>,
+    ) {
+        self.open_osk_with(field, label, value, true);
+    }
+    fn open_osk_with(
+        &mut self,
+        field: OskField,
+        label: impl Into<String>,
+        value: impl Into<String>,
+        secret: bool,
+    ) {
         self.modal = None;
         self.osk = Some(OskState {
             field,
             label: label.into(),
             value: value.into(),
+            secret,
             shift: false,
             symbols: 0,
         });
@@ -419,7 +492,10 @@ impl State {
             return;
         }
         match osk.field {
-            OskField::MachineName => self.machine_name = val,
+            OskField::MachineName => {
+                self.machine_name = val;
+                self.save_settings();
+            }
             OskField::RenameFile(i) => self.rename_file(i, &val),
         }
     }
@@ -614,6 +690,7 @@ impl State {
         }
         if self.waiting_for_storage {
             if !self.status.busy && local_storage_ready() {
+                self.apply_saved(settings::load());
                 self.browse(false, PathBuf::new());
                 #[cfg(target_os = "android")]
                 crate::gles::log(format!(
@@ -645,6 +722,7 @@ impl State {
                 }
             }
         }
+        let mut telemetry_changed = false;
         let previous = self.status.phase;
         #[cfg(feature = "machine")]
         {
@@ -654,7 +732,8 @@ impl State {
                     self.modal = None;
                 }
                 self.status.clone_from(&*next);
-                dirty = true
+                dirty = true;
+                telemetry_changed = true;
             }
             #[cfg(not(target_os = "android"))]
             tx.wake_after(Duration::from_millis(if self.status.busy {
@@ -665,7 +744,10 @@ impl State {
         }
         #[cfg(not(feature = "machine"))]
         {
-            dirty |= self.sim.tick(&mut self.status, tx);
+            if self.sim.tick(&mut self.status, tx) {
+                dirty = true;
+                telemetry_changed = true;
+            }
         }
         if previous != self.status.phase
             && matches!(
@@ -676,7 +758,12 @@ impl State {
             self.modal = None;
         }
         if dirty {
-            tx.instant();
+            if telemetry_changed && previous == self.status.phase && self.hold.is_none() {
+                tx.animated();
+                tx.motion_curve(Curve::tween(0.22, Easing::cubic(0.22, 1.0, 0.36, 1.0)));
+            } else {
+                tx.instant();
+            }
         }
         dirty
     }
@@ -771,5 +858,37 @@ mod tests {
                 .count();
             assert_eq!(bad, 0, "screen {name} emitted {bad} unsupported GLES instances");
         }
+
+        // Verify mid-flight keycap press_offset & animated progress bar stay GLES-safe.
+        rt.update(|s, tx| {
+            s.osk = None;
+            s.modal = None;
+            s.status.phase = Phase::Printing;
+            s.status.progress = 0.25;
+            tx.instant();
+        });
+        rt.frame(0.016);
+        rt.update(|s, tx| {
+            s.status.progress = 0.75;
+            tx.animated();
+            tx.motion_curve(Curve::tween(0.22, Easing::cubic(0.22, 1.0, 0.36, 1.0)));
+        });
+        rt.touch(1, rune::TouchPhase::Started, 120., 660., 0.02);
+        rt.frame(0.05);
+        let bad_anim = rt
+            .instances
+            .iter()
+            .filter(|item| {
+                item.spatial_id() != 0
+                    || !matches!(
+                        item.kind(),
+                        Some(Kind::Rect | Kind::Glyph | Kind::Segment | Kind::Image)
+                    )
+            })
+            .count();
+        assert_eq!(
+            bad_anim, 0,
+            "mid-animation frame emitted {bad_anim} unsupported GLES instances"
+        );
     }
 }

@@ -12,9 +12,14 @@ use crate::{
     machine::Phase,
 };
 use rune::{
-    Color, Cx, El, LineCap, ScrollSpec, Shape, Tx, canvas, col, el, row, spacer, text,
-    tok::TextStyle,
+    Color, Curve, Cx, Easing, El, LineCap, ScrollSpec, Shape, Tx, canvas, col, el, row, spacer,
+    text, tok::TextStyle,
 };
+
+const TE_EASE: Easing = Easing::cubic(0.22, 1.0, 0.36, 1.0);
+const TE_KEY_DOWN: Curve = Curve::tween(0.09, TE_EASE);
+const TE_KEY_UP: Curve = Curve::tween(0.11, TE_EASE);
+const TE_UI_CURVE: Curve = Curve::tween(0.15, TE_EASE);
 
 pub(super) const FULL_W: f32 = 1240.;
 pub(super) const FULL_H: f32 = 760.;
@@ -239,9 +244,8 @@ pub(super) fn oled_rule(t: Theme) -> El {
 pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + 'static) -> El {
     e.key(key.into())
         .role("button")
-        .press(c(0x000000).alpha(0.10))
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            tx.instant();
+            tx.motion_curve(TE_UI_CURVE);
             action(s)
         })
 }
@@ -309,10 +313,23 @@ pub(super) fn key_box_with(
             .child(build_face(drop, face_h))
     } else {
         let face_h = (h - raised_bevel).max(1.);
-        el().size(w, h)
+        let mut face_el = build_face(0., face_h);
+        if enabled {
+            let press_drop = (raised_bevel - 2.).clamp(1., 3.);
+            face_el = face_el
+                .group_press()
+                .press_offset(0., press_drop)
+                .press_motion(TE_KEY_DOWN, TE_KEY_UP);
+        }
+        let mut outer = el()
+            .size(w, h)
             .radius(radius)
             .fill(c(edge))
-            .child(build_face(0., face_h))
+            .child(face_el);
+        if enabled {
+            outer = outer.press_group();
+        }
+        outer
     }
 }
 
