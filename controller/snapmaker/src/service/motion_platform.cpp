@@ -199,29 +199,35 @@ err_code_t MotionPlatformService::hmi_cb_set_origin(void *obj, sacp_hmi_message_
 err_code_t MotionPlatformService::hmi_cb_move_absoluty(void *obj, sacp_hmi_message_t *msg) {
   MotionPlatformService *motion = (MotionPlatformService *)obj;
 
-  // 01:37 uses the single-axis 01:34 payload, with an idle check at dispatch.
-  // Normal absolute moves are also used by non-idle calibration workflows.
-  const bool jog = msg->cmd_id == SACP_CMD_ID_GLOBAL_REQ_IDLE_JOG;
-  if (jog) {
-    if (msg->length != 4 + sizeof(coordinate_info_t) || msg->data[0] != 1
-        || msg->data[1] > AXIS_KEY_Z1 || msg->data[msg->length - 1] != COORDINATE_TYPE_LOGICAL)
+  if (!msg->length)
+    return host_hmi.send_ack(msg, E_PARAM);
+  const uint8_t number = msg->data[0];
+  const size_t speed_offset = 1 + number * sizeof(coordinate_info_t);
+  if (!number || number > AXIS_KEY_C1 || msg->length < speed_offset + 2)
+    return host_hmi.send_ack(msg, E_PARAM);
+
+  const coordinate_info_t *move_cmd = (const coordinate_info_t *)(msg->data + 1);
+  // An even number of packed coordinates leaves the speed field unaligned.
+  uint16_t feedrate = msg->data[speed_offset] | (msg->data[speed_offset + 1] << 8);
+
+  // One guarded jog is one synchronized line, never a queue of unchecked moves.
+  uint8_t jog_axes = 0;
+  if (msg->cmd_id == SACP_CMD_ID_GLOBAL_REQ_IDLE_JOG) {
+    if (number > 3 || msg->length != speed_offset + 3
+        || msg->data[speed_offset + 2] != COORDINATE_TYPE_LOGICAL)
       return host_hmi.send_ack(msg, E_PARAM);
-    const uint16_t speed = msg->data[6] | (msg->data[7] << 8);
-    if (speed < 60 || speed > (msg->data[1] == AXIS_KEY_Z1 ? 80 : 200) * 60)
+    for (uint8_t i = 0; i < number; ++i) {
+      const uint8_t axis = move_cmd[i].axis;
+      if (axis > AXIS_KEY_Z1 || (jog_axes & (1U << axis)))
+        return host_hmi.send_ack(msg, E_PARAM);
+      jog_axes |= 1U << axis;
+    }
+    const uint16_t max_speed = (jog_axes & (1U << AXIS_KEY_Z1)) ? 80 : 200;
+    if (feedrate < 60 || feedrate > max_speed * 60)
       return host_hmi.send_ack(msg, E_PARAM);
     if (smprinter.get_sys_status() != SYSTEM_STATUS_IDLE || motion->is_moving()
         || !motion->is_all_axes_homed() || motion->get_active_coordinate_system() != -1)
       return host_hmi.send_ack(msg, E_INVALID_STATE);
-  }
-
-  uint8_t number = msg->data[0];
-  coordinate_info_t *move_cmd = (coordinate_info_t *)(msg->data + 1);
-
-  if (number == 0 || number > AXIS_KEY_C1) {
-    LOG_E("length of move array is out of range[%u]\n", number);
-    msg->data[0] = E_PARAM;
-    msg->length  = 1;
-    return host_hmi.send_ack(msg);
   }
 
   if (!system_svc.allow_moving()) {
@@ -234,7 +240,6 @@ err_code_t MotionPlatformService::hmi_cb_move_absoluty(void *obj, sacp_hmi_messa
   motion->update_position_from_platform();
 
   xyze_float_t dest = motion->sm_current_position;
-  uint16_t feedrate;
   uint8_t  coordinate_type = 0;
 
   for (int i = 0; i < number; i++) {
@@ -276,7 +281,6 @@ err_code_t MotionPlatformService::hmi_cb_move_absoluty(void *obj, sacp_hmi_messa
     }
   }
 
-  feedrate = *(uint16_t *)(msg->data + 1 + sizeof(coordinate_info_t) * number);
   if (feedrate) {
     feedrate = (feedrate / 60.0);
   }
@@ -301,9 +305,11 @@ err_code_t MotionPlatformService::hmi_cb_move_absoluty(void *obj, sacp_hmi_messa
 
   // LOG_I("move to X%.3f, Y%.3f, Z%.3f, A%.3f, B%.3f, fr: %u\n", dest.x, dest.y, dest.z, dest.i, dest.j, feedrate);
 
-  motion->run_gcode((char *)"G90 ");
+  // Direct planner coordinates are absolute already. A jog needn't enqueue G90.
+  if (!jog_axes)
+    motion->run_gcode((char *)"G90 ");
 
-  motion->moveto(dest, (float)feedrate, true, jog && move_cmd[0].axis == AXIS_KEY_Z1);
+  motion->moveto(dest, (float)feedrate, true, jog_axes);
 
   uint8_t recv_buff[8];
   uint16_t recv_len = 8;
@@ -1218,13 +1224,13 @@ bool MotionPlatformService::is_original_position_offset() {
 }
 
 
-void MotionPlatformService::moveto(const xyze_pos_t &target, float feedrate, bool blocked, bool z_jog) {
+void MotionPlatformService::moveto(const xyze_pos_t &target, float feedrate, bool blocked, uint8_t jog_axes) {
   motion_request *mq;
 
   if (smprinter.is_in_motion_thread()) {
     current_position = target;
     apply_motion_limits(current_position);
-    planner.buffer_line(current_position, feedrate, active_extruder, 0, z_jog);
+    planner.buffer_line(current_position, feedrate, active_extruder, 0, jog_axes);
 
     if (blocked) {
       planner.synchronize();
@@ -1238,7 +1244,7 @@ void MotionPlatformService::moveto(const xyze_pos_t &target, float feedrate, boo
 
   mq->target.position = target;
   mq->target.feedrate = feedrate;
-  mq->target.z_jog = z_jog;
+  mq->target.jog_axes = jog_axes;
   mq->blocked = blocked;
 
   if (submit_motion_request(mq) != E_SUCCESS)
@@ -1688,7 +1694,7 @@ void MotionPlatformService::run_motion_request(motion_request_t *mq) {
     LOG_I("internal abs move: %.3f, %.3f, %.3f, %.3f, %.3f, %.3f\n", current_position[X_AXIS], current_position[Y_AXIS],
           current_position[Z_AXIS], current_position[A_AXIS], current_position[B_AXIS], current_position[E_AXIS]);
 
-    planner.buffer_line(current_position, mq->target.feedrate, active_extruder, 0, mq->target.z_jog);
+    planner.buffer_line(current_position, mq->target.feedrate, active_extruder, 0, mq->target.jog_axes);
     if (mq->blocked) {
       planner.synchronize();
     }

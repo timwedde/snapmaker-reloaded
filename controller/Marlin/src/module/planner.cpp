@@ -1995,7 +1995,7 @@ void Planner::synchronize() { while (busy()) idle(); }
 bool Planner::_buffer_steps(const xyze_long_t &target
   OPTARG(HAS_POSITION_FLOAT, const xyze_pos_t &target_float)
   OPTARG(HAS_DIST_MM_ARG, const xyze_float_t &cart_dist_mm)
-  , feedRate_t fr_mm_s, const uint8_t extruder, const_float_t millimeters, bool z_jog
+  , feedRate_t fr_mm_s, const uint8_t extruder, const_float_t millimeters, uint8_t jog_axes
 ) {
 
   // Wait for the next available block
@@ -2011,7 +2011,7 @@ bool Planner::_buffer_steps(const xyze_long_t &target
   if (!_populate_block(block, false, target
     OPTARG(HAS_POSITION_FLOAT, target_float)
     OPTARG(HAS_DIST_MM_ARG, cart_dist_mm)
-    , fr_mm_s, extruder, millimeters, z_jog
+    , fr_mm_s, extruder, millimeters, jog_axes
   )) {
     // Movement was not queued, probably because it was too short.
     //  Simply accept that as movement queued and done
@@ -2042,7 +2042,11 @@ bool Planner::_buffer_steps(const xyze_long_t &target
     // As there are no queued movements, the Stepper ISR will not touch this
     // variable, so there is no risk setting this here (but it MUST be done
     // before the following line!!)
-    if (smprinter.get_toolhead_type() != TH_TYPE_LASER)
+    // A guarded jog is already a complete segment. Allow shaping immediately
+    // while keeping the normal shaped-data lead before the ISR consumes it.
+    if (jog_axes)
+      delay_before_delivering = SHAPED_WAITING_MIN_TIME;
+    else if (smprinter.get_toolhead_type() != TH_TYPE_LASER)
       delay_before_delivering = BLOCK_DELAY_FOR_1ST_MOVE;
     else
       delay_before_delivering = 0;
@@ -2073,7 +2077,7 @@ bool Planner::_populate_block(block_t * const block, bool split_move,
   const abce_long_t &target
   OPTARG(HAS_POSITION_FLOAT, const xyze_pos_t &target_float)
   OPTARG(HAS_DIST_MM_ARG, const xyze_float_t &cart_dist_mm)
-  , feedRate_t fr_mm_s, const uint8_t extruder, const_float_t millimeters/*=0.0*/, bool z_jog
+  , feedRate_t fr_mm_s, const uint8_t extruder, const_float_t millimeters/*=0.0*/, uint8_t jog_axes
 ) {
   int32_t LOGICAL_AXIS_LIST(
     de = target.e - position.e,
@@ -2594,7 +2598,7 @@ bool Planner::_populate_block(block_t * const block, bool split_move,
     const feedRate_t cs = ABS(current_speed[i]);
     // Only the guarded manual Z move may double the configured rate. Never
     // change the shared planner settings or the limits of subsequent blocks.
-    const feedRate_t max_fr = settings.max_feedrate_mm_s[i] * (z_jog && i == Z_AXIS ? 2 : 1);
+    const feedRate_t max_fr = settings.max_feedrate_mm_s[i] * ((jog_axes & (1U << Z_AXIS)) && i == Z_AXIS ? 2 : 1);
     if (cs > max_fr) NOMORE(speed_factor, max_fr / cs);
   }
 
@@ -3206,7 +3210,7 @@ void Planner::buffer_sync_block(bool is_sync_e TERN_(LASER_SYNCHRONOUS_M106_M107
  */
 bool Planner::buffer_segment(const abce_pos_t &abce
   OPTARG(HAS_DIST_MM_ARG, const xyze_float_t &cart_dist_mm)
-  , const_feedRate_t fr_mm_s, const uint8_t extruder/*=active_extruder*/, const_float_t millimeters/*=0.0*/, bool z_jog
+  , const_feedRate_t fr_mm_s, const uint8_t extruder/*=active_extruder*/, const_float_t millimeters/*=0.0*/, uint8_t jog_axes
 ) {
 
   // If we are cleaning, do not accept queuing of movements
@@ -3294,7 +3298,7 @@ bool Planner::buffer_segment(const abce_pos_t &abce
   if (!_buffer_steps(target
       OPTARG(HAS_POSITION_FLOAT, target_float)
       OPTARG(HAS_DIST_MM_ARG, cart_dist_mm)
-      , fr_mm_s, extruder, millimeters, z_jog)
+      , fr_mm_s, extruder, millimeters, jog_axes)
   ) return false;
 
   stepper.wake_up();
@@ -3314,7 +3318,7 @@ bool Planner::buffer_segment(const abce_pos_t &abce
  */
 bool Planner::buffer_line(const xyze_pos_t &cart, const_feedRate_t fr_mm_s, const uint8_t extruder/*=active_extruder*/, const float millimeters/*=0.0*/
   OPTARG(SCARA_FEEDRATE_SCALING, const_float_t inv_duration/*=0.0*/)
-  , bool z_jog
+  , uint8_t jog_axes
 ) {
   xyze_pos_t machine = cart;
   TERN_(HAS_POSITION_MODIFIERS, apply_modifiers(machine));
@@ -3355,7 +3359,7 @@ bool Planner::buffer_line(const xyze_pos_t &cart, const_feedRate_t fr_mm_s, cons
     }
     return false;
   #else
-    return buffer_segment(machine, fr_mm_s, extruder, millimeters, z_jog);
+    return buffer_segment(machine, fr_mm_s, extruder, millimeters, jog_axes);
   #endif
 } // buffer_line()
 

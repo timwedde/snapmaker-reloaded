@@ -8,7 +8,7 @@ use rune::{App, AppSpec, Curve, Easing, Pixels, Tx};
 #[cfg(feature = "machine")]
 use std::sync::{Arc, Mutex};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     path::PathBuf,
     sync::mpsc::{self, Receiver},
     time::{Duration, Instant},
@@ -350,6 +350,14 @@ pub enum Selector {
     Theme,
 }
 
+// Group fingers landing together into one coordinated planner line.
+const JOG_WINDOW: Duration = Duration::from_millis(32);
+const JOG_EXPIRY: Duration = Duration::from_millis(250);
+struct Jog {
+    delta: [f32; 3],
+    at: Instant,
+}
+
 pub struct State {
     pub status: Status,
     pub dark: bool,
@@ -367,8 +375,8 @@ pub struct State {
     pub selector_preview: Option<(Selector, usize)>,
     pub pending_light: Option<u8>,
     restore_light: bool,
-    active_jog: Option<(usize, Instant)>,
-    next_jog: Option<(usize, f32)>,
+    active_jog: Option<Jog>,
+    jogs: VecDeque<Jog>,
     pub setup: bool,
     pub grid: usize,
     pub bed_temp: u16,
@@ -549,7 +557,7 @@ impl State {
             pending_light: None,
             restore_light: true,
             active_jog: None,
-            next_jog: None,
+            jogs: VecDeque::new(),
             setup: false,
             grid: saved.grid,
             bed_temp: saved.bed_temp,
@@ -762,6 +770,7 @@ impl State {
     }
 
     pub fn enter_page(&mut self, page: usize) {
+        self.cancel_jogs();
         self.exit_batch();
         self.page = page;
         self.tool = self.status.tool;
@@ -973,6 +982,9 @@ impl State {
         }
     }
     pub fn set_hold(&mut self, action: HoldAction, pressing: bool, tx: &mut Tx) {
+        if pressing && action == HoldAction::Home && !self.jogs.is_empty() {
+            return;
+        }
         if pressing && action == HoldAction::StartPrint && self.preview_pending() {
             return;
         }
@@ -1067,36 +1079,118 @@ impl State {
             self.modal = None
         }
     }
-    pub fn can_jog(&self, axis: usize) -> bool {
+    fn jog_ready(&self) -> bool {
         let st = &self.status;
-        st.connected
+        self.page == 2
+            && st.connected
             && !st.read_only
             && st.phase == Phase::Idle
             && st.xyz.is_some()
             && st.error.is_none()
-            && self.next_jog.is_none()
-            && (!st.busy
-                || self
-                    .active_jog
-                    .is_some_and(|(active, _)| (active == 2) != (axis == 2)))
+            && self.error.is_none()
+            && self.hold.is_none()
+            && (!st.busy || self.active_jog.is_some())
     }
 
-    pub fn jog(&mut self, axis: usize, mm: f32) {
-        if !self.can_jog(axis) {
+    pub fn jog_button(&self, axis: usize, sign: f32) -> (bool, bool) {
+        let active = self
+            .active_jog
+            .as_ref()
+            .is_some_and(|j| j.delta[axis] * sign > 0.);
+        let queued = self.jogs.iter().any(|j| j.delta[axis] * sign > 0.);
+        // Show a continuous pressed face while a tap becomes a move.
+        (self.jog_ready() && !(active && queued), active || queued)
+    }
+
+    fn can_jog(&self, axis: usize, sign: f32) -> bool {
+        // At most one outstanding tap per direction, even under multi-touch.
+        self.jog_ready() && !self.jogs.iter().any(|j| j.delta[axis] * sign > 0.)
+    }
+
+    pub fn jog(&mut self, axis: usize, sign: f32, tx: &mut Tx) {
+        if !self.can_jog(axis, sign) {
             return;
         }
-        // Only the other pad can reserve one step. Never pipeline moves on the UART.
-        if self.status.busy {
-            self.next_jog = Some((axis, mm));
-            return;
+        let mm = sign * crate::machine::JOG_STEPS[self.step];
+        if let Some(last) = self.jogs.back_mut()
+            && last.at.elapsed() < JOG_WINDOW
+            && last.delta[axis] == 0.
+        {
+            last.delta[axis] = mm;
+        } else {
+            let mut delta = [0.; 3];
+            delta[axis] = mm;
+            self.jogs.push_back(Jog {
+                delta,
+                at: Instant::now(),
+            });
         }
-        let started = Instant::now();
-        self.send(Command::Jog {
-            axis,
-            mm,
-            speed: self.jog_speed[usize::from(axis == 2)],
-        });
-        self.active_jog = self.status.busy.then_some((axis, started));
+        tx.instant();
+        tx.wake_after(JOG_WINDOW);
+    }
+
+    pub fn cancel_jogs(&mut self) {
+        self.jogs.clear();
+    }
+
+    fn poll_jogs(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        if !self.status.busy
+            && let Some(active) = self.active_jog.take()
+        {
+            if !self
+                .status
+                .jog_completed
+                .is_some_and(|done| done >= active.at)
+            {
+                self.cancel_jogs();
+            }
+            changed = true;
+        }
+        if self.jogs.is_empty() {
+            return changed;
+        }
+        // A pending cancel or navigation event takes precedence over motion.
+        if tx.input_waiting() {
+            tx.wake_after(Duration::ZERO);
+            return changed;
+        }
+        if !self.jog_ready() {
+            self.cancel_jogs();
+            return true;
+        }
+        while self
+            .jogs
+            .front()
+            .is_some_and(|j| j.at.elapsed() >= JOG_EXPIRY)
+        {
+            self.jogs.pop_front();
+            changed = true;
+        }
+        if let Some(j) = self.jogs.front() {
+            let age = j.at.elapsed();
+            if self.status.busy {
+                tx.wake_after(JOG_EXPIRY.saturating_sub(age));
+            } else if age < JOG_WINDOW {
+                tx.wake_after(JOG_WINDOW - age);
+            } else {
+                let Jog { delta, at: tapped } = self.jogs.pop_front().unwrap();
+                let at = Instant::now();
+                self.send(Command::Jog {
+                    expires: tapped + JOG_EXPIRY,
+                    delta,
+                    speed: crate::machine::jog_speed(delta, self.jog_speed),
+                });
+                if self.status.busy {
+                    self.active_jog = Some(Jog { delta, at });
+                    tx.wake_after(Duration::ZERO);
+                } else {
+                    self.cancel_jogs();
+                }
+                return true;
+            }
+        }
+        changed
     }
 
     pub fn send(&mut self, cmd: Command) {
@@ -1298,20 +1392,8 @@ impl State {
                 telemetry_changed = true;
             }
         }
-        if !self.status.busy
-            && let Some((_, started)) = self.active_jog.take()
-        {
-            if let Some((axis, mm)) = self.next_jog.take()
-                && self.status.jog_completed.is_some_and(|done| {
-                    done >= started && done.elapsed() < Duration::from_millis(250)
-                })
-                && self.page == 2
-                && self.error.is_none()
-            {
-                self.jog(axis, mm);
-            }
-            dirty = true;
-        }
+        let jog_changed = self.poll_jogs(tx);
+        dirty |= jog_changed;
         if self.status.has_light
             && !self.waiting_for_storage
             && self.status.ready()
@@ -1340,7 +1422,11 @@ impl State {
             self.modal = None;
         }
         if dirty {
-            if telemetry_changed && previous == self.status.phase && self.hold.is_none() {
+            if telemetry_changed
+                && !jog_changed
+                && previous == self.status.phase
+                && self.hold.is_none()
+            {
                 tx.animated();
                 tx.motion_curve(Curve::tween(0.22, Easing::cubic(0.22, 1.0, 0.36, 1.0)));
             } else {
@@ -1366,30 +1452,41 @@ mod tests {
     use super::*;
     use rune::{Env, Runtime};
     #[test]
-    fn jog_pads_allow_one_cross_axis_step_only_after_confirmed_motion() {
-        for confirmed in [false, true] {
-            let mut s = State::new();
-            s.page = 2;
-            s.status.xyz = Some([0.; 3]);
-            s.jog(0, 10.);
-            s.jog(1, 10.);
-            s.jog(2, 1.);
-            s.jog(2, 10.);
-            assert_eq!(s.status.xyz, Some([10., 0., 0.]));
-            s.status.busy = false;
-            if !confirmed {
-                s.status.jog_completed = None;
-                s.status.error = Some("Move readback mismatch".into());
-            }
-            let mut rt = Runtime::new(s, view::view, (1280., 800.), Env::new(true, 1.));
-            rt.poll = Some(State::poll);
-            rt.frame(0.016);
-            assert_eq!(
-                rt.state.status.xyz.unwrap()[2],
-                if confirmed { 1. } else { 0. }
-            );
-            assert!(rt.state.next_jog.is_none());
+    fn simultaneous_jogs_form_one_line_and_unconfirmed_moves_drop_repeats() {
+        let mut s = State::new();
+        s.page = 2;
+        s.step = 2;
+        s.status.xyz = Some([0.; 3]);
+        let mut rt = Runtime::new(s, view::view, (1280., 800.), Env::new(true, 1.));
+        rt.poll = Some(State::poll);
+        rt.frame(0.);
+        for (id, x, y) in [(1, 892., 397.), (2, 758., 531.), (3, 1090., 263.)] {
+            rt.touch(id, rune::TouchPhase::Started, x, y, 0.01);
         }
+        rt.frame(0.016);
+        assert_eq!(rt.state.jogs.len(), 1);
+        assert_eq!(rt.state.jogs[0].delta, [10.; 3]);
+        rt.state.jogs[0].at -= JOG_WINDOW;
+        rt.frame(0.016);
+        assert_eq!(rt.state.status.xyz, Some([10.; 3]));
+        rt.update(|s, tx| {
+            s.jog(0, 1., tx);
+            s.jog(0, 1., tx);
+        });
+        assert_eq!(rt.state.jogs.len(), 1);
+        assert!(!rt.state.can_jog(0, 1.));
+        assert!(rt.state.can_jog(0, -1.));
+        rt.state.status.busy = false;
+        rt.state.status.error = Some("Move readback mismatch".into());
+        rt.frame(0.016);
+        assert!(rt.state.jogs.is_empty());
+        assert_eq!(rt.state.status.xyz, Some([10.; 3]));
+        rt.state.status.error = None;
+        rt.update(|s, tx| s.jog(1, 1., tx));
+        rt.state.jogs[0].at -= JOG_EXPIRY;
+        rt.frame(0.016);
+        assert!(rt.state.jogs.is_empty());
+        assert_eq!(rt.state.status.xyz, Some([10.; 3]));
     }
 
     #[test]

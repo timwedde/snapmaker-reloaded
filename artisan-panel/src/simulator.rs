@@ -83,12 +83,22 @@ impl Simulation {
         match cmd {
             Light(level) => s.brightness = Some(level),
             Home => s.xyz = Some([0.; 3]),
-            Jog { axis, mm, speed } => {
+            Jog {
+                delta,
+                speed,
+                expires,
+            } => {
+                if Instant::now() >= expires {
+                    return;
+                }
                 if let Some(xyz) = &mut s.xyz {
-                    let target = (xyz[axis] + mm).clamp(0., 400.);
-                    let seconds = (target - xyz[axis]).abs() / f32::from(speed);
-                    xyz[axis] = target;
-                    s.jog_completed = Some(Instant::now());
+                    let mut distance_sq = 0.;
+                    for (pos, step) in xyz.iter_mut().zip(delta) {
+                        let target = (*pos + step).clamp(0., 400.);
+                        distance_sq += (target - *pos).powi(2);
+                        *pos = target;
+                    }
+                    let seconds = distance_sq.sqrt() / f32::from(speed);
                     s.busy = true;
                     self.schedule((seconds * 1000.) as u64);
                 }
@@ -242,6 +252,7 @@ impl Simulation {
             }
             MeasuringRight => s.phase = ZReady,
             Idle => {
+                s.jog_completed = Some(Instant::now());
                 s.busy = false;
                 for i in 0..3 {
                     s.actual[i] = s.targets[i].max(24) as f32;

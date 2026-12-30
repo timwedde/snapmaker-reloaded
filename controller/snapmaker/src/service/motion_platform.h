@@ -125,7 +125,7 @@ typedef struct motion_request {
     struct {
     xyze_pos_t position;
     float      feedrate;
-    bool       z_jog;
+    uint8_t    jog_axes;
     } target;
     char gcode[MOTION_REQ_GCODE_SIZE];
   };
@@ -160,7 +160,7 @@ class MotionPlatformService {
     void moveto_b(float b, float feedrate, bool blocked=true) {}
     void moveto_e(float e, float feedrate, bool blocked=true);
     void moveto_e(float e, uint8_t extruder, float feedrate, bool blocked=true) {}
-    void moveto(const xyze_pos_t &target, float feedrate, bool blocked=true, bool z_jog=false);
+    void moveto(const xyze_pos_t &target, float feedrate, bool blocked=true, uint8_t jog_axes=0);
     void synchronize_planner(void);
 
     bool is_axis_homed(ModuleLinearIndex axis);

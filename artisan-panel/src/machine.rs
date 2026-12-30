@@ -2,6 +2,16 @@ use std::path::PathBuf;
 
 // XY and Z feed rates in mm/s. Only guarded manual Z moves can exceed the normal 40 mm/s limit.
 pub const JOG_SPEEDS: [[u16; 6]; 2] = [[30, 60, 90, 120, 160, 200], [30, 40, 50, 60, 70, 80]];
+pub fn jog_speed(delta: [f32; 3], [xy, z]: [u16; 2]) -> u16 {
+    if delta[2] == 0. {
+        xy
+    } else if delta[0] == 0. && delta[1] == 0. {
+        z
+    } else {
+        xy.min(z)
+    }
+}
+
 pub const JOG_STEPS: [f32; 4] = [0.1, 1., 10., 100.];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -91,8 +101,8 @@ pub enum Command {
     Light(u8),
     Home,
     Jog {
-        axis: usize,
-        mm: f32,
+        expires: std::time::Instant,
+        delta: [f32; 3],
         speed: u16,
     },
     Switch(usize),

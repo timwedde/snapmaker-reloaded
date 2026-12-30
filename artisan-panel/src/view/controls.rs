@@ -104,20 +104,27 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
         ));
     }
 
-    // Recessed hardware well with tightly grouped 124×124 XY D-pad & matched 124×124 Z buttons
-    let step = JOG_STEPS[s.step];
     let pad = 124.;
     let jog = |axis: usize, name: &str, sign: f32, style: KeyStyle| {
-        key_button(
-            t,
-            format!("jog-{name}"),
-            name,
-            pad,
-            pad,
-            style,
-            s.can_jog(axis),
-            move |s| s.jog(axis, sign * step),
+        let (enabled, pressed) = s.jog_button(axis, sign);
+        let style = if pressed { KeyStyle::Pressed } else { style };
+        let (_, _, _, ink, _) = style.colors(t, enabled);
+        key_box(
+            t, pad, pad, style, enabled,
+            row().center().child(label(name, 26., 750., ink)),
         )
+        .key(format!("jog-{name}"))
+        .role("button")
+        .press_on_down()
+        .on_press(move |s: &mut State, tx: &mut Tx| s.jog(axis, sign, tx))
+        .on_touch(move |s: &mut State, ev: rune::TouchEvent, tx| {
+            match ev.phase {
+                rune::TouchPhase::Started => s.jog(axis, sign, tx),
+                rune::TouchPhase::Cancelled => s.cancel_jogs(),
+                _ => tx.live_only(),
+            }
+            true
+        })
     };
 
     let center_badge = |svg_path: &str| {

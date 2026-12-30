@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Jog X, Y and Z together with simultaneous touches on Artisan Panel. Each direction accepts one pending repeat and stale taps expire.
 - Set enclosure brightness in Artisan Panel’s Hardware settings and restore it on reconnect.
 - See the connected controller’s firmware version below Panel build in System settings.
 
@@ -42,7 +43,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 - Start Artisan Panel with the inner bed selected.
 - Align Home with the step selector and show coordinates beside the jog pads.
-- Allow one step on the other jog pad while XY or Z is moving. It runs only after the current move is confirmed.
+- Start manual jogs on touch-down and shorten the controller’s initial planning delay for jogs.
 
 - Retain each Artisan Panel tab’s layout and file scroll position across switches. Refresh controls from current printer state on return.
 - Pre-render Artisan Panel tabs while idle and reuse their graphics on return, refreshing live controls before display.

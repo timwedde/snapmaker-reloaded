@@ -155,6 +155,13 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
         };
         s.receive(if queued.is_ok() {
             Duration::ZERO
+        } else if s
+            .status
+            .jog_completed
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(500))
+        {
+            // Stay responsive during a burst without increasing idle wakeups.
+            Duration::from_millis(3)
         } else {
             Duration::from_millis(20)
         })?;
@@ -177,7 +184,10 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
                 return s.ok(1, 7, &[2]).map(|_| SessionEnd::Shutdown);
             }
         };
-        if !matches!(command, Command::Stop | Command::Pause) {
+        if !matches!(
+            command,
+            Command::Stop | Command::Pause | Command::Jog { .. }
+        ) {
             s.refresh_if_due();
         }
         s.status.busy = true;
@@ -444,15 +454,20 @@ impl Session<'_> {
                 self.status.brightness = Some(level);
             }
             Home => self.home()?,
-            Jog { axis, mm, speed } => {
-                if axis > 2
-                    || !crate::machine::JOG_STEPS.contains(&mm.abs())
-                    || !crate::machine::JOG_SPEEDS[usize::from(axis == 2)].contains(&speed)
+            Jog {
+                delta,
+                speed,
+                expires,
+            } => {
+                let axes = delta.iter().filter(|&&d| d != 0.).count();
+                if axes == 0
+                    || delta
+                        .iter()
+                        .any(|d| *d != 0. && !crate::machine::JOG_STEPS.contains(&d.abs()))
+                    || !crate::machine::JOG_SPEEDS[usize::from(delta[2] != 0.)].contains(&speed)
                 {
                     return Err("Invalid jog step or speed".into());
                 }
-                // 01:37 checks idle and the planner queue at dispatch. Never wait
-                // for a periodic heartbeat or queue a second move behind this one.
                 if self.status.phase != Idle || self.job.is_some() {
                     return Err("Idle machine required".into());
                 }
@@ -463,10 +478,19 @@ impl Session<'_> {
                 if !matches!(self.state, Some((0, _, t)) if t.elapsed() < Duration::from_secs(1)) {
                     return Err("Fresh idle state required".into());
                 }
-                let mut data = vec![1, axis as u8];
-                data.extend((((xyz[axis] + mm) * 1000.).round() as i32).to_le_bytes());
+                let mut data = vec![axes as u8];
+                for (axis, mm) in delta.into_iter().enumerate() {
+                    if mm != 0. {
+                        data.push(axis as u8);
+                        data.extend((((xyz[axis] + mm) * 1000.).round() as i32).to_le_bytes());
+                    }
+                }
                 data.extend((speed * 60).to_le_bytes());
                 data.push(0); // logical coordinates
+                // A slow UART check must never turn a stale tap into a late move.
+                if Instant::now() >= expires {
+                    return Ok(());
+                }
                 let finished = telemetry::coordinates(&self.action(1, 0x37, &data, 0x33)?)?;
                 if finished.is_none() || self.position()? != finished {
                     return Err("Move readback mismatch".into());

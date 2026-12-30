@@ -214,6 +214,7 @@ fn run(app: &AndroidApp) -> Result<(), String> {
             PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
                 touching = false;
                 focused = false;
+                rt.state.cancel_jogs();
                 rt.state.hold = None;
                 rt.window_focus(false);
                 surface = None;
@@ -233,6 +234,7 @@ fn run(app: &AndroidApp) -> Result<(), String> {
                 }
                 touching = false;
                 focused = false;
+                rt.state.cancel_jogs();
                 rt.state.hold = None;
                 rt.window_focus(false);
             }
