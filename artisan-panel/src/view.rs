@@ -478,10 +478,10 @@ pub(super) fn hold_key(
 ) -> El {
     let (_, _, _, ink, sub_ink) = style.colors(t, enabled);
     let progress = if enabled { s.hold_progress(action) } else { 0. };
-    let sweep_color = if style == KeyStyle::Stop {
-        c(DANGER).alpha(0.28)
-    } else {
-        c(0x0b0c0e).alpha(0.24)
+    let sweep_color = match style {
+        KeyStyle::Normal | KeyStyle::Dark | KeyStyle::Pressed => c(ink).alpha(0.24),
+        KeyStyle::Stop => c(DANGER).alpha(0.28),
+        _ => c(0x0b0c0e).alpha(0.24),
     };
     let tag_text = if progress >= 0.99 {
         "DONE"
