@@ -531,7 +531,8 @@ pub(super) fn hold_key(
     let face = face.child(content);
 
     let box_el = key_box(t, w, h, style, enabled, face).key(id.into()).role("button");
-    if enabled {
+    // Keep the Home face steady during a jog, but never start a hold while moving.
+    if enabled && !(action == HoldAction::Home && s.status.busy) {
         box_el
             .on_press(|_: &mut State, _: &mut Tx| {})
             .pressing_tracks_bounds()

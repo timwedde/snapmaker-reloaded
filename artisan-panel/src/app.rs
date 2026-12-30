@@ -324,19 +324,24 @@ fn writer(wake: impl Fn() + Send + 'static) -> (mpsc::Sender<Write>, Receiver<Wr
 
 fn list_files((usb, dir): (bool, PathBuf)) -> Result<Vec<Entry>, String> {
     let root = library(usb);
-    #[cfg(not(feature = "machine"))]
-    if !usb && !root.exists() {
-        return Ok(crate::simulator::examples());
-    }
     if !usb {
         std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     }
-    gcode::entries(&root, &dir).map_err(|e| {
+    let entries = gcode::entries(&root, &dir).map_err(|e| {
         format!(
             "{} storage unavailable. {e}",
             if usb { "USB" } else { "Local" }
         )
-    })
+    })?;
+    #[cfg(not(feature = "machine"))]
+    if !usb
+        && dir.as_os_str().is_empty()
+        && entries.is_empty()
+        && std::env::var_os("ARTISAN_FILES").is_none()
+    {
+        return Ok(crate::simulator::examples());
+    }
+    Ok(entries)
 }
 
 pub struct State {
@@ -353,6 +358,7 @@ pub struct State {
     pub z_step: usize,
     pub whole_bed: bool,
     brightness: u8,
+    pub light_preview: Option<u8>,
     restore_light: bool,
     active_jog: Option<(usize, Instant)>,
     next_jog: Option<(usize, f32)>,
@@ -530,6 +536,7 @@ impl State {
             z_step: 0,
             whole_bed: false,
             brightness: saved.brightness,
+            light_preview: None,
             restore_light: true,
             active_jog: None,
             next_jog: None,
@@ -1209,6 +1216,9 @@ impl State {
                 self.status.actual = next.actual;
             }
             if self.status != *next {
+                if (self.status.busy && !next.busy) || !next.connected || next.error.is_some() {
+                    self.light_preview = None;
+                }
                 if !next.connected {
                     self.restore_light = true;
                     self.modal = None;
@@ -1323,6 +1333,34 @@ mod tests {
             );
             assert!(rt.state.next_jog.is_none());
         }
+    }
+
+    #[test]
+    fn light_track_accepts_taps_and_drags_and_discards_cancelled_touches() {
+        use rune::TouchPhase::*;
+        let mut s = State::new();
+        s.page = 4;
+        s.settings_cat = 1;
+        s.status.brightness = Some(100);
+        let (writes, _rx) = mpsc::channel();
+        s.writes = writes;
+        let mut rt = Runtime::new(s, view::view, (1280., 800.), Env::new(true, 1.));
+        rt.frame(0.);
+        let mut time = 0.;
+        let mut touch = |phase, x| {
+            time += 0.05;
+            rt.touch(1, phase, x, 64., time);
+            rt.frame(0.016);
+            (rt.state.light_preview, rt.state.status.brightness)
+        };
+        touch(Started, 900.);
+        assert_eq!(touch(Ended, 900.), (None, Some(0)));
+        touch(Started, 900.);
+        assert_eq!(touch(Moved, 1155.), (Some(80), Some(0)));
+        assert_eq!(touch(Cancelled, 1155.), (None, Some(0)));
+        touch(Started, 900.);
+        touch(Moved, 1030.);
+        assert_eq!(touch(Ended, 1260.), (None, Some(100)));
     }
 
     #[test]

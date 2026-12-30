@@ -4,7 +4,7 @@ A 1280 × 800 FDM touchscreen prototype for the Snapmaker Artisan A400, built wi
 
 ## Desktop simulator
 
-Run `cargo run --locked` from this directory. The simulator uses sample jobs when no local Gcode directory exists. Point it at real files with `ARTISAN_FILES=/path/to/files ARTISAN_USB=/path/to/usb cargo run --locked`. The simulator never sends commands to hardware.
+Run `cargo run --locked` from this directory. The simulator uses sample jobs when the default Gcode folder is empty or missing. Point it at real files with `ARTISAN_FILES=/path/to/files ARTISAN_USB=/path/to/usb cargo run --locked`. The simulator never sends commands to hardware.
 
 Run `cargo test --locked` for the UI and parser, and `cargo test --locked --features machine` for the controller and protocol. Benchmark preview parsing, PNG decoding, full job preparation and in-memory batch delivery from the local snapshot with
 

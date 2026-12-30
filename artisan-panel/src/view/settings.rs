@@ -51,6 +51,69 @@ fn switch_pill(t: Theme, id: &str, on: bool) -> El {
         )
 }
 
+fn enclosure_light(s: &State, t: Theme, w: f32) -> El {
+    const OFF: f32 = 68.;
+    const STEP: f32 = 52.;
+    const GAP: f32 = 8.;
+    let current = s.light_preview.or(s.status.brightness);
+    let enabled = s.status.ready() && s.status.has_light && !s.waiting_for_storage;
+    let mut track = row().key("enclosure-light").gap(GAP);
+    for level in [0, 20, 40, 60, 80, 100] {
+        let style = if level == 0 && current == Some(0) {
+            KeyStyle::Pressed
+        } else if level > 0 && current.is_some_and(|b| b >= level) {
+            KeyStyle::Orange
+        } else {
+            KeyStyle::Normal
+        };
+        let face = if level == 0 {
+            let (_, _, _, ink, _) = style.colors(t, enabled);
+            row().center().child(label("Off", 19., 750., ink))
+        } else {
+            el()
+        };
+        track = track.child(key_box_with(
+            t,
+            if level == 0 { OFF } else { STEP },
+            54.,
+            12.,
+            3.,
+            style,
+            enabled || s.light_preview.is_some(),
+            false,
+            face,
+        ));
+    }
+    if enabled {
+        track = track.role("slider").touch_drag_axis(true).on_drag(
+            |s: &mut State, d: &mut rune::Drag, tx| {
+                // Split each gap equally between its neighbours, including the wider Off key.
+                let step = ((d.x - OFF - GAP / 2.) / (STEP + GAP)).floor() + 1.;
+                let level = step.clamp(0., 5.) as u8 * 20;
+                if d.phase == rune::Phase::Up {
+                    s.light_preview = None;
+                    if !d.cancelled() && s.status.brightness != Some(level) {
+                        s.send(crate::machine::Command::Light(level));
+                        // Keep the new level visible until the controller replies.
+                        s.light_preview = s.status.busy.then_some(level);
+                    }
+                } else {
+                    s.light_preview = Some(level);
+                }
+                tx.instant();
+            },
+        );
+    }
+    setting_row(
+        t,
+        w,
+        "Enclosure light",
+        &current.map_or_else(|| "Unavailable".into(), |b| format!("{b}% brightness")),
+        false,
+        track,
+    )
+}
+
 pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
     let cat_w = SETTINGS_RAIL;
     let right_w = w - cat_w - 14.;
@@ -181,35 +244,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             ));
         }
         1 => {
-            let current = s.status.brightness;
-            let mut lights = row().gap(8.);
-            for level in [0, 20, 40, 60, 80, 100] {
-                let lit = current.is_some_and(|b| level > 0 && b >= level);
-                lights = lights.child(mini_key_button(
-                    t,
-                    format!("light-{level}"),
-                    if level == 0 { "Off" } else { "" },
-                    if level == 0 { 68. } else { 52. },
-                    54.,
-                    if lit {
-                        KeyStyle::Orange
-                    } else if current == Some(level) {
-                        KeyStyle::Pressed
-                    } else {
-                        KeyStyle::Normal
-                    },
-                    s.status.ready() && s.status.has_light && !s.waiting_for_storage,
-                    move |s| s.send(crate::machine::Command::Light(level)),
-                ));
-            }
-            rows = rows.child(setting_row(
-                t,
-                right_w,
-                "Enclosure light",
-                &current.map_or_else(|| "Unavailable".into(), |b| format!("{b}% brightness")),
-                false,
-                lights,
-            ));
+            rows = rows.child(enclosure_light(s, t, right_w));
             for (group, (title, sub)) in [
                 ("XY jog speed", "Manual gantry feed rate in mm/s"),
                 ("Z jog speed", "Manual bed height feed rate in mm/s"),

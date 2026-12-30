@@ -5,7 +5,6 @@ use crate::{
 };
 
 pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
-    let ready = s.status.ready();
     let homed = s.status.xyz.is_some();
     let left_w = 420.;
     let right_w = w - left_w - 14.;
@@ -54,7 +53,7 @@ pub(super) fn movement(s: &State, t: Theme, w: f32, h: f32) -> El {
             } else {
                 KeyStyle::Blue
             },
-            ready,
+            s.status.connected && !s.status.read_only,
         ))
         .child(
             oled(t, left_w, oled_h)

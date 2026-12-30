@@ -36,6 +36,8 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Tap or drag the enclosure light selector and release to apply the brightness.
+
 - Start Artisan Panel with the inner bed selected.
 - Align Home with the step selector and show coordinates beside the jog pads.
 - Allow one step on the other jog pad while XY or Z is moving. It runs only after the current move is confirmed.
@@ -70,6 +72,9 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Improved touchscreen UI responsiveness by shipping an ART baseline profile, replacing the animated Home background with a static cached render, pre-rendering heavy static illustrations as lossless WebP, moving button press feedback to the draw phase, and tightening root and keyboard recomposition scopes.
 
 ### Fixed
+
+- Keep Home visually steady while jogging and block homing until motion finishes.
+- Show sample jobs in the desktop simulator when the default Gcode folder is empty.
 
 - Disable View mesh when the controller has no saved mesh.
 - Center the knob in Artisan Panel’s startup video switch.
