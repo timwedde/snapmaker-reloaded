@@ -32,7 +32,7 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
         Jog(group) => (
             if group == 0 { "xy-speed" } else { "z-speed" },
             JOG_SPEEDS[group].len(),
-            68.,
+            444. / JOG_SPEEDS[group].len() as f32 - 6.,
             6.,
             JOG_SPEEDS[group]
                 .iter()

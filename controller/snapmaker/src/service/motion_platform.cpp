@@ -222,7 +222,7 @@ err_code_t MotionPlatformService::hmi_cb_move_absoluty(void *obj, sacp_hmi_messa
         return host_hmi.send_ack(msg, E_PARAM);
       jog_axes |= 1U << axis;
     }
-    const uint16_t max_speed = (jog_axes & (1U << AXIS_KEY_Z1)) ? 80 : 200;
+    const uint16_t max_speed = (jog_axes & (1U << AXIS_KEY_Z1)) ? 40 : 200;
     if (feedrate < 60 || feedrate > max_speed * 60)
       return host_hmi.send_ack(msg, E_PARAM);
     if (smprinter.get_sys_status() != SYSTEM_STATUS_IDLE || motion->is_moving()
@@ -375,7 +375,7 @@ namespace {
     const uint8_t mask = msg->data[2];
     const uint16_t feed = msg->data[3] | (msg->data[4] << 8);
     const bool valid = !(mask & 0xC0) && !(mask & (mask >> 1) & 0x15)
-      && (mask ? feed >= 180 && feed <= ((mask & 0x30) ? 80 : 200) * 60 : !feed);
+      && (mask ? feed >= 120 && feed <= ((mask & 0x30) ? 40 : 200) * 60 : !feed);
     taskENTER_CRITICAL();
     const uint32_t now = millis();
     const bool accepted = hold_jog.live(now) && token == hold_jog.token
@@ -431,7 +431,9 @@ namespace {
       }
 
       const int count = !!(axes & 1) + !!(axes & 2) + !!(axes & 4);
-      const float step = fmaxf(0.1f, speed * (hold_segment_ms / 1000.0f) / sqrtf(count));
+      // Keep at least eight steps on the highest-resolution moving axis
+      // (Z: 400 steps/mm, XY: 80) without queuing 50 ms chunks at 2 mm/s.
+      const float step = fmaxf((axes & 4) ? 0.02f : 0.1f, speed * (hold_segment_ms / 1000.0f) / sqrtf(count));
       xyze_pos_t target = current_position;
       for (uint8_t i = 0; i < 3; ++i) {
         const int dir = (jog.mask >> (2 * i)) & 3;

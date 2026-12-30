@@ -550,7 +550,7 @@ impl State {
             tool: 0,
             step: 2,
             hold_mode: false,
-            hold_speed: 1,
+            hold_speed: 2,
             continuous: None,
             jog_speed: saved.jog_speed,
             z_step: 0,
@@ -1126,22 +1126,23 @@ impl State {
         if self.hold_mode {
             return self.continuous_button(axis, sign);
         }
-        let active = self
-            .active_jog
-            .as_ref()
-            .is_some_and(|j| j.delta[axis] * sign > 0.);
-        let queued = self.jogs.iter().any(|j| j.delta[axis] * sign > 0.);
-        // Show a continuous pressed face while a tap becomes a move.
-        (self.jog_ready() && !(active && queued), active || queued)
-    }
-
-    fn can_jog(&self, axis: usize, sign: f32) -> bool {
-        // At most one outstanding tap per direction, even under multi-touch.
-        self.jog_ready() && !self.jogs.iter().any(|j| j.delta[axis] * sign > 0.)
+        let active = self.active_jog.as_ref().map_or(0., |j| j.delta[axis] * sign);
+        let queued = self
+            .jogs
+            .iter()
+            .find(|j| j.delta[axis] != 0.)
+            .map_or(0., |j| j.delta[axis] * sign);
+        // Lock the opposing direction from the first tap through completion.
+        let enabled =
+            self.jog_ready() && active >= 0. && queued >= 0. && !(active > 0. && queued > 0.);
+        (enabled, active > 0. || queued > 0.)
     }
 
     pub fn jog(&mut self, axis: usize, sign: f32, tx: &mut Tx) {
-        if self.hold_mode || !self.can_jog(axis, sign) {
+        if self.hold_mode
+            || !self.jog_button(axis, sign).0
+            || self.jogs.iter().any(|j| j.delta[axis] != 0.)
+        {
             return;
         }
         let mm = sign * crate::machine::JOG_STEPS[self.step];
@@ -1523,6 +1524,9 @@ mod tests {
         rt.frame(0.016);
         assert_eq!(rt.state.jogs.len(), 1);
         assert_eq!(rt.state.jogs[0].delta, [10.; 3]);
+        assert_eq!(rt.state.jog_button(2, -1.), (false, false));
+        rt.update(|s, tx| s.jog(2, -1., tx));
+        assert_eq!(rt.state.jogs.len(), 1);
         rt.state.jogs[0].at -= JOG_WINDOW;
         rt.frame(0.016);
         assert_eq!(rt.state.status.xyz, Some([10.; 3]));
@@ -1531,14 +1535,17 @@ mod tests {
             s.jog(0, 1., tx);
         });
         assert_eq!(rt.state.jogs.len(), 1);
-        assert!(!rt.state.can_jog(0, 1.));
-        assert!(rt.state.can_jog(0, -1.));
+        assert_eq!(rt.state.jog_button(0, 1.), (false, true));
+        assert_eq!(rt.state.jog_button(1, -1.), (false, false));
+        rt.update(|s, tx| s.jog(1, -1., tx));
+        assert_eq!(rt.state.jogs[0].delta, [10., 0., 0.]);
         rt.state.status.busy = false;
         rt.state.status.error = Some("Move readback mismatch".into());
         rt.frame(0.016);
         assert!(rt.state.jogs.is_empty());
         assert_eq!(rt.state.status.xyz, Some([10.; 3]));
         rt.state.status.error = None;
+        assert_eq!(rt.state.jog_button(1, -1.), (true, false));
         rt.update(|s, tx| s.jog(1, 1., tx));
         rt.state.jogs[0].at -= JOG_EXPIRY;
         rt.frame(0.016);
@@ -1553,7 +1560,7 @@ mod tests {
         s.page = 4;
         s.settings_cat = 1;
         s.status.brightness = Some(100);
-        s.jog_speed = [120, 60];
+        s.jog_speed = [120, 20];
         s.dark = false;
         let (writes, saved) = mpsc::channel();
         s.writes = writes;
@@ -1575,7 +1582,7 @@ mod tests {
         assert_eq!(rt.state.status.brightness, Some(0));
         assert_eq!(rt.state.selector_preview, None);
 
-        for (y, speeds) in [(168., [200, 60]), (272., [200, 80])] {
+        for (y, speeds) in [(168., [200, 20]), (272., [200, 40])] {
             touch(&mut rt, Started, 840., y);
             touch(&mut rt, Moved, 1100., y);
             assert!(saved.try_recv().is_err());

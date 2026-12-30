@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-// XY and Z feed rates in mm/s. Only guarded manual Z moves can exceed the normal 40 mm/s limit.
-pub const JOG_SPEEDS: [[u16; 6]; 2] = [[30, 60, 90, 120, 160, 200], [30, 40, 50, 60, 70, 80]];
+// XY and Z feed rates in mm/s.
+pub const JOG_SPEEDS: [&[u16]; 2] = [&[30, 60, 90, 120, 160, 200], &[20, 30, 40]];
 pub fn jog_speed(delta: [f32; 3], [xy, z]: [u16; 2]) -> u16 {
     if delta[2] == 0. {
         xy

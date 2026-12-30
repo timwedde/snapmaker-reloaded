@@ -22,7 +22,7 @@ impl Default for Saved {
             machine_name: "Artisan A400".into(),
             grid: 5,
             bed_temp: 70,
-            jog_speed: [120, 60],
+            jog_speed: [120, 40],
             brightness: 100,
         }
     }
