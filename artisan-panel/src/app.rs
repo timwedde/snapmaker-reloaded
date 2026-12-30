@@ -34,11 +34,16 @@ pub enum HoldAction {
     ClearOsk,
 }
 
-const HOLD_SETTLE: Duration = Duration::from_millis(100);
+const HOLD_FEEDBACK: Duration = Duration::from_millis(100);
 
 impl HoldAction {
     fn fill_duration(self) -> Duration {
-        self.duration() - HOLD_SETTLE
+        // Leave the full sweep visible before the action can replace this screen.
+        let lead = match self {
+            Self::ClearOsk => Duration::from_millis(100),
+            _ => Duration::from_millis(200),
+        };
+        self.duration() - lead
     }
 
     fn duration(self) -> Duration {
@@ -1277,7 +1282,7 @@ impl State {
             dirty = true;
         }
         if let Some((_, fired)) = self.completed_hold {
-            let remaining = HOLD_SETTLE.saturating_sub(fired.elapsed());
+            let remaining = HOLD_FEEDBACK.saturating_sub(fired.elapsed());
             if remaining.is_zero() {
                 self.completed_hold = None;
                 dirty = true;
@@ -1859,7 +1864,7 @@ mod tests {
         assert!(rt.state.hold_completed(HoldAction::Home));
         assert_eq!(rt.state.status.xyz, Some([0.; 3]));
         rt.touch(3, rune::TouchPhase::Ended, 200., 58., 0.25);
-        rt.state.completed_hold.as_mut().unwrap().1 -= HOLD_SETTLE;
+        rt.state.completed_hold.as_mut().unwrap().1 -= HOLD_FEEDBACK;
         rt.frame(0.016);
         assert!(!rt.state.hold_completed(HoldAction::Home));
 

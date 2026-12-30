@@ -77,7 +77,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
-- Show a full progress sweep for the final 100 ms of a hold. Releasing before the deadline still cancels the action.
+- Show the full sweep and a checkmark before hold actions switch screens. Releasing before the deadline still cancels the action.
 - Keep the file preview and controls in place while the next G-code file loads. Printing stays locked until the selection is ready.
 - Make hold progress visible on dark buttons, including Home after homing.
 - Keep Home visually steady while jogging and block homing until motion finishes.
