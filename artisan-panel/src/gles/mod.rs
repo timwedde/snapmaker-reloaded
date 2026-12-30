@@ -6,7 +6,7 @@ mod programs;
 use crate::{app::State, view};
 use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent};
 use glow::HasContext;
-use rune::render::cpu_boot::{attach_text, fill_masks};
+use rune::render::cpu_boot::attach_text;
 use std::time::{Duration, Instant};
 
 use android_activity::input::{InputEvent, MotionAction};
@@ -137,7 +137,7 @@ fn frame(
     let start = Instant::now();
     let moving = rt.frame_after_gap(start.duration_since(*last).as_secs_f64());
     *last = start;
-    fill_masks(&mut rt.text.atlas, 4);
+    painter.text.fill_masks(&mut rt.text.atlas);
     if unsafe { painter.present(&egl.gl, rt, force_present)? } {
         egl.swap()?;
     }

@@ -227,6 +227,7 @@ void main() {
         } else {
             coverage = texelFetch(masks, ivec2(source.xy + floor(local)), 0).r;
         }
+        if (coverage <= 0.0) discard;
         col = ink * (style.w == 1.0 ? coverage : pow(coverage, style.w));
     } else if (KIND == 3.0) {
         vec2 halfSize = box.zw * 0.5;

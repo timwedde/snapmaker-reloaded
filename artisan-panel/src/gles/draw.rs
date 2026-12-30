@@ -74,10 +74,12 @@ struct Transition {
 
 pub(super) struct Painter {
     programs: Programs,
+    pub(super) text: rune::render::cpu_boot::CpuPainter,
     frame: Target,
     transition: Transition,
     damage: Vec<Bounds>,
     batch: Vec<Instance>,
+    order: Vec<(u32, usize)>,
     images: Vec<ImageTex>,
     layers: Vec<Target>,
     resets: u64,
@@ -100,11 +102,13 @@ impl Painter {
             gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             Ok(Self {
                 programs,
+                text: rune::render::cpu_boot::CpuPainter::new(4),
                 frame,
                 transition: Transition::default(),
 
                 damage: Vec::new(),
                 batch: Vec::new(),
+                order: Vec::new(),
                 images: Vec::new(),
                 layers: Vec::new(),
                 resets: 0,
@@ -211,6 +215,7 @@ impl Painter {
                 }
             }
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
+            gl.invalidate_framebuffer(glow::DRAW_FRAMEBUFFER, &[glow::COLOR]);
             if self.animating() || self.transition.sheet.is_some() {
                 if let Some(sheet) = self.transition.sheet {
                     let t = crate::view::TE_EASE.eval((elapsed / duration).min(1.));
@@ -496,20 +501,43 @@ impl Painter {
                 }
             }
             let area: f32 = self.damage.iter().map(|d| (d.2 - d.0) * (d.3 - d.1)).sum();
+            // Adjacent scroll columns typically differ only by a small gutter.
+            // One scissored clear avoids drawing an extra background per column.
+            if let [a, b] = self.damage.as_slice() {
+                let both = Bounds(a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3));
+                if (both.2 - both.0) * (both.3 - both.1) <= area * 1.1 {
+                    self.damage.clear();
+                    self.damage.push(both);
+                }
+            }
             if has_layers
                 || !valid
-                || items.iter().any(|i| i.fade != [0; 4])
+                || (self.damage.len() > 1 && items.iter().any(|i| i.fade != [0; 4]))
                 || area > 1280. * 800. * 0.5
             {
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.frame.fbo));
                 gl.clear_color(r, g, b, a);
                 gl.clear(glow::COLOR_BUFFER_BIT);
-                Programs::upload(gl, items);
                 if has_layers {
+                    Programs::upload(gl, items);
                     self.paint_layered(gl, items)?;
                 } else {
-                    self.programs.paint(gl, items, 0, &self.images);
+                    self.paint_region(gl, items, Bounds(0., 0., 1280., 800.));
                 }
+            } else if let &[Bounds(l, t, right, bottom)] = self.damage.as_slice() {
+                // A single patch (especially scrolling) can use hardware clipping.
+                // Keep Rune's original clip coordinates for fades and rounded clips.
+                gl.enable(glow::SCISSOR_TEST);
+                gl.scissor(
+                    l as i32,
+                    800 - bottom as i32,
+                    (right - l) as i32,
+                    (bottom - t) as i32,
+                );
+                gl.clear_color(r, g, b, a);
+                gl.clear(glow::COLOR_BUFFER_BIT);
+                self.paint_region(gl, items, Bounds(l, t, right, bottom));
+                gl.disable(glow::SCISSOR_TEST);
             } else {
                 self.batch.clear();
                 for &Bounds(x, y, right, bottom) in &self.damage {
@@ -549,6 +577,51 @@ impl Painter {
             self.frame.previous.extend_from_slice(items);
         }
         Ok(true)
+    }
+
+    // Give each 16 px tile a monotonically increasing draw order. A shape
+    // must follow every shape sharing a tile, but disjoint keys can batch
+    // their faces, highlights and labels. Equal ranks retain input order.
+    unsafe fn paint_region(&mut self, gl: &Context, items: &[Instance], region: Bounds) {
+        let mut tiles = [[0u32; 80]; 50];
+        self.order.clear();
+        for (index, item) in items.iter().enumerate() {
+            let Some(Bounds(x, y, r, b)) = bounds(item) else {
+                continue;
+            };
+            if x >= region.2 || r <= region.0 || y >= region.3 || b <= region.1 {
+                continue;
+            }
+            let rows = &mut tiles[y as usize / 16..(b as usize).div_ceil(16)];
+            let columns = x as usize / 16..(r as usize).div_ceil(16);
+            let mut last = 0;
+            for row in rows.iter() {
+                for &rank in &row[columns.clone()] {
+                    last = last.max(rank);
+                }
+            }
+            // The low four bits group primitives by material within a pass.
+            let material = match item.kind().unwrap() {
+                Kind::Rect if item.params[0] > 0. => 4,
+                Kind::Glyph => 15,
+                kind => kind.as_u8() as u32,
+            };
+            let mut rank = (last & !15) | material;
+            if rank < last {
+                rank += 16;
+            }
+            for row in rows {
+                row[columns.clone()].fill(rank);
+            }
+            self.order.push((rank, index));
+        }
+        self.order.sort_unstable();
+        self.batch.clear();
+        self.batch.extend(self.order.iter().map(|&(_, i)| items[i]));
+        unsafe {
+            Programs::upload(gl, &self.batch);
+            self.programs.paint(gl, &self.batch, 0, &self.images);
+        }
     }
 
     unsafe fn paint_layered(&mut self, gl: &Context, items: &[Instance]) -> Result<(), String> {

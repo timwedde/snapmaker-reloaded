@@ -33,6 +33,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Speed up scrolling and reduce drawing work for keypads and controls in Artisan Panel.
 - Keep Artisan Panel responsive while renaming or deleting files and saving settings. Renamed files stay selected after the folder refreshes.
 - Scale oversized G-code previews to the panel before uploading them to the GPU.
 - Browse large folders in Artisan Panel while storage checks run in the background. Thumbnails load as you scroll, including past the first 128 files.
