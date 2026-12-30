@@ -1,7 +1,7 @@
 //! GLES 3 painter for Artisan Panel. Each surface owns a dedicated
 //! context, so bindings stay live and context teardown releases all GL objects.
 use glow::{Context, HasContext, PixelUnpackData};
-use rune_paint::{Blend, Instance, KIND_LAYER, Kind};
+use rune_paint::{Blend, Instance, KIND_LAYER, Kind, MAX_SPATIAL_NODES, SpatialNode};
 use rune_text::ATLAS_SIZE;
 
 struct ImageTex {
@@ -23,6 +23,9 @@ pub(super) struct Painter {
     batch: Vec<Instance>,
     images: Vec<ImageTex>,
     layers: Vec<LayerTarget>,
+    spatial_ubo: glow::Buffer,
+    spatial_table: Vec<SpatialNode>,
+    spatial_prev: Vec<SpatialNode>,
     resets: u64,
 }
 
@@ -62,6 +65,27 @@ impl Painter {
                 );
                 gl.vertex_attrib_divisor(loc, 1);
             }
+            gl.enable_vertex_attrib_array(7);
+            gl.vertex_attrib_pointer_i32(
+                7,
+                4,
+                glow::UNSIGNED_INT,
+                size_of::<Instance>() as i32,
+                7 * 16,
+            );
+            gl.vertex_attrib_divisor(7, 1);
+            let spatial_ubo = gl.create_buffer()?;
+            let spatial_table = vec![SpatialNode::IDENTITY; MAX_SPATIAL_NODES];
+            gl.bind_buffer(glow::UNIFORM_BUFFER, Some(spatial_ubo));
+            gl.buffer_data_u8_slice(
+                glow::UNIFORM_BUFFER,
+                bytemuck::cast_slice(&spatial_table),
+                glow::DYNAMIC_DRAW,
+            );
+            gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(spatial_ubo));
+            if let Some(block) = gl.get_uniform_block_index(program, "SpatialTable") {
+                gl.uniform_block_binding(program, block, 0);
+            }
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(gl.create_texture()?));
@@ -87,6 +111,9 @@ impl Painter {
                 batch: Vec::new(),
                 images: Vec::new(),
                 layers: Vec::new(),
+                spatial_ubo,
+                spatial_table,
+                spatial_prev: Vec::new(),
                 resets: 0,
             })
         }
@@ -243,30 +270,45 @@ impl Painter {
                 self.clear = None;
                 self.resets = atlas.resets();
             }
+            let spatial_src = rt.spatial_nodes();
+            if self.spatial_prev.as_slice() != spatial_src {
+                let count = spatial_src.len().min(MAX_SPATIAL_NODES);
+                self.spatial_table[..count].copy_from_slice(&spatial_src[..count]);
+                for slot in &mut self.spatial_table[count..] {
+                    *slot = SpatialNode::IDENTITY;
+                }
+                gl.bind_buffer(glow::UNIFORM_BUFFER, Some(self.spatial_ubo));
+                gl.buffer_sub_data_u8_slice(
+                    glow::UNIFORM_BUFFER,
+                    0,
+                    bytemuck::cast_slice(&self.spatial_table),
+                );
+                self.spatial_prev.clear();
+                self.spatial_prev.extend_from_slice(spatial_src);
+                self.clear = None;
+            }
             let mut has_layers = false;
             for item in &rt.instances {
                 let kind = item.kind();
                 if matches!(kind, Some(Kind::Layer | Kind::LayerEnd)) {
                     has_layers = true;
                 }
-                if item.spatial_id() != 0
-                    || !matches!(
-                        kind,
-                        Some(
-                            Kind::Rect
-                                | Kind::Shadow
-                                | Kind::Glyph
-                                | Kind::Inset
-                                | Kind::Gradient
-                                | Kind::Segment
-                                | Kind::Triangle
-                                | Kind::Image
-                                | Kind::Layer
-                                | Kind::LayerEnd
-                                | Kind::Dashed
-                        )
+                if !matches!(
+                    kind,
+                    Some(
+                        Kind::Rect
+                            | Kind::Shadow
+                            | Kind::Glyph
+                            | Kind::Inset
+                            | Kind::Gradient
+                            | Kind::Segment
+                            | Kind::Triangle
+                            | Kind::Image
+                            | Kind::Layer
+                            | Kind::LayerEnd
+                            | Kind::Dashed
                     )
-                {
+                ) {
                     return Err(format!("Unsupported panel instance: {item:?}"));
                 }
             }
@@ -287,7 +329,7 @@ impl Painter {
             let valid = !has_layers && self.clear == Some(clear);
             self.damage.clear();
             if valid {
-                differences(&self.previous, items, &mut self.damage);
+                differences(&self.previous, items, &self.spatial_table, &mut self.damage);
                 if self.damage.is_empty() {
                     return Ok(false);
                 }
@@ -313,14 +355,21 @@ impl Painter {
                 }
                 // Calculate coverage once per primitive, preserving painter order in each patch.
                 for item in items {
-                    let Some(Bounds(x, y, right, bottom)) = bounds(item) else {
+                    let Some(Bounds(x, y, right, bottom)) = bounds(item, &self.spatial_table)
+                    else {
                         continue;
                     };
+                    let off = spatial_offset(item, &self.spatial_table);
                     for &Bounds(l, t, r, b) in &self.damage {
                         if x < r && right > l && y < b && bottom > t {
                             let [cl, ct, cr, cb] = item.clip;
                             self.batch.push(Instance {
-                                clip: [l.max(cl), t.max(ct), r.min(cr), b.min(cb)],
+                                clip: [
+                                    (l - off[0]).max(cl),
+                                    (t - off[1]).max(ct),
+                                    (r - off[0]).min(cr),
+                                    (b - off[1]).min(cb),
+                                ],
                                 ..*item
                             });
                         }
@@ -356,7 +405,7 @@ impl Painter {
                         let slot = self.ensure_layer(gl, depth)?;
                         let fbo = self.layers[slot].fbo;
                         gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
-                        if let Some(Bounds(l, t, r, b)) = bounds(item) {
+                        if let Some(Bounds(l, t, r, b)) = bounds(item, &self.spatial_table) {
                             gl.enable(glow::SCISSOR_TEST);
                             gl.scissor(
                                 l as i32,
@@ -385,8 +434,10 @@ impl Painter {
                             let mut quad: Instance = bytemuck::Zeroable::zeroed();
                             quad.rect = active.spec.rect;
                             quad.clip = active.spec.clip;
+                            quad.fade = active.spec.fade;
                             quad.fill = [0., 0., 0., active.spec.fill[3]];
                             quad.params = [0., KIND_LAYER, 0., 0.];
+                            quad = quad.with_spatial_id(active.spec.spatial_id());
                             paint_raw(gl, std::slice::from_ref(&quad));
                             if active.spec.layer_blend() == Blend::PlusLighter {
                                 gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
@@ -446,18 +497,51 @@ unsafe fn paint_flat(gl: &Context, items: &[Instance], images: &[ImageTex]) {
 #[derive(Clone, Copy)]
 struct Bounds(f32, f32, f32, f32);
 
-fn bounds(item: &Instance) -> Option<Bounds> {
+fn spatial_offset(item: &Instance, nodes: &[SpatialNode]) -> [f32; 2] {
+    let sid = usize::from(item.spatial_id());
+    if sid == 0 {
+        [0., 0.]
+    } else {
+        nodes.get(sid).map_or([0., 0.], |n| n.offset)
+    }
+}
+
+fn bounds(item: &Instance, nodes: &[SpatialNode]) -> Option<Bounds> {
     let [x, y, w, h] = item.rect;
-    let [l, t, r, b] = item.clip;
+    let [mut l, mut t, mut r, mut b] = item.clip;
+    let sid = usize::from(item.spatial_id());
+    let off = if sid != 0 {
+        let mut cur = sid;
+        let off = nodes.get(cur).map_or([0., 0.], |n| n.offset);
+        l += off[0];
+        t += off[1];
+        r += off[0];
+        b += off[1];
+        for _ in 0..4 {
+            let Some(sn) = nodes.get(cur) else { break };
+            l = l.max(sn.clip[0]);
+            t = t.max(sn.clip[1]);
+            r = r.min(sn.clip[2]);
+            b = b.min(sn.clip[3]);
+            let parent = ((sn.meta >> 8) & 0xFF) as usize;
+            if parent == 0 {
+                break;
+            }
+            cur = parent;
+        }
+        off
+    } else {
+        [0., 0.]
+    };
     let pad = match item.kind() {
         Some(Kind::Glyph) => 0.,
         Some(Kind::Shadow) => 1. + 3. * item.params[2],
         _ => 1.,
     };
-    let left = (x - pad).max(l).max(0.);
-    let top = (y - pad).max(t).max(0.);
-    let right = (x + w + pad).min(r).min(1280.);
-    let bottom = (y + h + pad).min(b).min(800.);
+    let left = (x + off[0] - pad).max(l).max(0.);
+    let top = (y + off[1] - pad).max(t).max(0.);
+    let right = (x + off[0] + w + pad).min(r).min(1280.);
+    let bottom = (y + off[1] + h + pad).min(b).min(800.);
     (left < right && top < bottom).then_some(Bounds(
         left.floor(),
         top.floor(),
@@ -466,8 +550,8 @@ fn bounds(item: &Instance) -> Option<Bounds> {
     ))
 }
 
-fn mark(item: &Instance, damage: &mut Vec<Bounds>) {
-    let Some(mut region) = bounds(item) else {
+fn mark(item: &Instance, nodes: &[SpatialNode], damage: &mut Vec<Bounds>) {
+    let Some(mut region) = bounds(item, nodes) else {
         return;
     };
     // Merge touching boxes, restarting when the union reaches another box.
@@ -486,7 +570,12 @@ fn mark(item: &Instance, damage: &mut Vec<Bounds>) {
     damage.push(region);
 }
 
-fn differences(mut old: &[Instance], mut new: &[Instance], damage: &mut Vec<Bounds>) {
+fn differences(
+    mut old: &[Instance],
+    mut new: &[Instance],
+    nodes: &[SpatialNode],
+    damage: &mut Vec<Bounds>,
+) {
     let same = |a: &Instance, b: &Instance| bytemuck::bytes_of(a) == bytemuck::bytes_of(b);
     while let (Some(a), Some(b)) = (old.first(), new.first()) {
         if same(a, b) {
@@ -509,19 +598,19 @@ fn differences(mut old: &[Instance], mut new: &[Instance], damage: &mut Vec<Boun
         let skip_old = distance(old, b);
         let skip_new = distance(new, a);
         if skip_old < skip_new {
-            mark(a, damage);
+            mark(a, nodes, damage);
             old = &old[1..];
         } else if skip_new < skip_old {
-            mark(b, damage);
+            mark(b, nodes, damage);
             new = &new[1..];
         } else {
-            mark(a, damage);
-            mark(b, damage);
+            mark(a, nodes, damage);
+            mark(b, nodes, damage);
             old = &old[1..];
             new = &new[1..];
         }
     }
     for item in old.iter().chain(new) {
-        mark(item, damage);
+        mark(item, nodes, damage);
     }
 }

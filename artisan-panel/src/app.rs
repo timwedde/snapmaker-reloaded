@@ -981,7 +981,6 @@ mod tests {
         let mut rt = Runtime::new(State::new(), view::view, (1280., 800.), Env::new(true, 1.));
         rt.text.add_font_bytes(MONO_BOLD);
         rt.text.set_families("Inter", "IBM Plex Mono");
-        rt.set_spatial_nodes_enabled(false);
         rt.poll = Some(State::poll);
         rt.frame(0.016);
 
@@ -1017,23 +1016,22 @@ mod tests {
             instances
                 .iter()
                 .filter(|item| {
-                    item.spatial_id() != 0
-                        || !matches!(
-                            item.kind(),
-                            Some(
-                                Kind::Rect
-                                    | Kind::Shadow
-                                    | Kind::Glyph
-                                    | Kind::Inset
-                                    | Kind::Gradient
-                                    | Kind::Segment
-                                    | Kind::Triangle
-                                    | Kind::Image
-                                    | Kind::Layer
-                                    | Kind::LayerEnd
-                                    | Kind::Dashed
-                            )
+                    !matches!(
+                        item.kind(),
+                        Some(
+                            Kind::Rect
+                                | Kind::Shadow
+                                | Kind::Glyph
+                                | Kind::Inset
+                                | Kind::Gradient
+                                | Kind::Segment
+                                | Kind::Triangle
+                                | Kind::Image
+                                | Kind::Layer
+                                | Kind::LayerEnd
+                                | Kind::Dashed
                         )
+                    )
                 })
                 .count()
         };

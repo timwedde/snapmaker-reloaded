@@ -41,7 +41,6 @@ fn runtime(state: State) -> Runtime<State> {
     let backing = rt.images.backing();
     rt.set_renderer_kind(rune::RendererKind::Gpu);
     rt.images.set_backing(backing);
-    rt.set_spatial_nodes_enabled(false);
     attach_text(&mut rt.text.atlas);
     rt
 }
