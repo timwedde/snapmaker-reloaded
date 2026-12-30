@@ -12,13 +12,14 @@ use crate::{
     machine::Phase,
 };
 use rune::{
-    Color, Curve, Cx, Easing, El, LineCap, ScrollSpec, Shadow, Shape, Tx, canvas, col, el, row,
-    spacer, text, tok::TextStyle,
+    Color, Curve, Cx, Easing, El, LineCap, ScrollSpec, Shadow, Shape, Transition, Tx, canvas, col,
+    el, row, spacer, text, tok::TextStyle,
 };
 
 const TE_EASE: Easing = Easing::cubic(0.22, 1.0, 0.36, 1.0);
 const TE_KEY_DOWN: Curve = Curve::tween(0.09, TE_EASE);
 const TE_KEY_UP: Curve = Curve::tween(0.11, TE_EASE);
+const TE_OVERLAY_CURVE: Curve = Curve::tween(0.22, TE_EASE);
 
 pub(super) const FULL_W: f32 = 1240.;
 pub(super) const FULL_H: f32 = 760.;
@@ -278,10 +279,20 @@ pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + '
     e.key(key.into())
         .role("button")
         .on_press(move |s: &mut State, tx: &mut Tx| {
+            let before = (
+                s.osk.is_some(),
+                s.modal.is_some() || s.error.is_some() || s.status.error.is_some(),
+            );
             action(s);
-            // Rune fades inserted and removed subtrees via layers unsupported by GLES.
-            // Keycap press feedback has its own animation.
-            tx.instant();
+            let after = (
+                s.osk.is_some(),
+                s.modal.is_some() || s.error.is_some() || s.status.error.is_some(),
+            );
+            if before != after {
+                tx.motion_curve(TE_OVERLAY_CURVE);
+            } else {
+                tx.instant();
+            }
         })
 }
 
@@ -635,31 +646,47 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     if let Some(osk) = keyboard::keyboard(s, t) {
         root = root
-            .child(tap(
-                el().absolute(0., 0.)
-                    .size(w, h)
-                    .fill(c(0x08090b).alpha(0.74)),
-                "dismiss-osk",
-                State::dismiss,
-            ))
+            .child(
+                tap(
+                    el().absolute(0., 0.)
+                        .size(w, h)
+                        .fill(c(0x08090b).alpha(0.74)),
+                    "dismiss-osk",
+                    State::dismiss,
+                )
+                .transition(Transition::opacity()),
+            )
             .child(
                 col()
+                    .key("osk-sheet")
                     .absolute(0., 0.)
                     .size(w, h)
                     .padding(20.)
                     .child(spacer())
-                    .child(osk),
+                    .child(osk)
+                    .transition(Transition::offset(0., 480.)),
             );
     } else if let Some(dialog) = dialogs::dialog(s, t) {
         root = root
-            .child(tap(
-                el().absolute(0., 0.)
+            .child(
+                tap(
+                    el().absolute(0., 0.)
+                        .size(w, h)
+                        .fill(c(0x08090b).alpha(0.78)),
+                    "dismiss",
+                    State::dismiss,
+                )
+                .transition(Transition::opacity()),
+            )
+            .child(
+                row()
+                    .key("modal-sheet")
+                    .absolute(0., 0.)
                     .size(w, h)
-                    .fill(c(0x08090b).alpha(0.78)),
-                "dismiss",
-                State::dismiss,
-            ))
-            .child(row().absolute(0., 0.).size(w, h).center().child(dialog));
+                    .center()
+                    .child(dialog)
+                    .transition(Transition::offset(0., 760.)),
+            );
     }
     root
 }
