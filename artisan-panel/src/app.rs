@@ -34,8 +34,14 @@ pub enum HoldAction {
     ClearOsk,
 }
 
+const HOLD_SETTLE: Duration = Duration::from_millis(100);
+
 impl HoldAction {
-    pub fn duration(self) -> Duration {
+    fn fill_duration(self) -> Duration {
+        self.duration() - HOLD_SETTLE
+    }
+
+    fn duration(self) -> Duration {
         match self {
             Self::ClearOsk => Duration::from_millis(380),
             _ => Duration::from_millis(750),
@@ -390,6 +396,7 @@ pub struct State {
     pub modal: Option<Modal>,
     pub osk: Option<OskState>,
     pub hold: Option<(HoldAction, Instant)>,
+    completed_hold: Option<(HoldAction, Instant)>,
     pub draft: u16,
     pub fresh: bool,
     pub usb: bool,
@@ -574,6 +581,7 @@ impl State {
             modal: None,
             osk: None,
             hold: None,
+            completed_hold: None,
             draft: 0,
             fresh: true,
             usb: false,
@@ -987,10 +995,14 @@ impl State {
         self.batch_sel.clear();
         self.select(i);
     }
+    pub fn hold_completed(&self, action: HoldAction) -> bool {
+        self.completed_hold.is_some_and(|(a, _)| a == action)
+    }
+
     pub fn hold_progress(&self, action: HoldAction) -> f32 {
         match self.hold {
             Some((a, start)) if a == action => {
-                (start.elapsed().as_secs_f32() / action.duration().as_secs_f32()).clamp(0., 1.)
+                (start.elapsed().as_secs_f32() / action.fill_duration().as_secs_f32()).clamp(0., 1.)
             }
             _ => 0.,
         }
@@ -1003,6 +1015,7 @@ impl State {
             return;
         }
         if pressing {
+            self.completed_hold = None;
             self.hold = Some((action, Instant::now()));
             tx.wake_after(Duration::from_millis(16));
         } else if self.hold.is_some_and(|(a, _)| a == action) {
@@ -1244,13 +1257,33 @@ impl State {
             // Rune polls before dispatching queued release/cancel events.
             if tx.input_waiting() {
                 tx.wake_after(Duration::ZERO);
-            } else if start.elapsed() >= action.duration() {
-                self.hold = None;
-                self.fire_hold(action);
             } else {
-                tx.wake_after(Duration::from_millis(16));
+                let elapsed = start.elapsed();
+                if elapsed >= action.duration() {
+                    self.hold = None;
+                    self.fire_hold(action);
+                    if self.error.is_none() && self.status.error.is_none() {
+                        self.completed_hold = Some((action, Instant::now()));
+                    }
+                } else if elapsed >= action.fill_duration() {
+                    // The full sweep is still cancellable. No more animation frames needed.
+                    tx.wake_after(action.duration() - elapsed);
+                } else {
+                    tx.wake_after(
+                        (action.fill_duration() - elapsed).min(Duration::from_millis(16)),
+                    );
+                }
             }
             dirty = true;
+        }
+        if let Some((_, fired)) = self.completed_hold {
+            let remaining = HOLD_SETTLE.saturating_sub(fired.elapsed());
+            if remaining.is_zero() {
+                self.completed_hold = None;
+                dirty = true;
+            } else {
+                tx.wake_after(remaining);
+            }
         }
         while let Ok(result) = self.written.try_recv() {
             match result {
@@ -1805,6 +1838,10 @@ mod tests {
             matches!(rt.state.hold, Some((HoldAction::Home, _))),
             "hold-to-home should activate on pointer down"
         );
+        // Full progress is not confirmation. A release must still cancel.
+        rt.state.hold.as_mut().unwrap().1 = Instant::now() - HoldAction::Home.fill_duration();
+        assert_eq!(rt.state.hold_progress(HoldAction::Home), 1.);
+        assert!(!rt.state.hold_completed(HoldAction::Home));
         // An early release queued while rendering must win even if poll runs
         // after the hold deadline.
         rt.state.hold.as_mut().unwrap().1 -= Duration::from_secs(1);
@@ -1813,6 +1850,18 @@ mod tests {
         rt.frame(0.016);
         assert!(rt.state.hold.is_none());
         assert_eq!(rt.state.status.xyz, before);
+        assert!(!rt.state.hold_completed(HoldAction::Home));
+
+        rt.touch(3, rune::TouchPhase::Started, 200., 58., 0.20);
+        rt.frame(0.016);
+        rt.state.hold.as_mut().unwrap().1 -= HoldAction::Home.duration();
+        rt.frame(0.016);
+        assert!(rt.state.hold_completed(HoldAction::Home));
+        assert_eq!(rt.state.status.xyz, Some([0.; 3]));
+        rt.touch(3, rune::TouchPhase::Ended, 200., 58., 0.25);
+        rt.state.completed_hold.as_mut().unwrap().1 -= HOLD_SETTLE;
+        rt.frame(0.016);
+        assert!(!rt.state.hold_completed(HoldAction::Home));
 
         rt.update(|s, tx| {
             s.page = 4;
