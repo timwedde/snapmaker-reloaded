@@ -5,6 +5,7 @@ use rune_paint::{Instance, Kind};
 pub(super) struct Programs {
     full: glow::Program,
     rect: glow::Program,
+    face: glow::Program,
     shadow: glow::Program,
     inset: glow::Program,
     glyph: glow::Program,
@@ -74,6 +75,7 @@ impl Programs {
                     .ok_or("Missing mix uniform")?,
                 full: build("#define FULL_SHADER")?,
                 shadow: build("#define KIND 1.0")?,
+                face: build("#define KIND 0.0\n#define FACE")?,
                 rect: build("#define KIND 0.0")?,
                 glyph: build("#define KIND 2.0")?,
                 inset: build("#define KIND 3.0")?,
@@ -88,6 +90,7 @@ impl Programs {
             return self.full;
         }
         match item.kind() {
+            Some(Kind::Rect) if item.params[0] <= 0. && item.params[2] <= 0.5 => self.face,
             Some(Kind::Rect) => self.rect,
             Some(Kind::Shadow) => self.shadow,
             Some(Kind::Glyph) => self.glyph,

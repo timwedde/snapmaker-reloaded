@@ -193,6 +193,10 @@ void main() {
     // Window coordinates stay exact when damage clipping changes the quad.
     vec2 pixel = vec2(gl_FragCoord.x, 800.0 - gl_FragCoord.y);
     vec2 local = pixel - box.xy;
+#ifdef FACE
+    color = ink * clamp(0.5 - roundedBox(local), 0.0, 1.0);
+    return;
+#endif
     vec4 col;
     if (KIND == 0.0 && (instFade.x | instFade.y | instFade.w) == 0u) {
         vec2 minEdge = min(local, box.zw - local);
