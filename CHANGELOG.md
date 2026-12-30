@@ -77,6 +77,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Restore enclosure brightness after the controller update report closes.
 - Trigger hold actions when the sweep fills at 550 ms, then show a checkmark and DONE for 400 ms. Releasing early still cancels the action.
 - Keep the file preview and controls in place while the next G-code file loads. Printing stays locked until the selection is ready.
 - Make hold progress visible on dark buttons, including Home after homing.

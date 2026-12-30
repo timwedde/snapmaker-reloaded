@@ -85,6 +85,11 @@ pub struct Status {
 }
 impl Status {
     pub fn ready(&self) -> bool {
+        // The controller worker also reserves the connection for the final report.
+        #[cfg(feature = "machine")]
+        if self.update.is_some() {
+            return false;
+        }
         self.connected && !self.read_only && !self.busy
     }
 }

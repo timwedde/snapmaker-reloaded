@@ -1882,6 +1882,30 @@ mod tests {
 
 #[cfg(all(test, feature = "machine"))]
 #[test]
+fn light_restore_waits_for_firmware_report_to_close() {
+    let (commands, rx) = mpsc::channel();
+    let updates = Arc::new(Mutex::new(Status {
+        connected: true,
+        has_light: true,
+        update: Some(crate::firmware::Update::Report("Transfer complete".into())),
+        ..Status::default()
+    }));
+    let mut panel = State::init(|| {}, commands, updates.clone());
+    panel.brightness = 80;
+    let mut tx = Tx::default();
+    panel.poll(0., &mut tx);
+    assert!(rx.try_recv().is_err());
+
+    updates.lock().unwrap().update = None;
+    panel.poll(0., &mut tx);
+    assert!(matches!(rx.try_recv(), Ok(Command::Light(80))));
+    updates.lock().unwrap().busy = false;
+    panel.poll(0., &mut tx);
+    assert!(rx.try_recv().is_err());
+}
+
+#[cfg(all(test, feature = "machine"))]
+#[test]
 fn print_again_queues_one_start_without_waiting_for_finish() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().canonicalize().unwrap().join("part.gcode");
