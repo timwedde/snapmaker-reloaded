@@ -48,8 +48,8 @@ pub fn load() -> Saved {
     load_from(&path())
 }
 
-pub fn save(saved: &Saved) {
-    let _ = save_to(&path(), saved);
+pub fn save(saved: &Saved) -> std::io::Result<()> {
+    save_to(&path(), saved)
 }
 
 pub fn load_from(path: &Path) -> Saved {

@@ -253,10 +253,73 @@ impl<I: Send + 'static, O: Send + 'static> Reader<I, O> {
     }
 }
 
-fn unchanged(entry: &Entry) -> bool {
-    entry.path.symlink_metadata().is_ok_and(|meta| {
+enum Write {
+    Settings(Saved),
+    Delete(Vec<Entry>),
+    Rename(Entry, PathBuf),
+}
+
+enum Written {
+    Settings(std::io::Result<()>),
+    Files(Result<Option<PathBuf>, String>),
+}
+
+fn check_file(entry: &Entry) -> Result<(), String> {
+    if entry.path.symlink_metadata().is_ok_and(|meta| {
         meta.is_file() && meta.len() == entry.size && meta.modified().ok() == entry.modified
-    })
+    }) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} changed or disappeared. Reload the folder.",
+            entry.name
+        ))
+    }
+}
+
+fn rename(entry: Entry, path: PathBuf) -> Result<Option<PathBuf>, String> {
+    check_file(&entry)?;
+    if path != entry.path {
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(format!("Rename failed: {e}")),
+            Ok(_) => return Err("A file with that name already exists.".into()),
+        }
+        std::fs::rename(entry.path, &path).map_err(|e| format!("Rename failed: {e}"))?;
+    }
+    Ok(Some(path))
+}
+
+fn delete(entries: Vec<Entry>) -> Result<Option<PathBuf>, String> {
+    let mut result = Ok(None);
+    for entry in entries {
+        if let Err(e) = check_file(&entry).and_then(|_| {
+            std::fs::remove_file(&entry.path)
+                .map_err(|e| format!("Could not delete {}: {e}", entry.name))
+        }) {
+            result = Err(e);
+        }
+    }
+    result
+}
+
+// Unlike reads, writes must run exactly once and in submission order.
+fn writer(wake: impl Fn() + Send + 'static) -> (mpsc::Sender<Write>, Receiver<Written>) {
+    let (tx, requests) = mpsc::channel();
+    let (done, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for request in requests {
+            let result = match request {
+                Write::Settings(saved) => Written::Settings(settings::save(&saved)),
+                Write::Delete(entries) => Written::Files(delete(entries)),
+                Write::Rename(entry, path) => Written::Files(rename(entry, path)),
+            };
+            if done.send(result).is_ok() {
+                wake();
+            }
+        }
+    });
+    (tx, rx)
 }
 
 fn list_files((usb, dir): (bool, PathBuf)) -> Result<Vec<Entry>, String> {
@@ -310,6 +373,10 @@ pub struct State {
     pub preview: Pixels,
     pub ratio: Option<f32>,
     pub error: Option<String>,
+    writes: mpsc::Sender<Write>,
+    written: Receiver<Written>,
+    changing_files: bool,
+    renamed: Option<PathBuf>,
     previews: Reader<(usize, PathBuf), Result<(Preview, TileRaw), String>>,
     listing: Reader<(bool, PathBuf), Result<Vec<Entry>, String>>,
     probe: Reader<Option<PathBuf>, (bool, bool)>,
@@ -436,6 +503,7 @@ impl State {
                 available && dir.is_none_or(|d| library(true).join(d).is_dir()),
             )
         });
+        let (writes, written) = writer(wake.clone());
         let (tile_req, tile_rx) = tile_worker(wake);
         let saved = if local_storage_ready() {
             settings::load()
@@ -476,6 +544,10 @@ impl State {
             preview: Pixels::new(),
             ratio: None,
             error: None,
+            writes,
+            written,
+            changing_files: false,
+            renamed: None,
             previews,
             listing,
             probe,
@@ -499,17 +571,26 @@ impl State {
         s
     }
     pub fn browse(&mut self, usb: bool, dir: PathBuf) {
-        if self.status.busy {
+        if self.status.busy || self.changing_files {
             return;
         }
+        self.usb = usb;
+        self.dir = dir;
+        self.reset_files();
+        self.waiting_for_storage = !usb && !local_storage_ready();
+        if !self.waiting_for_storage {
+            self.listing.request((usb, self.dir.clone()));
+        }
+    }
+
+    fn reset_files(&mut self) {
+        self.renamed = None;
         if matches!(
             self.osk.as_ref().map(|o| &o.field),
             Some(OskField::RenameFile(_))
         ) {
             self.osk = None;
         }
-        self.usb = usb;
-        self.dir = dir;
         self.previews.pending = None;
         self.selected = None;
         self.batch_mode = false;
@@ -517,7 +598,6 @@ impl State {
         self.info = None;
         self.error = None;
         self.ratio = None;
-        self.waiting_for_storage = !usb && !local_storage_ready();
         self.tile_gen = self.tile_gen.wrapping_add(1);
         self.files.clear();
         self.tiles.clear();
@@ -525,13 +605,21 @@ impl State {
         self.probe.pending = None;
         self.listing.pending = None;
         self.request_tiles(0..0);
-        if !self.waiting_for_storage {
-            self.listing.request((usb, self.dir.clone()));
+    }
+
+    fn change_files(&mut self, request: Write) {
+        if self.writes.send(request).is_err() {
+            self.error = Some("Storage writer stopped.".into());
+            return;
         }
+        // Invalidate held actions, selected preview and all row callbacks before
+        // returning to the input loop. Only the completion can reload this folder.
+        self.reset_files();
+        self.changing_files = true;
     }
 
     pub fn listing_files(&self) -> bool {
-        self.listing.pending.is_some()
+        self.changing_files || self.listing.pending.is_some()
     }
 
     pub fn request_tiles(&mut self, visible: std::ops::Range<usize>) {
@@ -618,36 +706,26 @@ impl State {
         self.batch_sel.clear();
     }
     pub fn delete_selected_files(&mut self) {
-        if self.status.busy || !self.batch_mode || self.batch_sel.is_empty() {
+        if self.status.busy
+            || self.status.phase != Phase::Idle
+            || !self.batch_mode
+            || self.batch_sel.is_empty()
+        {
             return;
         }
-        let indices = std::mem::take(&mut self.batch_sel);
-        let mut failed = None;
-        let on_disk = self.files.first().is_some_and(|e| e.path.is_absolute());
-        for &i in indices.iter().rev() {
-            let Some(entry) = self.files.get(i) else {
-                continue;
-            };
-            if entry.folder {
-                continue;
-            }
-            if on_disk {
-                if !unchanged(entry) {
-                    failed = Some(format!(
-                        "{} changed or disappeared. Reload the folder.",
-                        entry.name
-                    ));
-                } else if let Err(e) = std::fs::remove_file(&entry.path) {
-                    failed = Some(format!("Could not delete {}: {e}", entry.name));
-                }
-            } else {
-                self.files.remove(i);
-            }
-        }
-        if on_disk {
-            self.browse(self.usb, self.dir.clone());
-            self.error = failed;
+        if self.files.first().is_some_and(|e| e.path.is_absolute()) {
+            let entries = self
+                .batch_sel
+                .iter()
+                .filter_map(|&i| self.files.get(i))
+                .filter(|e| !e.folder)
+                .cloned()
+                .collect();
+            self.change_files(Write::Delete(entries));
             return;
+        }
+        for i in self.batch_sel.drain(..).rev() {
+            self.files.remove(i);
         }
         self.tile_gen += 1;
         self.tile_window = 0..0;
@@ -669,15 +747,21 @@ impl State {
         self.jog_speed = saved.jog_speed;
         self.whole_bed = saved.whole_bed;
     }
-    pub fn save_settings(&self) {
-        settings::save(&Saved {
-            dark: self.dark,
-            machine_name: self.machine_name.clone(),
-            grid: self.grid,
-            bed_temp: self.bed_temp,
-            jog_speed: self.jog_speed,
-            whole_bed: self.whole_bed,
-        });
+    fn save_settings(&mut self) {
+        if self
+            .writes
+            .send(Write::Settings(Saved {
+                dark: self.dark,
+                machine_name: self.machine_name.clone(),
+                grid: self.grid,
+                bed_temp: self.bed_temp,
+                jog_speed: self.jog_speed,
+                whole_bed: self.whole_bed,
+            }))
+            .is_err()
+        {
+            self.error = Some("Storage writer stopped.".into());
+        }
     }
     pub fn set_dark(&mut self, dark: bool) {
         if self.dark != dark {
@@ -759,7 +843,11 @@ impl State {
         }
     }
     fn rename_file(&mut self, i: usize, raw_name: &str) {
-        if self.status.busy || !self.batch_mode || self.batch_sel != [i] {
+        if self.status.busy
+            || self.status.phase != Phase::Idle
+            || !self.batch_mode
+            || self.batch_sel != [i]
+        {
             return;
         }
         let Some(entry) = self.files.get(i).cloned() else {
@@ -782,32 +870,12 @@ impl State {
             format!("{raw_name}.{ext}")
         };
         if entry.path.is_absolute() {
-            if !unchanged(&entry) {
-                self.error = Some(format!(
-                    "{} changed or disappeared. Reload the folder.",
-                    entry.name
-                ));
-                return;
-            }
-            let next_path = entry.path.with_file_name(&final_name);
-            if next_path != entry.path {
-                if next_path.exists() {
-                    self.error = Some("A file with that name already exists.".into());
-                    return;
-                }
-                if let Err(e) = std::fs::rename(&entry.path, &next_path) {
-                    self.error = Some(format!("Rename failed: {e}"));
-                    return;
-                }
-            }
-            if let Some(slot) = self.files.get_mut(i) {
-                slot.name = final_name;
-                slot.path = next_path;
-            }
-        } else if let Some(slot) = self.files.get_mut(i) {
-            slot.name = final_name.clone();
-            slot.path = PathBuf::from(final_name);
+            let path = entry.path.with_file_name(final_name);
+            self.change_files(Write::Rename(entry, path));
+            return;
         }
+        self.files[i].path = PathBuf::from(&final_name);
+        self.files[i].name = final_name;
         self.tile_gen += 1;
         self.batch_mode = false;
         self.batch_sel.clear();
@@ -913,6 +981,9 @@ impl State {
         }
     }
     pub fn send(&mut self, cmd: Command) {
+        if self.listing_files() && matches!(cmd, Command::Start { .. }) {
+            return;
+        }
         if self.status.busy && !matches!(cmd, Command::Cancel | Command::Stop) {
             return;
         }
@@ -950,8 +1021,27 @@ impl State {
             }
             dirty = true;
         }
+        while let Ok(result) = self.written.try_recv() {
+            match result {
+                Written::Settings(Ok(())) => continue,
+                Written::Settings(Err(e)) => self.error = Some(format!("Settings not saved: {e}")),
+                Written::Files(result) => {
+                    self.changing_files = false;
+                    match result {
+                        Ok(path) => self.renamed = path,
+                        Err(e) => self.error = Some(e),
+                    }
+                    self.listing.request((self.usb, self.dir.clone()));
+                }
+            }
+            dirty = true;
+        }
         // Only watch removable storage while browsing. A running job owns its snapshot.
-        if self.page == 0 && self.status.phase == Phase::Idle && !self.status.busy {
+        if self.page == 0
+            && self.status.phase == Phase::Idle
+            && !self.status.busy
+            && !self.changing_files
+        {
             let now = Instant::now();
             if let Some((available, valid)) = self.probe.take() {
                 dirty |= self.usb_available != available;
@@ -986,11 +1076,16 @@ impl State {
         if self.listing_files() || self.previews.pending.is_some() {
             tx.wake_after(Duration::from_millis(16));
         }
-        if let Some(listing) = self.listing.take() {
+        if !self.status.busy
+            && let Some(listing) = self.listing.take()
+        {
             match listing {
                 Ok(files) => {
                     self.files = files;
-                    if let Some(i) = self.file_indices().next() {
+                    let renamed = self.renamed.take().and_then(|path| {
+                        self.files.iter().position(|e| !e.folder && e.path == path)
+                    });
+                    if let Some(i) = renamed.or_else(|| self.file_indices().next()) {
                         self.select(i);
                     }
                 }
@@ -1130,11 +1225,45 @@ mod tests {
         state.files = gcode::entries(dir.path(), std::path::Path::new("")).unwrap();
         state.enter_batch(0);
         std::fs::write(&path, "G1 X10").unwrap();
-        state.rename_file(0, "new");
-        assert!(state.error.take().is_some());
+        let entry = state.files[0].clone();
+        assert!(rename(entry, dir.path().join("new.gcode")).is_err());
         state.delete_selected_files();
-        assert!(state.error.is_some());
+        assert!(matches!(
+            state.written.recv_timeout(Duration::from_secs(2)),
+            Ok(Written::Files(Err(_)))
+        ));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "G1 X10");
+    }
+
+    #[test]
+    fn rename_invalidates_old_actions_and_reselects_by_path_after_sorting() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.gcode", "b.gcode"] {
+            std::fs::write(dir.path().join(name), "G28").unwrap();
+        }
+        let mut state = State::new();
+        state.listing = Reader::new(
+            || {},
+            |(_, dir)| gcode::entries(&dir, std::path::Path::new("")),
+        );
+        state.dir = dir.path().to_owned();
+        state.files = gcode::entries(&state.dir, std::path::Path::new("")).unwrap();
+        state.select(0);
+        state.enter_batch(0);
+        state.rename_file(0, "z");
+        state.delete_selected_files();
+        state.browse(true, PathBuf::new());
+        assert!(state.changing_files && !state.usb && state.selected.is_none());
+        let mut rt = Runtime::new(state, view::view, (1280., 800.), Env::new(true, 1.));
+        rt.poll = Some(State::poll);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while rt.state.listing_files() || rt.state.previews.pending.is_some() {
+            assert!(Instant::now() < deadline);
+            rt.frame(0.016);
+        }
+        assert_eq!(rt.state.selected, Some(1));
+        assert_eq!(rt.state.info.as_ref().unwrap().name, "z.gcode");
+        assert!(rt.state.error.is_none());
     }
 
     #[test]
@@ -1339,6 +1468,7 @@ fn print_again_queues_one_start_without_waiting_for_finish() {
     std::fs::write(&path, "G28\n").unwrap();
     let (commands, rx) = mpsc::channel();
     let mut panel = State::init(|| {}, commands, Arc::new(Mutex::new(Status::default())));
+    panel.listing.pending = None;
     panel.files = gcode::entries(dir.path(), std::path::Path::new("")).unwrap();
     panel.selected = Some(0);
     panel.whole_bed = true;
