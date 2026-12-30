@@ -344,6 +344,13 @@ fn list_files((usb, dir): (bool, PathBuf)) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Selector {
+    Light,
+    Jog(usize),
+    Theme,
+}
+
 pub struct State {
     pub status: Status,
     pub dark: bool,
@@ -358,7 +365,8 @@ pub struct State {
     pub z_step: usize,
     pub whole_bed: bool,
     brightness: u8,
-    pub light_preview: Option<u8>,
+    pub selector_preview: Option<(Selector, usize)>,
+    pub pending_light: Option<u8>,
     restore_light: bool,
     active_jog: Option<(usize, Instant)>,
     next_jog: Option<(usize, f32)>,
@@ -536,7 +544,8 @@ impl State {
             z_step: 0,
             whole_bed: false,
             brightness: saved.brightness,
-            light_preview: None,
+            selector_preview: None,
+            pending_light: None,
             restore_light: true,
             active_jog: None,
             next_jog: None,
@@ -806,7 +815,23 @@ impl State {
             self.error = Some("Storage writer stopped.".into());
         }
     }
-    pub fn set_dark(&mut self, dark: bool) {
+    pub fn apply_selector(&mut self, kind: Selector, index: usize) {
+        match kind {
+            Selector::Theme => self.set_dark(index == 1),
+            Selector::Jog(group) => {
+                self.set_jog_speed(group, crate::machine::JOG_SPEEDS[group][index])
+            }
+            Selector::Light => {
+                let level = index as u8 * 20;
+                if self.status.brightness != Some(level) && self.status.ready() {
+                    self.send(Command::Light(level));
+                    self.pending_light = self.status.busy.then_some(level);
+                }
+            }
+        }
+    }
+
+    fn set_dark(&mut self, dark: bool) {
         if self.dark != dark {
             self.dark = dark;
             self.save_settings();
@@ -825,7 +850,7 @@ impl State {
             self.save_settings();
         }
     }
-    pub fn set_jog_speed(&mut self, group: usize, speed: u16) {
+    fn set_jog_speed(&mut self, group: usize, speed: u16) {
         if self.jog_speed[group] != speed {
             self.jog_speed[group] = speed;
             self.save_settings();
@@ -1217,7 +1242,7 @@ impl State {
             }
             if self.status != *next {
                 if (self.status.busy && !next.busy) || !next.connected || next.error.is_some() {
-                    self.light_preview = None;
+                    self.pending_light = None;
                 }
                 if !next.connected {
                     self.restore_light = true;
@@ -1336,31 +1361,52 @@ mod tests {
     }
 
     #[test]
-    fn light_track_accepts_taps_and_drags_and_discards_cancelled_touches() {
+    fn settings_selectors_preview_then_commit_only_on_release() {
         use rune::TouchPhase::*;
         let mut s = State::new();
         s.page = 4;
         s.settings_cat = 1;
         s.status.brightness = Some(100);
-        let (writes, _rx) = mpsc::channel();
+        s.jog_speed = [120, 60];
+        s.dark = false;
+        let (writes, saved) = mpsc::channel();
         s.writes = writes;
         let mut rt = Runtime::new(s, view::view, (1280., 800.), Env::new(true, 1.));
         rt.frame(0.);
         let mut time = 0.;
-        let mut touch = |phase, x| {
+        let mut touch = |rt: &mut Runtime<State>, phase, x, y| {
             time += 0.05;
-            rt.touch(1, phase, x, 64., time);
+            rt.touch(1, phase, x, y, time);
             rt.frame(0.016);
-            (rt.state.light_preview, rt.state.status.brightness)
         };
-        touch(Started, 900.);
-        assert_eq!(touch(Ended, 900.), (None, Some(0)));
-        touch(Started, 900.);
-        assert_eq!(touch(Moved, 1155.), (Some(80), Some(0)));
-        assert_eq!(touch(Cancelled, 1155.), (None, Some(0)));
-        touch(Started, 900.);
-        touch(Moved, 1030.);
-        assert_eq!(touch(Ended, 1260.), (None, Some(100)));
+        touch(&mut rt, Started, 900., 64.);
+        touch(&mut rt, Ended, 900., 64.);
+        assert_eq!(rt.state.status.brightness, Some(0));
+        touch(&mut rt, Started, 900., 64.);
+        touch(&mut rt, Moved, 1155., 64.);
+        assert_eq!(rt.state.selector_preview, Some((Selector::Light, 4)));
+        touch(&mut rt, Cancelled, 1155., 64.);
+        assert_eq!(rt.state.status.brightness, Some(0));
+        assert_eq!(rt.state.selector_preview, None);
+
+        for (y, speeds) in [(168., [200, 60]), (272., [200, 80])] {
+            touch(&mut rt, Started, 840., y);
+            touch(&mut rt, Moved, 1100., y);
+            assert!(saved.try_recv().is_err());
+            touch(&mut rt, Ended, 1260., y);
+            assert!(matches!(saved.try_recv(), Ok(Write::Settings(s)) if s.jog_speed == speeds));
+        }
+        rt.update(|s, tx| {
+            s.settings_cat = 0;
+            tx.instant();
+        });
+        rt.frame(0.016);
+        touch(&mut rt, Started, 1040., 168.);
+        touch(&mut rt, Moved, 1200., 168.);
+        assert_eq!(rt.state.selector_preview, Some((Selector::Theme, 1)));
+        assert!(!rt.state.dark);
+        touch(&mut rt, Ended, 1200., 168.);
+        assert!(matches!(saved.try_recv(), Ok(Write::Settings(s)) if s.dark));
     }
 
     #[test]
