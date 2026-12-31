@@ -75,7 +75,9 @@ pub fn read(snapshot: &Snapshot, selection: &Selection) -> Value {
                 };
                 json!({"temperature":s.actual[i],"target":s.targets[i]})
             }
-            "artisan" => json!({"whole_bed":s.whole,"outer_bed_temperature":s.outer_bed,
+            "artisan" => json!({"phase":s.phase,"controls_ready":snapshot.controls_ready,
+                "mesh_available":s.saved_mesh.is_some(),"has_light":s.has_light,
+                "whole_bed":s.whole,"outer_bed_temperature":s.outer_bed,
                 "auto_standby":snapshot.auto_standby,"z_offsets":s.offsets,
                 "usb":snapshot.usb,"estimated_time":snapshot.estimated_time,
                 "brightness":s.brightness,"busy":s.busy,"read_only":s.read_only}),

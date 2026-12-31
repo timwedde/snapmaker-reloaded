@@ -118,7 +118,11 @@ impl Simulation {
                 s.targets[heater] = celsius;
                 // Apply actual temp on the next poll tick so the heat bar glides smoothly
                 // after modal dismissal instead of snapping in the instant close commit.
-                self.schedule(24);
+                if matches!(s.phase, Printing | Paused) {
+                    s.actual[heater] = celsius.max(24) as f32;
+                } else {
+                    self.schedule(24);
+                }
             }
             LiveZ { tool, mm } => s.offsets[tool] = mm,
             Start {

@@ -17,9 +17,36 @@ pub struct Snapshot {
     pub estimated_time: Option<u32>,
     pub name: String,
     pub auto_standby: bool,
+    pub controls_ready: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Control {
+    Home {},
+    Jog { axis: Axis, mm: f32 },
+    Switch { tool: usize },
+    Target { heater: usize, celsius: u16 },
+    Feed { tool: usize, unload: bool },
+    LiveZ { tool: usize, delta: f32 },
+    Light { brightness: u8 },
+    AutoStandby { enabled: bool },
 }
 
 pub enum Action {
+    Control {
+        operation: Control,
+        issued: std::time::Instant,
+        phase: crate::machine::Phase,
+    },
     Uploaded {
         path: PathBuf,
     },

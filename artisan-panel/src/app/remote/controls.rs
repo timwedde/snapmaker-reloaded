@@ -1,0 +1,173 @@
+use super::*;
+use crate::{machine, service::Control};
+
+impl State {
+    pub(super) fn controls_ready(&self) -> bool {
+        self.status.ready()
+            && self.local_available()
+            && matches!(
+                self.status.phase,
+                Phase::Idle | Phase::Heating | Phase::Printing | Phase::Paused
+            )
+            && !self.print_options
+            && self.selector_preview.is_none()
+            && self.pending_light.is_none()
+            && !self.homing
+    }
+
+    pub(super) fn control(
+        &mut self,
+        operation: Control,
+        issued: Instant,
+        phase: Phase,
+    ) -> Result<Option<Command>, &'static str> {
+        use Phase::*;
+        let s = &self.status;
+        if !self.controls_ready() || s.phase != phase || issued.elapsed() >= Duration::from_secs(2)
+        {
+            return Err("Printer state changed or command expired");
+        }
+        let command = match operation {
+            Control::Home {} if phase == Idle => Command::Home,
+            Control::Jog { axis, mm } if phase == Idle => {
+                let xyz = s.xyz.ok_or("Home before moving")?;
+                let expires = issued + JOG_EXPIRY;
+                if Instant::now() >= expires {
+                    return Err("Jog expired");
+                }
+                let index = axis as usize;
+                if !machine::JOG_STEPS.contains(&mm.abs())
+                    || !(0. ..=400.).contains(&(xyz[index] + mm))
+                {
+                    return Err("Invalid step or outside travel range");
+                }
+                let mut delta = [0.; 3];
+                delta[index] = mm;
+                Command::Jog {
+                    delta,
+                    expires,
+                    speed: machine::jog_speed(delta, self.jog_speed),
+                }
+            }
+            Control::Switch { tool } if phase == Idle && tool < 2 => {
+                if s.xyz.is_none() {
+                    return Err("Home before switching nozzles");
+                }
+                if s.tool == tool {
+                    return Err("Nozzle is already active");
+                }
+                Command::Switch(tool)
+            }
+            Control::Target { heater, celsius } if matches!(phase, Idle | Printing | Paused) => {
+                if machine::temperature_limit(heater, s.whole).is_none_or(|max| celsius > max) {
+                    return Err("Invalid heater or temperature");
+                }
+                Command::Target { heater, celsius }
+            }
+            Control::Feed { tool, unload } if matches!(phase, Idle | Paused) => {
+                if !s.can_feed(tool) {
+                    return Err("Wait for the active nozzle to stabilize above 180 °C");
+                }
+                Command::Feed { tool, unload }
+            }
+            Control::LiveZ { tool, delta } if matches!(phase, Printing | Paused) => {
+                if tool >= 2 || tool != s.tool || !machine::Z_STEPS.contains(&delta.abs()) {
+                    return Err("Invalid Z step or inactive nozzle");
+                }
+                let mm = ((s.offsets[tool] + delta) * 100.).round() / 100.;
+                if !(-0.5..=0.5).contains(&mm) {
+                    return Err("Live Z limit reached");
+                }
+                Command::LiveZ { tool, mm }
+            }
+            Control::Light { brightness }
+                if s.has_light && brightness <= 100 && brightness.is_multiple_of(20) =>
+            {
+                Command::Light(brightness)
+            }
+            Control::AutoStandby { enabled }
+                if matches!(phase, Heating | Printing | Paused) && self.print_active =>
+            {
+                if enabled {
+                    self.auto_standby = true;
+                } else {
+                    self.cancel_standby();
+                }
+                return Ok(None);
+            }
+            _ => return Err("Control unavailable in the current printer state"),
+        };
+        self.idle_input();
+        Ok(Some(command))
+    }
+}
+
+#[cfg(all(test, not(feature = "machine")))]
+#[test]
+fn controls_recheck_live_interlocks_and_never_replay_motion() {
+    use crate::service::Axis;
+    use Control::*;
+    use Phase::*;
+    let mut panel = State::new();
+    let send = |s: &mut State, op| s.control(op, Instant::now(), s.status.phase);
+    let jog = || Jog {
+        axis: Axis::Z,
+        mm: 10.,
+    };
+    let feed = || Feed {
+        tool: 0,
+        unload: false,
+    };
+    let bed = || Target {
+        heater: 2,
+        celsius: 100,
+    };
+    assert!(send(&mut panel, jog()).is_err());
+    panel.status.xyz = Some([40.; 3]);
+    panel.status.actual[0] = 192.;
+    panel.status.targets[0] = 200;
+    assert!(send(&mut panel, feed()).is_err());
+    panel.status.actual[0] = 200.;
+    panel.modal = Some(Modal::Temperature(0));
+    for op in [bed(), jog(), feed()] {
+        assert!(send(&mut panel, op).is_err());
+    }
+    panel.modal = None;
+    assert!(
+        panel
+            .control(jog(), Instant::now() - JOG_EXPIRY, Idle)
+            .is_err()
+    );
+    panel.status.xyz = Some([395.; 3]);
+    assert!(send(&mut panel, jog()).is_err());
+    panel.status.xyz = Some([40.; 3]);
+    panel.idle_deadline = Some(Instant::now());
+    assert!(matches!(
+        send(&mut panel, jog()),
+        Ok(Some(Command::Jog {
+            delta: [0., 0., 10.],
+            ..
+        }))
+    ));
+    assert!(panel.idle_deadline.is_none());
+    panel.status.phase = Printing;
+    assert!(send(&mut panel, jog()).is_err());
+    assert!(send(&mut panel, feed()).is_err());
+    panel.status.whole = true;
+    assert!(send(&mut panel, bed()).is_err());
+    panel.status.whole = false;
+    assert!(send(&mut panel, bed()).is_ok());
+    panel.status.phase = Paused;
+    assert!(send(&mut panel, feed()).is_ok());
+    panel.status.tool = 1;
+    assert!(send(&mut panel, feed()).is_err());
+    let raise = |tool| LiveZ { tool, delta: 0.02 };
+    assert!(send(&mut panel, raise(0)).is_err());
+    panel.status.offsets[1] = 0.50;
+    assert!(send(&mut panel, raise(1)).is_err());
+    panel.status.offsets[1] = 0.48;
+    assert!(matches!(
+        send(&mut panel, raise(1)),
+        Ok(Some(Command::LiveZ { tool: 1, mm: 0.5 }))
+    ));
+}

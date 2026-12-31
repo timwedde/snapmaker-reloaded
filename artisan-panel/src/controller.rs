@@ -218,6 +218,8 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
         s.publish();
         s.events.clear();
         let prior_error = reply.as_ref().and_then(|_| s.status.error.clone());
+        let jog = matches!(command, Command::Jog { .. });
+        let previous_jog = s.status.jog_completed;
         let result = match command {
             Command::InstallUpdate
                 if matches!(
@@ -264,6 +266,9 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
             // Early completion can report failure before the acceptance reply.
             let result = match &s.status.error {
                 Some(e) if prior_error.as_ref() != Some(e) => Err(e.clone()),
+                _ if jog && result.is_ok() && previous_jog == s.status.jog_completed => {
+                    Err("Jog expired".into())
+                }
                 _ => result,
             };
             let _ = reply.send(result);
@@ -454,10 +459,13 @@ impl Session<'_> {
         } else {
             whole
         };
+        if crate::machine::temperature_limit(heater, whole).is_none_or(|max| celsius > max) {
+            return Err("Invalid heater or temperature".into());
+        }
         let [lo, hi] = celsius.to_le_bytes();
         match heater {
-            0 | 1 if celsius <= 300 => self.ok(0x10, 2, &[self.head, heater as u8, lo, hi])?,
-            2 if celsius <= if whole { 80 } else { 110 } => {
+            0 | 1 => self.ok(0x10, 2, &[self.head, heater as u8, lo, hi])?,
+            2 => {
                 let mode = if self.job.is_some() { 255 } else { whole as u8 };
                 self.ok(0x14, 4, &[self.bed, mode, lo, hi])?;
             }
@@ -625,11 +633,7 @@ impl Session<'_> {
                 if tool != self.status.tool {
                     return Err("Active nozzle changed".into());
                 }
-                let temp = self.status.actual[tool];
-                if temp <= 180.
-                    || temp > 300.
-                    || (temp - f32::from(self.status.targets[tool])).abs() > 3.
-                {
+                if !self.status.can_feed(tool) {
                     return Err(
                         "Wait for the active nozzle to reach its target above 180 °C".into(),
                     );

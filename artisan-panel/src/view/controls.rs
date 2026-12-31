@@ -198,8 +198,7 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
     let active = tool == st.tool;
     let actual = st.actual[tool];
     let target = st.targets[tool];
-    let stable = target > 0 && (actual - f32::from(target)).abs() <= 3.;
-    let can_feed = ready && active && actual > 180. && stable;
+    let can_feed = ready && st.can_feed(tool);
 
     let status_text = if !st.connected {
         "OFFLINE"

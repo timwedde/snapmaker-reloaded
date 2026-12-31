@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Use the dashboard’s Machine tab to home and jog, manage nozzles, filament, heaters and lights, view the bed mesh, and adjust live Z and Auto standby during a print.
 - Review print outcomes, elapsed time and slicer estimates in dashboard history, and reprint unchanged local files.
 - Open the Artisan Panel dashboard in a browser or slicer to manage G-code files, monitor temperatures and progress, and start, pause, resume or stop prints.
 - Preview Orca thumbnails and rename or delete local G-code files remotely while keeping the active print file protected.

@@ -110,7 +110,7 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                 }
                 d = d.child(switcher);
             }
-            let z_steps = [0.02, 0.05, 0.10];
+            let z_steps = crate::machine::Z_STEPS;
             let step_w = (inner - 24.) / 3.;
             let mut steps = row().w(inner).gap(12.);
             for (i, txt) in ["0.02 mm", "0.05 mm", "0.10 mm"].into_iter().enumerate() {
@@ -196,13 +196,7 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
         }
         Modal::Temperature(i) => {
             let bed = i == 2;
-            let max = if !bed {
-                300
-            } else if st.whole {
-                80
-            } else {
-                110
-            };
+            let max = crate::machine::temperature_limit(i, st.whole)?;
             let over = s.draft > max;
             let mut d = dialog_shell(t, w);
             if dual_job && !bed {

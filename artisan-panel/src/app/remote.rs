@@ -1,6 +1,8 @@
 use super::*;
 use crate::service::{Action, Request, Snapshot};
 
+mod controls;
+
 impl State {
     #[cfg(all(feature = "machine", target_os = "android"))]
     pub(crate) fn discovery_name(&self) -> &str {
@@ -76,6 +78,7 @@ impl State {
             filename,
             name: self.machine_name.clone(),
             auto_standby: self.auto_standby,
+            controls_ready: self.controls_ready(),
         }
     }
 
@@ -85,6 +88,7 @@ impl State {
             if previous.status == self.status
                 && previous.name == self.machine_name
                 && previous.auto_standby == self.auto_standby
+                && previous.controls_ready == self.controls_ready()
             {
                 return;
             }
@@ -177,8 +181,11 @@ impl State {
     }
 
     fn idle_for_start(&self) -> bool {
-        self.status.phase == Phase::Idle
-            && !self.status.busy
+        self.status.phase == Phase::Idle && self.standby_seconds.is_none() && self.local_available()
+    }
+
+    fn local_available(&self) -> bool {
+        !self.status.busy
             && !self.changing_files
             && self.status.error.is_none()
             && self.error.is_none()
@@ -188,7 +195,6 @@ impl State {
             && self.osk.is_none()
             && !self.batch_mode
             && self.calibration_page.is_none()
-            && self.standby_seconds.is_none()
             && self.jogs.is_empty()
             && self.active_jog.is_none()
             && self.continuous.is_none()
@@ -265,6 +271,17 @@ impl State {
         }
         let phase = self.status.phase;
         let command = match action {
+            Action::Control {
+                operation,
+                issued,
+                phase,
+            } => match self.control(operation, issued, phase) {
+                Ok(Some(command)) => command,
+                result => {
+                    let _ = reply.send(result.map(|_| ()).map_err(String::from));
+                    return;
+                }
+            },
             Action::Start { path, info, whole } if self.idle_for_start() => {
                 self.reset_files();
                 self.usb = false;
@@ -307,7 +324,11 @@ impl State {
                 return;
             }
         };
+        let home = matches!(command, Command::Home);
         self.dispatch(command, Some(reply));
+        if home {
+            self.homing = self.status.busy;
+        }
     }
 }
 

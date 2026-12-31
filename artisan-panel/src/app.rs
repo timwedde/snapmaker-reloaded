@@ -1435,10 +1435,16 @@ impl State {
         }
         #[cfg(not(feature = "machine"))]
         {
+            let jog = matches!(cmd, Command::Jog { .. });
             self.sim.execute(&mut self.status, cmd, self.info.as_ref());
             record_history(&self.service.history, &self.writes, &self.status);
             if let Some(reply) = reply {
-                let _ = reply.send(self.status.error.clone().map_or(Ok(()), Err));
+                let result = if jog && !self.status.busy {
+                    Err("Jog expired".into())
+                } else {
+                    self.status.error.clone().map_or(Ok(()), Err)
+                };
+                let _ = reply.send(result);
             }
         }
     }
@@ -1651,11 +1657,14 @@ impl State {
         dirty |= jog_changed;
         if self.status.has_light
             && self.status.ready()
-            && self.status.phase == Phase::Idle
             && self.status.error.is_none()
+            && matches!(
+                self.status.phase,
+                Phase::Idle | Phase::Heating | Phase::Printing | Phase::Paused
+            )
         {
             match self.status.brightness {
-                None if self.restore_light => {
+                None if self.restore_light && self.status.phase == Phase::Idle => {
                     self.restore_light = false;
                     self.send(Command::Light(self.brightness));
                     dirty = true;

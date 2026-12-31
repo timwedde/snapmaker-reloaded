@@ -13,10 +13,22 @@ pub fn jog_speed(delta: [f32; 3], [xy, z]: [u16; 2]) -> u16 {
 }
 
 pub const HOLD_PERCENT: [u32; 4] = [10, 25, 50, 100];
+pub const Z_STEPS: [f32; 3] = [0.02, 0.05, 0.10];
+
+pub fn temperature_limit(heater: usize, whole: bool) -> Option<u16> {
+    match heater {
+        0 | 1 => Some(300),
+        2 if whole => Some(80),
+        2 => Some(110),
+        _ => None,
+    }
+}
+
 pub const JOG_STEPS: [f32; 4] = [0.1, 1., 10., 100.];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(not(feature = "machine"), allow(dead_code))]
+#[serde(rename_all = "snake_case")]
 pub enum Phase {
     #[default]
     Idle,
@@ -52,7 +64,7 @@ impl Phase {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct Mesh {
     pub nx: usize,
     pub ny: usize,
@@ -87,6 +99,14 @@ pub struct Status {
     pub pending_mesh: Option<Mesh>,
 }
 impl Status {
+    pub fn can_feed(&self, tool: usize) -> bool {
+        tool < 2
+            && tool == self.tool
+            && self.actual[tool] > 180.
+            && self.actual[tool] <= 300.
+            && (self.actual[tool] - f32::from(self.targets[tool])).abs() <= 3.
+    }
+
     pub fn ready(&self) -> bool {
         // The controller worker also reserves the connection for the final report.
         #[cfg(feature = "machine")]

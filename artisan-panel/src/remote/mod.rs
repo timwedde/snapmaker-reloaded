@@ -1,4 +1,5 @@
 //! Moonraker subset. All printer mutations enter through the panel's command queue.
+mod controls;
 mod dashboard;
 mod files;
 mod history;
@@ -37,6 +38,7 @@ struct Api {
     sessions: Arc<std::sync::Mutex<dashboard::Sessions>>,
     start: Instant,
     upload: Arc<Semaphore>,
+    controls: Arc<Semaphore>,
     previews: Arc<std::sync::Mutex<files::Previews>>,
     sockets: Arc<Semaphore>,
     next_id: Arc<AtomicUsize>,
@@ -111,6 +113,7 @@ fn routes(printer: Printer, key: String) -> Router {
         sessions: Default::default(),
         start: Instant::now(),
         upload: Arc::new(Semaphore::new(1)),
+        controls: Arc::new(Semaphore::new(1)),
         previews: Default::default(),
         sockets: Arc::new(Semaphore::new(SOCKET_LIMIT)),
         next_id: Arc::new(AtomicUsize::new(1)),
@@ -145,6 +148,8 @@ fn routes(printer: Printer, key: String) -> Router {
         );
     }
     router
+        .route("/printer/controls", post(controls::apply))
+        .route("/printer/mesh", get(controls::mesh))
         .route("/api/version", get(octoprint_version))
         .route("/printer/objects/query", get(query).post(query_json))
         .layer(DefaultBodyLimit::max(REQUEST_LIMIT))
@@ -263,6 +268,8 @@ impl Api {
                 120,
                 "Print start unconfirmed. Check the panel before retrying.",
             )
+        } else if matches!(action, Action::Control { .. }) {
+            (150, "Action unconfirmed. Check the panel before retrying.")
         } else {
             (15, "Printer did not respond")
         };
