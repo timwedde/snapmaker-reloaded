@@ -334,7 +334,7 @@ fn saving_strip(w: f32, bed: bool) -> El {
 }
 
 fn save_actions(s: &State, t: Theme, width: f32, bed: bool) -> El {
-    let saving = s.status.phase == Phase::Saving || s.saving_from == Some(s.status.phase);
+    let saving = s.status.phase == Phase::Saving || s.calibration_save_pending;
     let enabled = s.status.ready() && !saving;
     let discard = key_button(
         t,
@@ -364,11 +364,8 @@ fn save_actions(s: &State, t: Theme, width: f32, bed: bool) -> El {
                 .role("button")
                 .on_press(|s: &mut State, tx: &mut Tx| {
                     tx.motion_curve(Curve::tween(0.16, TE_EASE));
-                    let phase = s.status.phase;
                     s.send(Command::Save);
-                    if s.status.busy {
-                        s.saving_from = Some(phase);
-                    }
+                    s.calibration_save_pending = s.status.busy;
                 })
         } else {
             button
@@ -668,8 +665,7 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     )
                 });
 
-            let follow_up = s.saving_from == Some(Phase::MeshReady);
-            let mut status_oled = oled(t, right_w, if follow_up && !done { h } else { h - 134. })
+            let mut status_oled = oled(t, right_w, if done { h - 134. } else { h })
                 .gap(16.)
                 .child(
                     row()
@@ -708,17 +704,6 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
             let mut right = col().size(right_w, h).gap(14.).child(status_oled);
             if done {
                 right = right.child(save_actions(s, t, right_w, false));
-            } else if !follow_up {
-                right = right.child(key_button(
-                    t,
-                    "stop-z",
-                    "Cancel after step",
-                    right_w,
-                    120.,
-                    KeyStyle::Danger,
-                    st.connected,
-                    |s| s.send(Command::Cancel),
-                ));
             }
             row().size(w, h).gap(14.).child(left).child(right)
         }

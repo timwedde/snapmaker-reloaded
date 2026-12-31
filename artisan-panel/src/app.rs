@@ -389,7 +389,7 @@ pub struct State {
     active_jog: Option<Jog>,
     jogs: VecDeque<Jog>,
     pub calibration_page: Option<CalibrationPage>,
-    pub saving_from: Option<Phase>,
+    pub calibration_save_pending: bool,
     pub grid: usize,
     pub bed_temp: u16,
     pub surface: bool,
@@ -574,7 +574,7 @@ impl State {
             active_jog: None,
             jogs: VecDeque::new(),
             calibration_page: None,
-            saving_from: None,
+            calibration_save_pending: false,
             grid: saved.grid,
             bed_temp: saved.bed_temp,
             surface: false,
@@ -1454,12 +1454,9 @@ impl State {
                 telemetry_changed = true;
             }
         }
-        // Keep the initiating step through the automatic Z measurements.
-        if !self.status.connected
-            || matches!(self.status.phase, Phase::Idle | Phase::Unconfirmed)
-            || (!self.status.busy && matches!(self.status.phase, Phase::MeshReady | Phase::ZReady))
-        {
-            self.saving_from = None;
+        // Bridge the tap and the controller's acknowledgement of the save.
+        if !self.status.busy || !matches!(self.status.phase, Phase::MeshReady | Phase::ZReady) {
+            self.calibration_save_pending = false;
         }
         if !self.status.busy || !self.status.connected {
             self.homing = false;
