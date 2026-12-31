@@ -211,7 +211,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     t,
                     "standby-now",
                     HoldAction::Standby,
-                    "HOLD TO ACT",
+                    "HOLD",
                     "Standby now",
                     (!ready && !s.hold_completed(HoldAction::Standby)).then(|| {
                         "Requires an idle printer, heaters off and all zones at 45 °C or below".into()

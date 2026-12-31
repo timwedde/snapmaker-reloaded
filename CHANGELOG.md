@@ -43,6 +43,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Shortened the Standby now button’s prompt to “Hold”.
 - Simplified Standby settings to match the other settings pages.
 - Print options glide into the preview. Tap or drag the Auto standby switch to select on release, and tap the animated standby indicator to cancel.
 - Hold to start standalone Z offset calibration and release early to cancel the gesture.
