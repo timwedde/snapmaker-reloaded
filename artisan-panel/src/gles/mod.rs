@@ -62,8 +62,8 @@ fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>, sliding: bool) -> Inpu
                     || s.error.is_some()
                 {
                     s.dismiss()
-                } else if s.setup {
-                    s.setup = false
+                } else if s.calibration_page.is_some() {
+                    s.calibration_page = None
                 } else if s.status.phase == crate::machine::Phase::Idle && !s.status.busy {
                     if s.page == 0 && !s.dir.as_os_str().is_empty() {
                         let mut d = s.dir.clone();
@@ -162,7 +162,7 @@ fn can_warm(s: &State) -> bool {
     }
     s.status.ready()
         && s.status.phase == crate::machine::Phase::Idle
-        && !s.setup
+        && s.calibration_page.is_none()
         && !s.batch_mode
         && s.hold.is_none()
         && s.osk.is_none()

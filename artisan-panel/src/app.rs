@@ -16,7 +16,15 @@ use std::{
 
 mod hold_jog;
 
+pub const MESH_ANGLES: [f32; 2] = [-0.62, 0.56];
+
 pub const MONO_BOLD: &[u8] = include_bytes!("../assets/IBMPlexMono-Bold.ttf");
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CalibrationPage {
+    Setup,
+    Mesh,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Modal {
@@ -380,10 +388,11 @@ pub struct State {
     pub homing: bool,
     active_jog: Option<Jog>,
     jogs: VecDeque<Jog>,
-    pub setup: bool,
+    pub calibration_page: Option<CalibrationPage>,
     pub grid: usize,
     pub bed_temp: u16,
     pub surface: bool,
+    pub mesh_angles: [f32; 2],
     pub modal: Option<Modal>,
     pub osk: Option<OskState>,
     pub hold: Option<(HoldAction, Instant)>,
@@ -491,6 +500,7 @@ impl State {
                 if let Err(e) = crate::controller::run(path, rx, &publish) {
                     let mut state = shared.lock().unwrap();
                     state.update = None;
+                    state.saved_mesh = None;
                     state.connected = false;
                     state.xyz = None;
                     state.busy = false;
@@ -562,10 +572,11 @@ impl State {
             homing: false,
             active_jog: None,
             jogs: VecDeque::new(),
-            setup: false,
+            calibration_page: None,
             grid: saved.grid,
             bed_temp: saved.bed_temp,
             surface: false,
+            mesh_angles: MESH_ANGLES,
             modal: None,
             osk: None,
             hold: None,
@@ -1408,7 +1419,7 @@ impl State {
             // Keep raw sensor readings current, including across safety thresholds.
             // Idle pages that do not display them need no commit for sensor noise.
             if self.status.phase == Phase::Idle
-                && !self.setup
+                && self.calibration_page.is_none()
                 && self.page != 1
                 && self.modal.is_none()
             {
@@ -1419,6 +1430,7 @@ impl State {
                     self.pending_light = None;
                 }
                 if !next.connected {
+                    self.calibration_page = None;
                     self.restore_light = true;
                     self.modal = None;
                 }
@@ -1751,6 +1763,49 @@ mod tests {
     }
 
     #[test]
+    fn saved_mesh_opens_locally_and_rotates_without_changing_samples() {
+        use rune::TouchPhase::*;
+        let mut s = State::new();
+        s.page = 3;
+        let mesh = std::sync::Arc::new(crate::machine::Mesh {
+            nx: 3,
+            ny: 3,
+            heights: (0..9).map(|i| i as f32 * 0.02).collect(),
+        });
+        s.status.saved_mesh = Some(mesh.clone());
+        let mut rt = Runtime::new(s, view::view, (1280., 800.), Env::new(true, 1.));
+        rt.frame(0.);
+        let mut time = 0.;
+        let mut touch = |rt: &mut Runtime<State>, phase, x, y| {
+            time += 0.04;
+            rt.touch(1, phase, x, y, time);
+            rt.frame(0.016);
+        };
+        for (x, y) in [(540., 620.), (1140., 66.)] {
+            touch(&mut rt, Started, x, y);
+            touch(&mut rt, Ended, x, y);
+        }
+        assert!(rt.state.surface && rt.state.status.phase == Phase::Idle);
+        touch(&mut rt, Started, 390., 360.);
+        touch(&mut rt, Moved, 520., 60.);
+        assert_ne!(rt.state.mesh_angles[0], MESH_ANGLES[0]);
+        assert_eq!(rt.state.mesh_angles[1], 15f32.to_radians());
+        touch(&mut rt, Moved, 520., 670.);
+        touch(&mut rt, Ended, 520., 670.);
+        assert_eq!(rt.state.mesh_angles[1], 75f32.to_radians());
+        touch(&mut rt, Started, 690., 725.);
+        touch(&mut rt, Ended, 690., 725.);
+        assert_eq!(rt.state.mesh_angles, MESH_ANGLES);
+        touch(&mut rt, Started, 1040., 710.);
+        touch(&mut rt, Ended, 1040., 710.);
+        assert_eq!(rt.state.calibration_page, None);
+        assert!(std::sync::Arc::ptr_eq(
+            rt.state.status.saved_mesh.as_ref().unwrap(),
+            &mesh
+        ));
+    }
+
+    #[test]
     fn screens_use_only_gles_supported_instances() {
         use rune::render::Kind;
         let mut rt = Runtime::new(State::new(), view::view, (1280., 800.), Env::new(true, 1.));
@@ -1776,6 +1831,16 @@ mod tests {
             }),
             ("move", |s| s.page = 2),
             ("calibrate", |s| s.page = 3),
+            ("mesh-save", |s| {
+                s.status.phase = Phase::Saving;
+                s.status.pending_mesh = Some(crate::machine::Mesh {
+                    nx: 9,
+                    ny: 9,
+                    heights: (0..81).map(|i| (i as f32).sin()).collect(),
+                });
+                s.surface = true;
+            }),
+            ("z-save", |s| s.status.pending_mesh = None),
             ("print", |s| s.status.phase = Phase::Printing),
             ("offset-modal", |s| s.modal = Some(Modal::Offset(0))),
             ("temp-modal", |s| s.modal = Some(Modal::Temperature(0))),

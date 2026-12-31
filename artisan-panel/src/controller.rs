@@ -37,6 +37,7 @@ pub(crate) struct Session<'a> {
     elapsed: Duration,
     stop_requested: bool,
     next_poll: Instant,
+    pub(crate) refresh_mesh: bool,
 }
 
 enum SessionEnd {
@@ -123,6 +124,7 @@ fn connect<'a>(
         elapsed: Duration::ZERO,
         stop_requested: false,
         next_poll: Instant::now(),
+        refresh_mesh: false,
     };
     s.ok(1, 7, &[2])?;
     for set in [1, 0xac] {
@@ -246,6 +248,8 @@ impl Session<'_> {
         if Instant::now() >= self.next_poll {
             if let Err(e) = self.poll() {
                 self.status.error = Some(e);
+            } else if self.refresh_mesh && self.status.phase == Idle {
+                crate::calibration::check_saved_mesh(self);
             }
             self.publish();
         }
@@ -623,12 +627,15 @@ impl Session<'_> {
             } => self.start(&path, whole, revision, repeat)?,
             Pause | Resume | Stop => self.control(command)?,
             Finish
-                if matches!(self.status.phase, Complete | Stopped | Failed | SavedMesh)
+                if matches!(self.status.phase, Complete | Stopped | Failed)
                     && self.job.is_none() =>
             {
-                self.status.phase = Idle
+                self.status.phase = Idle;
+                // A job may have changed leveling data via G-code.
+                self.status.saved_mesh = None;
+                self.refresh_mesh = true;
             }
-            Level { .. } | ReadMesh | CalibrateZ => self.start_calibration(command)?,
+            Level { .. } | CalibrateZ => self.start_calibration(command)?,
             Save if self.status.phase == MeshReady && self.job.is_none() => {
                 // Exit leveling and verify the saved grid before entering nozzle calibration.
                 crate::calibration::execute(self, Save)?;

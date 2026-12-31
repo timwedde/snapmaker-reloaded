@@ -237,7 +237,7 @@ impl Painter {
                 .position(|&m| matches!(m, crate::view::MODAL_MARK | crate::view::KEYBOARD_MARK));
             let s = &rt.state;
             let category =
-                (s.page == 4 && !s.setup && s.status.phase == crate::machine::Phase::Idle)
+                (s.page == 4 && s.calibration_page.is_none() && s.status.phase == crate::machine::Phase::Idle)
                     .then_some(s.settings_cat);
             let switch = boundary.is_none()
                 && self.transition.sheet.is_none()

@@ -33,7 +33,6 @@ pub enum Phase {
     BedHeating,
     Probing,
     MeshReady,
-    SavedMesh,
     Unconfirmed,
     MeasuringLeft,
     MeasuringRight,
@@ -46,7 +45,7 @@ impl Phase {
         if repeat {
             matches!(self, Self::Complete | Self::Stopped | Self::Failed)
         } else {
-            matches!(self, Self::Idle | Self::SavedMesh)
+            self == Self::Idle
         }
     }
 }
@@ -66,7 +65,7 @@ pub struct Status {
     pub busy: bool,
     pub jog_completed: Option<std::time::Instant>,
     pub firmware: Option<String>,
-    pub has_mesh: bool,
+    pub saved_mesh: Option<std::sync::Arc<Mesh>>,
     pub has_light: bool,
     pub brightness: Option<u8>,
     pub error: Option<String>,
@@ -81,7 +80,7 @@ pub struct Status {
     pub progress: f32, // fraction 0..1
     pub grid: usize,
     pub points: Vec<usize>, // 0-based row-major
-    pub mesh: Option<Mesh>,
+    pub pending_mesh: Option<Mesh>,
 }
 impl Status {
     pub fn ready(&self) -> bool {
@@ -140,7 +139,6 @@ pub enum Command {
         grid: usize,
         celsius: u16,
     },
-    ReadMesh,
     CalibrateZ,
     Save,
     Cancel,

@@ -582,7 +582,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     let feedback = s.feedback_phase();
     let phase = feedback.unwrap_or(s.status.phase);
-    let body = if phase == Phase::Idle && !s.setup {
+    let body = if phase == Phase::Idle && s.calibration_page.is_none() {
         let page_view = match s.page {
             0 => printing::files(s, t),
             1 => controls::filament(s, t, FULL_W, BODY_H),
@@ -627,8 +627,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
         printing::job(s, t, phase).key(format!("job-{done}-{}", s.dark))
     } else {
-        calibrate::calibrate(s, t, FULL_W, FULL_H)
-            .key(format!("cal-{}-{:?}-{}", s.setup, s.status.phase, s.dark))
+        calibrate::calibrate(s, t, FULL_W, FULL_H).key(format!(
+            "cal-{:?}-{:?}-{}",
+            s.calibration_page, calibrate::screen(s), s.dark
+        ))
     };
 
     root = root.child(body);

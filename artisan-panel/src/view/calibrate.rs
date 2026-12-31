@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::{CalibrationPage, MESH_ANGLES};
 use crate::machine::{Command, Mesh, Phase};
 
 fn centered(child: El) -> El {
@@ -15,8 +16,8 @@ fn nozzles(phase: Phase, width: f32) -> El {
     );
     for (i, x) in [45., 170.].into_iter().enumerate() {
         let measured = phase == Phase::ZReady || (phase == Phase::MeasuringRight && i == 0);
-        let active = (phase == Phase::MeasuringLeft && i == 0)
-            || (phase == Phase::MeasuringRight && i == 1);
+        let active =
+            (phase == Phase::MeasuringLeft && i == 0) || (phase == Phase::MeasuringRight && i == 1);
         let y = if active { 34. } else { 0. };
         let ink = c(if measured {
             GREEN
@@ -62,6 +63,10 @@ struct Heights<'a> {
 impl Heights<'_> {
     fn color(&self, value: f32) -> u32 {
         let t = (value - (self.low + self.high) * 0.5) / (self.high - self.low).max(0.001);
+        Self::shade(t)
+    }
+
+    fn shade(t: f32) -> u32 {
         let end = if t < 0. {
             [38., 132., 255.]
         } else {
@@ -74,43 +79,9 @@ impl Heights<'_> {
                 (rgb << 8) | (a + (b - a) * t.abs() * 2.).clamp(0., 255.).round() as u32
             })
     }
-
-    fn surface(&self) -> El {
-        let Mesh { nx, ny, heights } = self.mesh;
-        let project = |i: usize| {
-            let x = (i % nx) as f32 / (nx - 1) as f32;
-            let y = 1. - (i / nx) as f32 / (ny - 1) as f32;
-            let z = (heights[i] - self.low) / (self.high - self.low).max(0.05);
-            [310. + (x - y) * 260., 155. + (x + y) * 132. - z * 115.]
-        };
-        let mut shape = Shape::new().view_box(620., 470.).stroke_svg(
-            "M50 315L310 183L570 315L310 447Z",
-            3.,
-            LineCap::Round,
-            c(0x3a404d),
-        );
-        for (i, &height) in heights.iter().enumerate() {
-            let p = project(i);
-            let ink = c(self.color(height));
-            for j in [i + 1, i + nx] {
-                if j >= heights.len() || (j == i + 1 && j % nx == 0) {
-                    continue;
-                }
-                let q = project(j);
-                let mid = [(p[0] + q[0]) / 2., (p[1] + q[1]) / 2.];
-                shape = shape.line(p, mid, 4., LineCap::Round, ink).line(
-                    mid,
-                    q,
-                    4.,
-                    LineCap::Round,
-                    c(self.color(heights[j])),
-                );
-            }
-            shape = shape.rounded_rect([p[0] - 6., p[1] - 6., 12., 12.], 6., ink);
-        }
-        canvas(shape).size(620., 470.)
-    }
 }
+
+mod surface;
 
 fn grid(nx: usize, ny: usize, size: f32, points: &[usize], data: Option<&Heights>) -> El {
     let gap = if size < 260. { 4. } else { 5. };
@@ -147,6 +118,22 @@ fn grid(nx: usize, ny: usize, size: f32, points: &[usize], data: Option<&Heights
         board = board.child(line);
     }
     board
+}
+
+fn height_scale(w: f32, t: Theme) -> El {
+    let mut bar = Shape::new().view_box(w, 8.);
+    for i in 0..41 {
+        let x = |n: i32| (w * n as f32 / 41.).round();
+        let ink = Heights::shade(i as f32 / 40. - 0.5);
+        bar = bar.rounded_rect([x(i), 0., x(i + 1) - x(i), 8.], 0., c(ink));
+    }
+    col().gap(10.).child(canvas(bar).size(w, 8.)).child(
+        row()
+            .w_full()
+            .child(mono("LOW", 14., 600., t.oled_dim))
+            .child(spacer())
+            .child(mono("HIGH", 14., 600., t.oled_dim)),
+    )
 }
 
 fn choice_action(
@@ -200,7 +187,12 @@ fn choices(s: &State, t: Theme, w: f32, h: f32) -> El {
                         .w_full()
                         .child(mono("BED LEVELING + AUTO Z", 14., 600., t.oled_dim))
                         .child(spacer())
-                        .child(mono(format!("{}×{}", s.grid, s.grid), 14., 600., t.oled_dim)),
+                        .child(mono(
+                            format!("{}×{}", s.grid, s.grid),
+                            14.,
+                            600.,
+                            t.oled_dim,
+                        )),
                 )
                 .child(centered(grid(5, 5, 240., &[], None)))
                 .child(
@@ -228,7 +220,7 @@ fn choices(s: &State, t: Theme, w: f32, h: f32) -> El {
                     112.,
                     KeyStyle::Green,
                     !s.status.busy,
-                    |s| s.setup = true,
+                    |s| s.calibration_page = Some(CalibrationPage::Setup),
                 ))
                 .child(choice_action(
                     t,
@@ -238,10 +230,11 @@ fn choices(s: &State, t: Theme, w: f32, h: f32) -> El {
                     186.,
                     112.,
                     KeyStyle::Dark,
-                    ready && s.status.has_mesh,
+                    ready && s.status.saved_mesh.is_some(),
                     |s| {
                         s.surface = false;
-                        s.send(Command::ReadMesh);
+                        s.mesh_angles = MESH_ANGLES;
+                        s.calibration_page = Some(CalibrationPage::Mesh);
                     },
                 )),
         );
@@ -287,6 +280,55 @@ fn choices(s: &State, t: Theme, w: f32, h: f32) -> El {
     row().size(w, h).gap(14.).child(bed).child(z)
 }
 
+fn saving_strip(w: f32, bed: bool) -> El {
+    use rune::{Cycle, DotCycle, DotCycleDot};
+    static DOTS: std::sync::LazyLock<[DotCycleDot; 12]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let phase = i as f32 / 12.;
+            let (y, x) = (phase * std::f32::consts::TAU).sin_cos();
+            DotCycleDot {
+                x: 15. + x * 14.,
+                y: 15. + y * 14.,
+                size: 6.,
+                radius: 3.,
+                still: 1.,
+                cycle: Some(Cycle {
+                    period: 0.85,
+                    phase: 1. - phase,
+                    stops: &[(0., 1.), (0.9, 0.1), (1., 1.)],
+                    still: 1.,
+                    fps: 24.,
+                }),
+            }
+        })
+    });
+    let (title, next) = if bed {
+        ("Saving mesh…", "Next · Automatic Z calibration")
+    } else {
+        ("Saving Z offsets…", "Returning to Calibrate")
+    };
+    row()
+        .size(w, 120.)
+        .padding(22.)
+        .radius(18.)
+        .fill(c(0x18191c))
+        .center_y()
+        .gap(18.)
+        .child(el().size(36., 36.).dot_cycle(DotCycle {
+            view: 36.,
+            color: c(GREEN),
+            fps: 24.,
+            dots: &*DOTS,
+            essential: true,
+        }))
+        .child(
+            col()
+                .gap(6.)
+                .child(label(title, 26., 750., 0xf6f5f0))
+                .child(label(next, 18., 550., 0xa7abb4)),
+        )
+}
+
 fn save_actions(t: Theme, width: f32, text: &str, enabled: bool) -> El {
     row()
         .size(width, 120.)
@@ -313,14 +355,28 @@ fn save_actions(t: Theme, width: f32, text: &str, enabled: bool) -> El {
         ))
 }
 
+pub(super) fn screen(s: &State) -> Phase {
+    let st = &s.status;
+    // Keep the result visible until the controller has verified the save.
+    match st.phase {
+        Phase::Idle if s.calibration_page == Some(CalibrationPage::Mesh) => Phase::MeshReady,
+        Phase::Saving if st.pending_mesh.is_some() => Phase::MeshReady,
+        Phase::Saving => Phase::ZReady,
+        other => other,
+    }
+}
+
 pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
     let st = &s.status;
     let ready = st.ready();
     let right_w = 454.;
     let left_w = w - right_w - 14.;
 
-    match st.phase {
-        Phase::Idle if !s.setup => choices(s, t, w, h),
+    let saved = st.phase == Phase::Idle && s.calibration_page == Some(CalibrationPage::Mesh);
+    let saving = st.phase == Phase::Saving;
+    let screen = screen(s);
+    match screen {
+        Phase::Idle if s.calibration_page.is_none() => choices(s, t, w, h),
         Phase::Idle | Phase::BedHeating | Phase::Probing => {
             let setup = st.phase == Phase::Idle;
             let n = if setup || st.grid == 0 {
@@ -353,18 +409,20 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     if setup { &[] } else { &st.points },
                     None,
                 )))
-                .child(mono(
-                    if setup {
-                        "AUTO Z CALIBRATION RUNS AFTER SAVING MESH".into()
-                    } else if st.phase == Phase::BedHeating {
-                        format!("HEATING BED TO {} °C · LEFT NOZZLE 150 °C", s.bed_temp)
-                    } else {
-                        format!("PROBING {} OF {} POINTS", st.points.len(), n * n)
-                    },
-                    14.,
-                    600.,
-                    t.oled_dim,
-                ));
+                .child(if st.phase == Phase::BedHeating {
+                    el().h(18.)
+                } else {
+                    mono(
+                        if setup {
+                            "AUTO Z CALIBRATION RUNS AFTER SAVING MESH".into()
+                        } else {
+                            format!("PROBING {} OF {} POINTS", st.points.len(), n * n)
+                        },
+                        14.,
+                        600.,
+                        t.oled_dim,
+                    )
+                });
 
             let right = if setup {
                 let g_w = (right_w - 24.) / 3.;
@@ -411,16 +469,14 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     .child(mono("BED TEMPERATURE", 14., 600., t.dim))
                     .child(temps)
                     .child(
-                        oled(t, right_w, 78.)
-                            .padding(18.)
-                            .child(
-                                row()
-                                    .w_full()
-                                    .center_y()
-                                    .child(mono("LEFT NOZZLE", 14., 600., t.oled_dim))
-                                    .child(spacer())
-                                    .child(label("150 °C", 22., 800., ORANGE)),
-                            ),
+                        oled(t, right_w, 78.).padding(18.).child(
+                            row()
+                                .w_full()
+                                .center_y()
+                                .child(mono("LEFT NOZZLE", 14., 600., t.oled_dim))
+                                .child(spacer())
+                                .child(label("150 °C", 22., 800., ORANGE)),
+                        ),
                     )
                     .child(spacer())
                     .child(
@@ -435,7 +491,7 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                                 120.,
                                 KeyStyle::Normal,
                                 true,
-                                |s| s.setup = false,
+                                |s| s.calibration_page = None,
                             ))
                             .child(key_button(
                                 t,
@@ -446,8 +502,9 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                                 KeyStyle::Orange,
                                 ready,
                                 |s| {
-                                    s.setup = false;
+                                    s.calibration_page = None;
                                     s.surface = false;
+                                    s.mesh_angles = MESH_ANGLES;
                                     s.send(Command::Level {
                                         grid: s.grid,
                                         celsius: s.bed_temp,
@@ -546,7 +603,7 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
             row().size(w, h).gap(14.).child(left).child(right)
         }
         Phase::MeasuringLeft | Phase::MeasuringRight | Phase::ZReady => {
-            let done = st.phase == Phase::ZReady;
+            let done = screen == Phase::ZReady;
             let current = if done {
                 2
             } else if st.phase == Phase::MeasuringRight {
@@ -563,7 +620,7 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                         .child(spacer())
                         .child(mono("DUAL FDM", 14., 600., t.oled_dim)),
                 )
-                .child(centered(nozzles(st.phase, 360.)))
+                .child(centered(nozzles(screen, 360.)))
                 .child(status_dot(
                     if done { GREEN } else { ORANGE },
                     [
@@ -614,7 +671,9 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .size(right_w, h)
                 .gap(14.)
                 .child(status_oled)
-                .child(if done {
+                .child(if saving {
+                    saving_strip(right_w, false)
+                } else if done {
                     save_actions(t, right_w, "Save calibration", ready)
                 } else {
                     key_button(
@@ -630,9 +689,13 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                 });
             row().size(w, h).gap(14.).child(left).child(right)
         }
-        Phase::MeshReady | Phase::SavedMesh => {
-            let saved = st.phase == Phase::SavedMesh;
-            let mesh = st.mesh.as_ref().filter(|m| {
+        Phase::MeshReady => {
+            let mesh = if saved {
+                st.saved_mesh.as_deref()
+            } else {
+                st.pending_mesh.as_ref()
+            };
+            let mesh = mesh.filter(|m| {
                 m.nx > 1
                     && m.ny > 1
                     && m.heights.len() == m.nx * m.ny
@@ -656,29 +719,37 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                                 t.oled_dim,
                             ))
                             .child(spacer())
-                            .child(mono(format!("{} °C", s.bed_temp), 15., 600., t.oled_dim)),
+                            .child(mono("UNITS · MM", 15., 600., t.oled_dim)),
                     )
                     .child(centered(if s.surface {
-                        data.surface()
+                        data.surface(s.mesh_angles)
                     } else {
                         grid(m.nx, m.ny, 480., &[], Some(&data))
                     }))
-                    .child(
+                    .child(if s.surface {
                         row()
                             .w_full()
-                            .child(mono("UNITS: MM", 14., 600., t.oled_dim))
-                            .child(spacer())
+                            .center_y()
                             .child(mono(
-                                if s.surface {
-                                    "HEIGHT EXAGGERATED"
-                                } else {
-                                    "FRONT EDGE ↓"
-                                },
+                                "DRAG TO ROTATE · HEIGHT EXAGGERATED",
                                 14.,
                                 600.,
                                 t.oled_dim,
-                            )),
-                    );
+                            ))
+                            .child(spacer())
+                            .child(tap(
+                                row()
+                                    .size(150., 54.)
+                                    .center()
+                                    .gap(8.)
+                                    .child(icon("M4 10A8 8 0 1 1 5 17M4 4V10H10", 22., t.oled_ink))
+                                    .child(label("Reset view", 18., 700., t.oled_ink)),
+                                "mesh-reset",
+                                |s| s.mesh_angles = MESH_ANGLES,
+                            ))
+                    } else {
+                        mono("FRONT EDGE ↓", 14., 600., t.oled_dim)
+                    });
 
                 let half = (right_w - 12.) / 2.;
                 let mode_bar = row()
@@ -753,7 +824,9 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                             .child(label("Highest", 21., 600., t.oled_dim))
                             .child(spacer())
                             .child(mono(format!("{high:.3} mm"), 23., 700., ORANGE)),
-                    );
+                    )
+                    .child(spacer())
+                    .child(height_scale(right_w - 44., t));
 
                 right = right.child(mode_bar).child(stats_oled);
             } else {
@@ -777,8 +850,10 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     120.,
                     KeyStyle::Dark,
                     ready,
-                    |s| s.send(Command::Finish),
+                    |s| s.calibration_page = None,
                 )
+            } else if saving {
+                saving_strip(right_w, true)
             } else if mesh.is_some() {
                 save_actions(t, right_w, "Save mesh", ready)
             } else {
@@ -806,16 +881,11 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                 550.,
                 t.oled_dim,
             )),
-        Phase::Saving | Phase::Cancelling => oled(t, w, h).center().child(label(
-            if st.phase == Phase::Saving {
-                "Saving calibration…"
-            } else {
-                "Stopping calibration…"
-            },
-            34.,
-            750.,
-            t.oled_ink,
-        )),
+        Phase::Cancelling => {
+            oled(t, w, h)
+                .center()
+                .child(label("Stopping calibration…", 34., 750., t.oled_ink))
+        }
         _ => choices(s, t, w, h),
     }
 }

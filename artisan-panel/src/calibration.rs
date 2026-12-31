@@ -55,8 +55,14 @@ fn parse_mesh(data: &[u8], pending: Option<usize>) -> Result<Mesh, String> {
 }
 
 pub(crate) fn check_saved_mesh(s: &mut Session) {
-    // A missing grid is normal on a fresh machine. Only enable viewing a validated grid.
-    s.status.has_mesh = mesh(s, None).is_ok();
+    // Retry a busy controller on the next idle poll, without holding up commands.
+    let reply = s.request(CAL, 0x1a, &[0]);
+    s.refresh_mesh = matches!(reply.as_deref(), Ok([11 | 17]));
+    // A missing grid is normal on a fresh machine.
+    s.status.saved_mesh = reply
+        .ok()
+        .and_then(|data| parse_mesh(&data, None).ok())
+        .map(Into::into);
 }
 
 fn mesh(s: &mut Session, pending: Option<usize>) -> Result<Mesh, String> {
@@ -178,7 +184,7 @@ fn level(s: &mut Session, grid: usize, celsius: u16) -> Result<(), String> {
     if s.cancelled() {
         return cancel(s);
     }
-    s.status.mesh = Some(mesh(s, Some(grid))?);
+    s.status.pending_mesh = Some(mesh(s, Some(grid))?);
     guard(s, 33)?;
     if s.status.offsets != [0.; 2] || s.status.tool != 0 {
         return Err("Left nozzle or live Z reset unconfirmed".into());
@@ -241,6 +247,10 @@ fn exit(s: &mut Session, save: bool, bed: bool) -> Result<(), String> {
         if s.status.offsets != [0.; 2] || s.status.tool != usize::from(!bed) {
             return Err("Nozzle state changed before save".into());
         }
+        // Never expose the previous grid after an uncertain write.
+        if bed {
+            s.status.saved_mesh = None;
+        }
         phase(s, Phase::Saving);
     }
     send(s, 6, &[u8::from(save)])?;
@@ -248,7 +258,7 @@ fn exit(s: &mut Session, save: bool, bed: bool) -> Result<(), String> {
     s.calibration_guard(0)?;
     s.status.phase = Phase::Idle;
     s.status.points.clear();
-    let pending = s.status.mesh.take();
+    let pending = s.status.pending_mesh.take();
     s.status.progress = 0.;
     if bed {
         // Attempt both shutdowns even if the first readback fails.
@@ -261,10 +271,11 @@ fn exit(s: &mut Session, save: bool, bed: bool) -> Result<(), String> {
     result?;
     if save && bed {
         let saved = mesh(s, None)?;
-        s.status.has_mesh = true;
         if pending.as_ref() != Some(&saved) {
             return Err("Saved mesh differs from the probed grid".into());
         }
+        s.refresh_mesh = false;
+        s.status.saved_mesh = Some(saved.into());
     } else if save {
         // The dual head ignores the query key and returns right nozzle XYZ.
         let data = s.request(0x10, 8, &[0])?;
@@ -283,23 +294,10 @@ fn exit(s: &mut Session, save: bool, bed: bool) -> Result<(), String> {
     s.poll()
 }
 
-fn read_mesh(s: &mut Session) -> Result<(), String> {
-    s.status.mesh = None;
-    s.status.phase = Phase::Idle;
-
-    let saved = mesh(s, None).inspect_err(|_| s.status.has_mesh = false)?;
-    s.status.grid = saved.nx;
-    s.status.mesh = Some(saved);
-
-    phase(s, Phase::SavedMesh);
-    Ok(())
-}
-
 pub(crate) fn execute(s: &mut Session, command: Command) -> Result<(), String> {
     use Phase::*;
     match (s.status.phase, command) {
-        (Idle | SavedMesh, Command::ReadMesh) => read_mesh(s),
-        (Idle | SavedMesh, cmd @ (Command::Level { .. } | Command::CalibrateZ)) => {
+        (Idle, cmd @ (Command::Level { .. } | Command::CalibrateZ)) => {
             let mode = match cmd {
                 Command::Level {
                     grid: 3 | 5 | 9,
@@ -317,7 +315,7 @@ pub(crate) fn execute(s: &mut Session, command: Command) -> Result<(), String> {
             guard(s, 0)?;
             send(s, 0, &[mode])?;
             s.status.points.clear();
-            s.status.mesh = None;
+            s.status.pending_mesh = None;
             s.status.progress = 0.;
             let result = if let Command::Level { grid, celsius } = cmd {
                 level(s, grid, celsius)

@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Drag the 3D bed mesh to rotate and tilt it, with a front-edge marker and a reset button.
 - Slide across the Move screen’s step distances or hold speeds to preview a value and release to select it.
 - Switch between Step and Hold below the coordinates in Move. Hold supports continuous multi-axis jogging at four speed levels with a controller watchdog.
 - Jog X, Y and Z together with simultaneous touches on Artisan Panel. Each direction accepts one pending repeat and stale taps expire.
@@ -39,6 +40,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Artisan Panel opens the saved mesh from memory, keeps results visible while saving and removes repeated temperatures from the probing grid.
 - Offer 20, 30 and 40 mm/s for Z jogging, default to 40 mm/s and start Hold at 50%. The matching controller supports Hold down to 2 mm/s.
 - Disable the opposite Step direction on each axis while its moves are queued or running.
 - Store panel preferences privately from boot and sync each save to disk. Existing installations start with defaults.

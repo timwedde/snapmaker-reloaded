@@ -61,7 +61,6 @@ pub fn example(i: usize, display_name: &str) -> Info {
 }
 #[derive(Default)]
 pub struct Simulation {
-    saved: Option<Mesh>,
     next: Option<Instant>,
     duration: u32,
 }
@@ -172,7 +171,7 @@ impl Simulation {
                 s.phase = BedHeating;
                 s.grid = grid;
                 s.points.clear();
-                s.mesh = None;
+                s.pending_mesh = None;
                 if celsius != 0 {
                     s.whole = true;
                     s.targets[0] = 150;
@@ -180,21 +179,14 @@ impl Simulation {
                 }
                 self.schedule(1200)
             }
-            ReadMesh => {
-                if self.saved.is_some() {
-                    s.phase = SavedMesh;
-                    s.mesh = self.saved.clone()
-                } else {
-                    s.error = Some("Level the bed to save a mesh first.".into())
-                }
-            }
-            Save if s.phase == MeshReady => {
-                self.saved = s.mesh.take();
-                s.has_mesh = self.saved.is_some();
-                self.start_z(s);
+            Save if matches!(s.phase, MeshReady | ZReady) => {
+                s.phase = Saving;
+                s.busy = true;
+                self.schedule(1500);
             }
             CalibrateZ => self.start_z(s),
             Save | Cancel | Finish => {
+                s.pending_mesh = None;
                 s.phase = Idle;
                 s.busy = false;
                 self.next = None;
@@ -234,7 +226,7 @@ impl Simulation {
                 let n = s.grid;
                 s.points.push(s.points.len());
                 if s.points.len() == n * n {
-                    s.mesh = Some(Mesh {
+                    s.pending_mesh = Some(Mesh {
                         nx: n,
                         ny: n,
                         heights: (0..n * n)
@@ -249,6 +241,15 @@ impl Simulation {
                 } else {
                     self.schedule(120)
                 }
+            }
+            Saving => {
+                if let Some(mesh) = s.pending_mesh.take() {
+                    s.saved_mesh = Some(mesh.into());
+                    self.start_z(s);
+                } else {
+                    s.phase = Idle;
+                }
+                s.busy = false;
             }
             MeasuringLeft => {
                 s.phase = MeasuringRight;

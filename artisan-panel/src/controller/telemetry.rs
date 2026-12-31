@@ -201,7 +201,7 @@ impl Session<'_> {
     }
 
     pub(super) fn idle(&mut self) -> Result<(), String> {
-        if !matches!(self.status.phase, Idle | SavedMesh) || self.job.is_some() {
+        if self.status.phase != Idle || self.job.is_some() {
             return Err("Idle machine required".into());
         }
         // A400 heartbeats are at least 500 ms apart. Count one received
