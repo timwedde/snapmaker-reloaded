@@ -14,6 +14,7 @@
   let panel = $state.raw<Panel>()
   let status = $state.raw<Status>()
   let name = $state('Artisan Panel')
+  let restoring = $state(true)
   let pending = $state(false)
   let connected = $state(false)
   let message = $state('')
@@ -24,7 +25,7 @@
   function forget(reason = '') {
     panel?.close()
     panel = undefined
-    connected = pending = confirmForget = false
+    restoring = connected = pending = confirmForget = false
     status = undefined
     name = 'Artisan Panel'
     key = ''
@@ -50,7 +51,7 @@
     function failed() {
       if (panel !== client) return
       client.close()
-      pending = false
+      restoring = pending = false
       panel = undefined
       message = savedKey ? 'Printer unavailable. Reload to reconnect or enter a new key.'
         : 'Cannot connect. Check the network and try again.'
@@ -68,7 +69,7 @@
             else localStorage.removeItem(storage)
           } catch { storageWarning = true }
           key = ''
-          pending = false
+          restoring = pending = false
         }
         if (!connected) revision++
         status = next
@@ -89,16 +90,20 @@
     let timer: ReturnType<typeof setTimeout>
     const load = () => {
       timer = setTimeout(async () => {
-        if (key || panel) return
+        const timeout = setTimeout(() => probe.abort(), 3000)
         try {
           const res = await fetch('/access/session', {method:'POST', redirect:'error', signal:probe.signal})
           const session = res.ok && await res.json()
-          if (session?.token && !key && !panel) void pair('', session.token)
-        } catch { /* Manual sign-in remains available. */ }
+          if (session?.token && !probe.signal.aborted) void pair('', session.token)
+        } catch { /* Fall through to manual sign-in. */ }
+        finally {
+          clearTimeout(timeout)
+          if (!pending) restoring = false
+        }
       }, 350)
     }
     let saved = ''
-    try { saved = localStorage.getItem(storage) || '' } catch { storageWarning=true }
+    try { saved = localStorage.getItem(storage)?.trim() || '' } catch { storageWarning=true }
     if (saved) void pair(saved)
     else if (document.readyState === 'complete') load()
     else window.addEventListener('load', load, {once:true})
@@ -111,7 +116,7 @@
   })
 </script>
 
-<svelte:head><title>{name} · {connected ? 'Dashboard' : 'Connect'}</title></svelte:head>
+<svelte:head><title>{restoring ? 'Artisan Panel' : name + (connected ? ' · Dashboard' : ' · Connect')}</title></svelte:head>
 
 {#if panel && status}
   <header class="row spread">
@@ -134,6 +139,13 @@
       <button class="dark" onclick={() => forget()}>Forget printer</button>
     </Modal>
   {/if}
+{:else if restoring}
+  <div class="center restoring">
+    <div class="stack">
+      <span class="label" role="status">Connecting…</span>
+      {#if pending}<button onclick={() => forget()}>Cancel</button>{/if}
+    </div>
+  </div>
 {:else}
   <div class="center">
     <form class="pair stack" onsubmit={e => {e.preventDefault(); void pair()}}>
@@ -163,3 +175,9 @@
     </form>
   </div>
 {/if}
+
+<style>
+  /* Fast restores go straight from the chassis background to the dashboard. */
+  .restoring { animation: show 0s 800ms backwards }
+  @keyframes show { from { visibility: hidden } to { visibility: visible } }
+</style>
