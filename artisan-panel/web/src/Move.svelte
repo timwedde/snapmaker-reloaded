@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { basename, type Panel, type Status } from './api'
   import HoldKey from './HoldKey.svelte'
   import Icon from './Icon.svelte'
@@ -38,8 +39,7 @@
   const active = $derived(['printing', 'paused'].includes(status.print_stats.state))
   const idle = $derived(machine.phase === 'idle')
   const tuning = $derived(['printing', 'paused'].includes(machine.phase))
-  const baseReady = $derived(connected && machine.controls_ready && !machine.busy)
-  const ready = $derived(baseReady && !pending)
+  const ready = $derived(connected && machine.controls_ready && !machine.busy && !pending)
   const offset = $derived(machine.z_offsets[tool])
   const phase = $derived(machine.phase)
   const filename = $derived(status.print_stats.filename)
@@ -47,19 +47,21 @@
   // Never carry a pending confirmation or hold jog into a new job, mode, or session.
   $effect(() => {
     connected; phase; filename; tool; mode; homed; idle
-    stopHold()
-    dismiss()
+    untrack(() => {
+      stopHold()
+      dismiss()
+    })
   })
 
   $effect(() => {
     if (!activeHold) return
     const axis = activeHold[0] as MoveCmd['axis']
     const direction = activeHold[1] === '+' ? 1 : -1
-    if (clampedDelta(axis, direction, 0.1) === null) stopHold()
+    if (clampedDelta(axis, direction, 0.1) === null) untrack(stopHold)
   })
 
   $effect(() => {
-    return () => stopHold()
+    return () => untrack(stopHold)
   })
 
   function clampedDelta(axis: MoveCmd['axis'], direction: -1 | 1, distance: number): number | null {

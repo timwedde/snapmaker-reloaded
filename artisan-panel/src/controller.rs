@@ -606,7 +606,7 @@ impl Session<'_> {
                 if axes == 0
                     || delta
                         .iter()
-                        .any(|d| *d != 0. && !crate::machine::JOG_STEPS.contains(&d.abs()))
+                        .any(|d| *d != 0. && (!d.is_finite() || d.abs() < 0.05 || d.abs() > 100.))
                     || !crate::machine::JOG_SPEEDS[usize::from(delta[2] != 0.)].contains(&speed)
                 {
                     return Err("Invalid jog step or speed".into());
