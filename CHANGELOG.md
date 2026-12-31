@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Connect Snapmaker Orca or OrcaSlicer using **Octo/Klipper** to upload or start prints with the existing Artisan Panel address and API key.
 - Show the desktop simulator’s active private LAN address in Remote access and accept Moonraker connections there when enabled.
 - Enable Moonraker access in Artisan Panel to upload, start, monitor and control prints over a trusted LAN. Remote starts choose the heated bed zone automatically.
 - Manage Wi-Fi from Artisan Panel, including scanning, connecting, viewing the current IP address and forgetting saved networks.

@@ -138,6 +138,7 @@ fn routes(printer: Printer, key: String) -> Router {
         );
     }
     router
+        .route("/api/version", get(octoprint_version))
         .route("/printer/objects/query", get(query).post(query_json))
         .layer(DefaultBodyLimit::max(REQUEST_LIMIT))
         .merge(files::routes())
@@ -145,6 +146,15 @@ fn routes(printer: Printer, key: String) -> Router {
         .route("/websocket", get(socket::upgrade))
         .layer(middleware::from_fn(check_origin))
         .with_state(api)
+}
+
+// Snapmaker Orca checks the OctoPrint prefix before offering a local upload.
+async fn octoprint_version() -> Json<Value> {
+    Json(json!({
+        "api": "0.1",
+        "server": env!("CARGO_PKG_VERSION"),
+        "text": "OctoPrint compatible (Artisan Panel)"
+    }))
 }
 
 async fn check_origin(req: Request, next: Next) -> Result<Response, ApiError> {

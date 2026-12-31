@@ -4,7 +4,7 @@ use crate::{gcode, service::Action};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Multipart, Query, State},
-    http::StatusCode,
+    http::{StatusCode, Uri},
     routing::{get, post},
 };
 use serde_json::{Value, json};
@@ -18,6 +18,7 @@ use tempfile::TempPath;
 use tokio::{io::AsyncWriteExt, sync::OwnedSemaphorePermit, task::spawn_blocking};
 
 type Result<T> = std::result::Result<T, ApiError>;
+const OCTOPRINT_UPLOAD: &str = "/api/files/local";
 const FILE_LIMIT: usize = 512 * 1024 * 1024;
 const MAX_DEPTH: usize = 12;
 static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
@@ -36,13 +37,12 @@ pub(super) fn routes() -> Router<Api> {
         };
         router = router.route(path, get(handle));
     }
+    let uploads = post(upload).layer(DefaultBodyLimit::max(FILE_LIMIT + 65536));
     router
         .route("/printer/print/start", post(start))
         .layer(DefaultBodyLimit::max(super::REQUEST_LIMIT))
-        .route(
-            "/server/files/upload",
-            post(upload).layer(DefaultBodyLimit::max(FILE_LIMIT + 65536)),
-        )
+        .route("/server/files/upload", uploads.clone())
+        .route(OCTOPRINT_UPLOAD, uploads)
 }
 
 fn invalid(message: impl Into<String>) -> ApiError {
@@ -422,7 +422,11 @@ async fn receive(root: &Path, mut form: Multipart) -> Result<(TempPath, String, 
     Ok((path, relative, print))
 }
 
-async fn upload(State(api): State<Api>, form: Multipart) -> Result<(StatusCode, Json<Value>)> {
+async fn upload(
+    State(api): State<Api>,
+    uri: Uri,
+    form: Multipart,
+) -> Result<(StatusCode, Json<Value>)> {
     let guard = permit(&api)?;
     let root = &api.printer.root;
     let (staged, relative, print) = receive(root, form).await?;
@@ -437,10 +441,20 @@ async fn upload(State(api): State<Api>, form: Multipart) -> Result<(StatusCode, 
     let path = blocking(move || publish(&dir, &relative, staged)).await?;
     let relative = path.strip_prefix(root).unwrap().to_string_lossy();
     info.name = path.file_name().unwrap().to_string_lossy().into_owned();
-    let item = json!({
-        "root":"gcodes", "path":relative, "permissions":"rw",
-        "size":info.revision.0,"modified":timestamp(info.revision.1)
-    });
+    let response = if uri.path() == OCTOPRINT_UPLOAD {
+        json!({
+            "files": {"local": {"name": info.name, "path": relative, "origin": "local"}},
+            "done": true
+        })
+    } else {
+        json!({
+            "item": {
+                "root":"gcodes", "path":relative, "permissions":"rw",
+                "size":info.revision.0,"modified":timestamp(info.revision.1)
+            },
+            "action":"create_file","print_started":print,"print_queued":false
+        })
+    };
     if print {
         let result = match zone {
             Ok(whole) => {
@@ -466,12 +480,7 @@ async fn upload(State(api): State<Api>, form: Multipart) -> Result<(StatusCode, 
     } else {
         api.request(Action::Uploaded { path }).await?;
     }
-    Ok((
-        StatusCode::CREATED,
-        Json(
-            json!({"item":item,"action":"create_file","print_started":print,"print_queued":false}),
-        ),
-    ))
+    Ok((StatusCode::CREATED, Json(response)))
 }
 
 #[cfg(all(test, unix))]
