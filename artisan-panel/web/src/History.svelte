@@ -1,0 +1,170 @@
+<script lang="ts">
+  import { untrack } from 'svelte'
+  import { basename, duration, type Details, type Panel, type Status } from './api'
+  import Icon from './Icon.svelte'
+  import Modal from './Modal.svelte'
+  import Thumbnail from './Thumbnail.svelte'
+
+  const outcomes = {
+    in_progress:'In progress', completed:'Completed', cancelled:'Stopped',
+    interrupted:'Interrupted', error:'Failed'
+  }
+  type Job = {
+    job_id: string
+    filename: string
+    usb: boolean
+    status: keyof typeof outcomes
+    start_time: number
+    print_duration: number
+    metadata: Pick<Details,'estimated_time'|'filament_weight_total'|'filament_type'>
+    can_reprint: boolean
+  }
+  type Listing = {count:number; jobs:Job[]}
+
+  let { panel, status, connected, dashboard }: {
+    panel: Panel; status: Status; connected: boolean; dashboard: () => void
+  } = $props()
+  const limit = 15
+  const printState = $derived(status.print_stats.state)
+  const ready = $derived(connected && status.artisan.controls_ready && status.artisan.phase === 'idle')
+  let results = $state.raw<Listing>()
+  let selected = $state.raw<Job>()
+  let start = $state(0)
+  let loading = $state(false)
+  let starting = $state(false)
+  let error = $state('')
+  let generation = 0
+
+  $effect(() => {
+    printState
+    selected = undefined
+    if (connected) untrack(() => void read(start))
+  })
+
+  async function read(offset: number) {
+    const n = ++generation
+    loading = true
+    error = ''
+    try {
+      const data = await panel.request<Listing>('/server/history/list?start=' + offset + '&limit=' + limit)
+      if (n === generation) {
+        results = data
+        start = offset
+      }
+    } catch (e) {
+      if (n === generation) error = e instanceof Error ? e.message : 'Cannot read print history.'
+    } finally { if (n === generation) loading = false }
+  }
+
+  async function reprint() {
+    if (!selected || !ready || starting) return
+    starting = true
+    try {
+      await panel.request('/server/history/reprint', 'POST', {job_id:selected.job_id})
+      dashboard()
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'Reprint failed.'
+    } finally { starting = false }
+  }
+</script>
+
+<section class="stack" aria-label="Print history">
+  <div class="row spread">
+    <h2>Print history</h2>
+    <button class="square" title="Refresh history" aria-label="Refresh history"
+      disabled={!connected || loading} onclick={() => read(start)}><Icon name="refresh"/></button>
+  </div>
+  {#if error && !selected}<p class="notice" role="alert">{error}</p>{/if}
+  {#if results?.count}
+    {#if ['complete','cancelled','error'].includes(printState)}
+      <p class="guidance">Clear the bed and dismiss the print result on the touchscreen before reprinting.</p>
+    {:else if !ready}
+      <p>Reprinting requires an idle printer.</p>
+    {/if}
+    <p>Filament is the slicer estimate for the full job. Actual use isn’t measured.</p>
+    <div class="list" aria-busy={loading}>
+      {#each results.jobs as job (job.job_id)}
+        <article>
+          <div class="row file">
+            <div class="preview">
+              {#if job.can_reprint}
+                <Thumbnail {panel} path={job.filename} size={29}/>
+              {:else}<Icon name="layers" size={27}/>{/if}
+            </div>
+            <div>
+              <h3 title={job.filename}>{basename(job.filename)}</h3>
+              <span class="date">{new Date(job.start_time*1000).toLocaleString([], {month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit'})} · {job.usb?'USB':'Local'}</span>
+            </div>
+          </div>
+          <strong class={['outcome',job.status]}>{outcomes[job.status]}</strong>
+          <dl>
+            <div><dt>Actual</dt><dd>{duration(job.status==='in_progress' ? status.print_stats.print_duration : job.print_duration)}</dd></div>
+            <div><dt>Estimate</dt><dd>{duration(job.metadata.estimated_time)}</dd></div>
+            <div><dt>Filament est.</dt><dd>{job.metadata.filament_weight_total != null ? job.metadata.filament_weight_total.toFixed(1)+' g' : '—'}</dd>
+              {#if job.metadata.filament_type}<span class="date">{job.metadata.filament_type}</span>{/if}
+            </div>
+          </dl>
+          <div class="action">
+            {#if job.can_reprint}
+              <button disabled={!ready || loading} onclick={() => {error='';selected=job}}><Icon name="refresh" size={17}/>Reprint</button>
+            {:else if job.status==='in_progress'}
+              <button onclick={dashboard}>View print</button>
+            {:else}
+              <span class="date">{job.usb ? 'USB on printer' : 'File unavailable'}</span>
+            {/if}
+          </div>
+        </article>
+      {/each}
+    </div>
+    {#if results.count > limit}
+      <div class="row spread">
+        <button disabled={loading || !connected || !start} onclick={() => read(start-limit)}>Previous</button>
+        <span class="label">{start+1}–{start+results.jobs.length} of {results.count}</span>
+        <button disabled={loading || !connected || start+limit>=results.count} onclick={() => read(start+limit)}>Next</button>
+      </div>
+    {/if}
+  {:else if !error}
+    <div class="screen empty">{loading ? 'Reading history…' : 'No print jobs yet.'}</div>
+  {/if}
+</section>
+{#if selected}
+  <Modal title="Reprint file?" locked={starting} close={() => {selected=undefined;error=''}}>
+    <strong class="name">{selected.filename}</strong>
+    <p>Make sure the bed is clear and the correct filament is loaded. Heating will start automatically.</p>
+    {#if error}<p class="notice" role="alert">{error}</p>{/if}
+    <button class="accent" disabled={!ready || starting} onclick={reprint}><Icon name="play"/>{starting?'Starting…':'Start reprint'}</button>
+  </Modal>
+{/if}
+
+<style>
+  .guidance{color:var(--ink);font-weight:600}
+  .empty{text-align:center;padding:64px 14px}
+  .list{border-radius:16px;background:#f4f3ee;border:1px solid #bebcb4}
+  article{display:grid;grid-template-columns: minmax(0,1.3fr) 116px minmax(275px,1fr) 124px;gap:16px;padding:18px;align-items:center}
+  article+article{border-top:1px solid #cecdc7}
+  h3{margin:0 0 4px;font-size:18px;line-height:1.13;letter-spacing:-.03em;overflow-wrap:anywhere}
+  .date,dt{font-size:14px;color:#56585d;overflow-wrap:anywhere}
+  .name{overflow-wrap:anywhere}
+  dl{display:grid;grid-template-columns:repeat(3,1fr);margin:0;gap:8px;align-self:start;padding-top:6px}
+  dd{margin:4px 0 0;font:700 15px var(--mono);letter-spacing:-.045em}
+  .preview{width:80px;height:66px;background:#101113;border-radius:10px;padding:5px;flex-shrink:0;display:grid;place-items:center;color:var(--orange)}
+  .action{text-align:center}
+  .action button{width:100%;padding-inline:6px}
+  .outcome{font-size:14px;color:#8b3716}
+  .completed{color:#06714f}
+  .error,.interrupted{color:#a42418}
+  .in_progress{color:#1058b5}
+  @media(max-width:950px){
+    article{grid-template-columns:1fr 132px}
+    .outcome{text-align:center}
+    dl{padding:0}
+  }
+  @media(max-width:520px){
+    article{grid-template-columns:1fr auto;gap:14px 6px;padding:14px}
+    .file,dl{grid-column:span 2}
+    .outcome{text-align:left}
+    .action button{padding-inline:15px}
+    .preview{width:68px;height:56px}
+    dd{font-size:14px}
+  }
+</style>

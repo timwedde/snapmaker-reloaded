@@ -3,8 +3,20 @@ export type Status = {
   print_stats: { filename: string; state: string; print_duration: number; message: string }
   virtual_sdcard: { progress: number }
   webhooks: { state: string; state_message: string }
-  toolhead: { extruder: string }
-  artisan: { usb: boolean; estimated_time: number | null; whole_bed: boolean; busy: boolean }
+  toolhead: { extruder: string; position: number[] | null; homed_axes: string }
+  artisan: {
+    usb: boolean
+    estimated_time: number | null
+    whole_bed: boolean
+    busy: boolean
+    phase: string
+    controls_ready: boolean
+    has_light: boolean
+    brightness: number | null
+    mesh_available: boolean
+    z_offsets: number[]
+    auto_standby: boolean
+  }
   extruder: Heater
   extruder1: Heater
   heater_bed: Heater

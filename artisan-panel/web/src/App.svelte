@@ -6,6 +6,16 @@
   import Modal from './Modal.svelte'
   import Monitor from './Monitor.svelte'
   import Library from './Library.svelte'
+  import History from './History.svelte'
+  import Machine from './Machine.svelte'
+
+  const tabs = ['Dashboard', 'Machine', 'History'] as const
+  let tab = $state<typeof tabs[number]>('Dashboard')
+  function openTab(next: typeof tab) {
+    tab = next
+    window.scrollTo({top:0})
+  }
+
 
   const storage = 'artisan-key'
   let key = $state('')
@@ -28,6 +38,7 @@
     restoring = connected = pending = confirmForget = false
     status = undefined
     name = 'Artisan Panel'
+    tab = 'Dashboard'
     key = ''
     hidden = true
     remember = false
@@ -116,7 +127,7 @@
   })
 </script>
 
-<svelte:head><title>{restoring ? 'Artisan Panel' : name + (connected ? ' · Dashboard' : ' · Connect')}</title></svelte:head>
+<svelte:head><title>{restoring ? 'Artisan Panel' : name + (connected ? ' · '+tab : ' · Connect')}</title></svelte:head>
 
 {#if panel && status}
   <header class="row spread">
@@ -124,6 +135,11 @@
       <Icon name="layers" size={31}/>
       <h1>{name}</h1>
     </div>
+    <nav aria-label="Printer">
+      {#each tabs as page}
+        <button aria-current={page===tab ? 'page' : undefined} onclick={() => openTab(page)}>{page}</button>
+      {/each}
+    </nav>
     <div class="row">
       <span class="label connection"><i class={{live:connected}}></i>{connected ? 'Live' : 'Offline'}</span>
       <button class="square" title="Forget printer" aria-label="Forget printer" onclick={() => confirmForget=true}><Icon name="logout"/></button>
@@ -131,8 +147,15 @@
   </header>
   {#if message}<p class="notice" role="status">{message}</p>{/if}
   {#if storageWarning}<p class="notice">Browser storage unavailable. The key may need to be entered again.</p>{/if}
-  <Monitor {panel} {status} {connected}/>
-  <Library {panel} {status} {connected} {revision}/>
+  <div hidden={tab!=='Dashboard'}>
+    <Monitor {panel} {status} {connected} tune={() => openTab('Machine')}/>
+    <Library {panel} {status} {connected} {revision} visible={tab==='Dashboard'}/>
+  </div>
+  {#if tab==='Machine'}
+    <Machine {panel} {status} {connected} dashboard={() => openTab('Dashboard')}/>
+  {:else if tab==='History'}
+    <History {panel} {status} {connected} dashboard={() => openTab('Dashboard')}/>
+  {/if}
   {#if confirmForget}
     <Modal title="Forget printer?" close={() => confirmForget=false}>
       <p>{automatic ? 'Disconnect this session. Orca will reconnect on reload using its saved key.' : 'Remove the API key from this browser. The printer will keep running.'}</p>
@@ -177,6 +200,16 @@
 {/if}
 
 <style>
+  header{display:grid;grid-template-columns:1fr auto 1fr}
+  header>div:last-child{justify-self:end}
+  nav{display:grid;grid-template-columns:repeat(3,1fr);background:#c9c8c0;padding:4px;border-radius:14px;box-shadow:inset 0 1px 3px #0002}
+  nav button{border:0;box-shadow:none;background:none;min-height:40px;padding:8px 18px;font-size:15px}
+  nav [aria-current]{background:#25262a;color:white;box-shadow:inset 0 1px #49494e,0 2px #121316}
+  @media(max-width:850px){
+    header{grid-template-columns:1fr auto;row-gap:14px}
+    nav{grid-row:2;grid-column:span 2}
+    nav button{padding:8px 3px}
+  }
   /* Fast restores go straight from the chassis background to the dashboard. */
   .restoring { animation: show 0s 800ms backwards }
   @keyframes show { from { visibility: hidden } to { visibility: visible } }

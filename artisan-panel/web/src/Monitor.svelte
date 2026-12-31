@@ -6,7 +6,7 @@
   import Temperatures from './Temperatures.svelte'
   import Thumbnail from './Thumbnail.svelte'
 
-  let { panel, status, connected }: { panel: Panel; status: Status; connected: boolean } = $props()
+  let { panel, status, connected, tune }: { panel: Panel; status: Status; connected: boolean; tune: () => void } = $props()
   let busy = $state('')
   let issue = $state('')
   let stopping = $state('')
@@ -21,7 +21,7 @@
   const phase: Record<string,string> = { paused: 'Paused', printing: 'Printing', complete:'Complete', cancelled:'Stopped', error:'Print failed' }
   const enabled = $derived(connected && !busy && !status.artisan.busy)
   $effect(() => {
-    if (!active || stopping !== job.filename) stopping = ''
+    if (!connected || !active || stopping !== job.filename) stopping = ''
   })
 
   async function command(action: string) {
@@ -82,6 +82,7 @@
           <Icon name={paused?'play':'pause'}/>
           {busy==='pause'?'Pausing…':busy==='resume'?'Resuming…':paused?'Resume':'Pause'}
         </button>
+        <button onclick={tune}>Tune</button>
         <button class="danger" disabled={!enabled} onclick={() => stopping=job.filename}><Icon name="stop"/>Stop</button>
       </div>
     {/if}
@@ -116,7 +117,7 @@
   small{font-size:.55em;margin-left:.15em}
   .times{display:flex;gap:24px}
   .times strong{display:block;font:700 16px var(--mono);margin-top:5px}
-  .controls button{flex:1}
+  .controls button{flex:1;padding-inline:5px}
   .controls :global(svg){fill:currentColor}
   @media(max-width:850px){.dashboard{grid-template-columns:1fr}.model{height:190px}.job-info{grid-template-columns:38% 1fr}.percent{font-size:50px}}
   @media(max-width:520px){.job-info{grid-template-columns:34% 1fr;gap:4%}.model{height:155px}.times{gap:12px}.times strong{font-size:13px}.job p{font-size:14px}.percent{font-size:40px}.job-info h2:not(.idle){font-size:18px}.job-info .stack{gap:8px}}

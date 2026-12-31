@@ -5,7 +5,7 @@
   import FileDialog from './FileDialog.svelte'
   import Thumbnail from './Thumbnail.svelte'
 
-  let { panel, status, connected, revision }: { panel:Panel; status:Status; connected:boolean; revision:number } = $props()
+  let { panel, status, connected, revision, visible }: { panel:Panel; status:Status; connected:boolean; revision:number; visible:boolean } = $props()
   let folder = $state('')
   let content = $state.raw<Folder>()
   let selected = $state.raw<Entry>()
@@ -22,6 +22,7 @@
 
   $effect(() => {
     revision
+    selected = undefined
     if (connected) untrack(() => void refresh(folder))
   })
 
@@ -46,7 +47,7 @@
 
   async function upload(chosen: FileList | null) {
     dragging = false
-    if (busy || !chosen?.length || selected) return
+    if (!visible || busy || !chosen?.length || selected) return
     const queue = Array.from(chosen)
     picker.value = ''
     notice = issue = ''
@@ -75,7 +76,7 @@
   function drag(event: DragEvent) {
     if (!event.dataTransfer?.types.includes('Files')) return
     event.preventDefault()
-    if (!busy && !selected) dragging = true
+    if (visible && !busy && !selected) dragging = true
   }
 </script>
 
