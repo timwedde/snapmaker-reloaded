@@ -40,7 +40,29 @@ pub struct Job {
     end_time: Option<f64>,
     print_duration: u32,
     total_duration: u32,
+    filament_used: Option<f32>,
     metadata: Estimates,
+}
+
+#[derive(Clone, Copy, Default, Serialize)]
+pub struct Totals {
+    total_jobs: u64,
+    total_time: u64,
+    total_print_time: u64,
+    total_filament_used: f64,
+    longest_job: u32,
+    longest_print: u32,
+}
+
+impl Totals {
+    fn add(&mut self, job: &Job) {
+        self.total_jobs += 1;
+        self.total_time += u64::from(job.total_duration);
+        self.total_print_time += u64::from(job.print_duration);
+        self.total_filament_used += f64::from(job.filament_used.unwrap_or_default());
+        self.longest_job = self.longest_job.max(job.total_duration);
+        self.longest_print = self.longest_print.max(job.print_duration);
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -77,6 +99,7 @@ struct Store {
     live: Mutex<Activity>,
     // Lazily index filenames once, then read just the page requested.
     ids: Mutex<Option<Vec<String>>>,
+    totals: Mutex<Option<Totals>>,
 }
 
 #[derive(Clone)]
@@ -106,6 +129,7 @@ impl History {
             dir,
             live: Mutex::default(),
             ids: Mutex::default(),
+            totals: Mutex::default(),
         }))
     }
 
@@ -121,6 +145,7 @@ impl History {
                 end_time: None,
                 print_duration: 0,
                 total_duration: 0,
+                filament_used: None,
                 metadata: Estimates {
                     estimated_time: info.seconds,
                     filament_weight_total: info.grams,
@@ -173,7 +198,10 @@ impl History {
         }
         let record = live.latest.as_mut()?;
         record.job.print_duration = status.elapsed;
-        record.job.total_duration = total.max(status.elapsed);
+        record.job.total_duration = total.max(status.elapsed).max(status.total_elapsed);
+        if let Some(used) = status.filament_used {
+            record.job.filament_used = Some(record.job.filament_used.unwrap_or_default().max(used));
+        }
         if let Some(outcome) = outcome {
             record.job.status = outcome;
             record.job.end_time = Some(now());
@@ -197,7 +225,30 @@ impl History {
         {
             ids.insert(i, id.clone());
         }
+        if record.job.status != Outcome::InProgress {
+            *self.0.totals.lock().unwrap() = None;
+        }
         Ok(())
+    }
+
+    // Only finished jobs contribute. Reuse the aggregate between completion
+    // events so Home Assistant polling never rereads a stable library.
+    pub fn totals(&self) -> io::Result<Totals> {
+        let mut cached = self.0.totals.lock().unwrap();
+        if let Some(total) = *cached {
+            return Ok(total);
+        }
+        let mut total = Totals::default();
+        let (_, ids) = self.page_ids(0, usize::MAX)?;
+        for id in ids {
+            if let Some(record) = self.read_valid(&id)?
+                && record.job.status != Outcome::InProgress
+            {
+                total.add(&record.job);
+            }
+        }
+        *cached = Some(total);
+        Ok(total)
     }
 
     pub fn get(&self, id: &str) -> io::Result<Record> {
@@ -226,7 +277,15 @@ impl History {
         Ok(record)
     }
 
-    pub fn page(&self, start: usize, limit: usize) -> io::Result<(usize, Vec<Record>)> {
+    fn read_valid(&self, id: &str) -> io::Result<Option<Record>> {
+        match self.get(id) {
+            Ok(record) => Ok(Some(record)),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn page_ids(&self, start: usize, limit: usize) -> io::Result<(usize, Vec<String>)> {
         let mut index = self.0.ids.lock().unwrap();
         if index.is_none() {
             let mut ids = Vec::new();
@@ -265,13 +324,15 @@ impl History {
             .take(limit)
             .cloned()
             .collect();
-        drop(index);
+        Ok((count, page))
+    }
+
+    pub fn page(&self, start: usize, limit: usize) -> io::Result<(usize, Vec<Record>)> {
+        let (count, page) = self.page_ids(start, limit)?;
         let mut records = Vec::with_capacity(page.len());
         for id in page {
-            match self.get(&id) {
-                Ok(record) => records.push(record),
-                Err(e) if e.kind() == io::ErrorKind::InvalidData => continue,
-                Err(e) => return Err(e),
+            if let Some(record) = self.read_valid(&id)? {
+                records.push(record);
             }
         }
         Ok((count, records))
@@ -300,6 +361,7 @@ fn incomplete_jobs_recover_without_claiming_success_and_pages_keep_older_outcome
     };
     history.prepare(Path::new("models"), false, &info);
     history.save(&history.observe(&status).unwrap()).unwrap();
+    assert_eq!(history.totals().unwrap().total_jobs, 0);
     status.phase = Phase::Printing;
     status.elapsed = 75;
     history.0.live.lock().unwrap().started =
@@ -310,6 +372,7 @@ fn incomplete_jobs_recover_without_claiming_success_and_pages_keep_older_outcome
     assert!(jobs[0].job.status == Outcome::Interrupted);
     assert_eq!(jobs[0].job.print_duration, 75);
     assert!(jobs[0].job.end_time.is_none());
+    assert_eq!(restarted.totals().unwrap().total_jobs, 1);
     for (phase, outcome) in [
         (Phase::Stopped, Outcome::Cancelled),
         (Phase::Failed, Outcome::Error),
@@ -321,6 +384,7 @@ fn incomplete_jobs_recover_without_claiming_success_and_pages_keep_older_outcome
             .save(&restarted.observe(&status).unwrap())
             .unwrap();
         status.phase = phase;
+        status.filament_used = Some(123.5);
         restarted
             .save(&restarted.observe(&status).unwrap())
             .unwrap();
@@ -328,6 +392,14 @@ fn incomplete_jobs_recover_without_claiming_success_and_pages_keep_older_outcome
         let latest = restarted.page(0, 1).unwrap().1;
         assert!(latest[0].job.status == outcome && latest[0].job.end_time.is_some());
         assert!(!latest[0].matches(info.revision, info.identity));
+    }
+    for history in [restarted, open()] {
+        let totals = history.totals().unwrap();
+        assert_eq!(totals.total_jobs, 4);
+        assert_eq!(totals.total_filament_used, 370.5);
+        assert_eq!(totals.total_print_time, 300);
+        assert_eq!(totals.longest_job, 90);
+        assert_eq!(totals.longest_print, 75);
     }
     let (count, older) = open().page(1, 2).unwrap();
     assert_eq!((count, older.len()), (4, 2));

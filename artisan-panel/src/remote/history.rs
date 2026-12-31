@@ -13,6 +13,14 @@ use std::path::Path;
 pub(super) fn routes() -> Router<Api> {
     Router::new()
         .route("/server/history/list", get(list))
+        .route(
+            "/server/history/totals",
+            get(async |State(api): State<Api>| {
+                totals(&api)
+                    .await
+                    .map(|result| Json(json!({"result":result})))
+            }),
+        )
         .route("/server/history/reprint", post(reprint))
         .layer(axum::extract::DefaultBodyLimit::max(super::REQUEST_LIMIT))
 }
@@ -40,6 +48,17 @@ pub(super) async fn rpc(api: &Api, params: &Value) -> Result<Value, ApiError> {
             .map_err(|_| ApiError::bad_request("Expected numeric start and limit"))?
     };
     listing(api, page).await
+}
+
+pub(super) async fn totals(api: &Api) -> Result<Value, ApiError> {
+    let history = api.printer.history.clone();
+    files::read(move || {
+        let totals = history
+            .totals()
+            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        Ok(json!({"job_totals":totals, "auxiliary_totals":[]}))
+    })
+    .await
 }
 
 fn available(root: &Path, record: &Record) -> bool {

@@ -24,7 +24,8 @@ md-5 = { version = "0.10", optional = true }
 base64 = "0.22"
 memchr = "2"
 tempfile = "3"
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "system", "time"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 rune-codecs = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694" }
 rune = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694", default-features = false, features = [
     "virtual-list", "embedded-fonts", "retained-paint", "cpu-boot"
