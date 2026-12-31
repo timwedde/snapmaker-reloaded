@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Open the Artisan Panel dashboard in a browser or slicer to manage G-code files, monitor temperatures and progress, and start, pause, resume or stop prints.
 - Preview Orca thumbnails and rename or delete local G-code files remotely while keeping the active print file protected.
 - Discover Artisan Panel by machine name in slicers over mDNS while remote access is enabled.
 - Connect Snapmaker Orca or OrcaSlicer using **Octo/Klipper** to upload or start prints with the existing Artisan Panel address and API key.
