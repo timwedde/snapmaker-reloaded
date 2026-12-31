@@ -19,6 +19,10 @@ Preserve the [upstream GPL](controller/LICENSE) and individual file headers, inc
 - Original Reloaded illustrations and icons are available under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). Credit “Snapmaker Reloaded contributors”, link to the source and license, and indicate any changes. This grant excludes third-party icons and trademarks.
 - The [five sound effects](touchscreen/app/src/main/res/raw/) were generated with ElevenLabs under a paid subscription. They are included separately from the software and artwork licenses. No standalone audio license is granted here.
 
+## Artisan Panel
+
+[Remote access words](artisan-panel/assets/eff-short-words.txt) are adapted from the Electronic Frontier Foundation's [Short Wordlist #1](https://www.eff.org/files/2016/09/08/eff_short_wordlist_1.txt), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The dice indices and the single hyphenated word were removed.
+
 ## Binary distribution
 
 For each release, provide corresponding source, build scripts and applicable installation information alongside the binaries. Include applicable license texts and notices from the exact Android and PlatformIO dependencies used in that build. The source tree does not vendor the downloaded toolchains or frameworks.

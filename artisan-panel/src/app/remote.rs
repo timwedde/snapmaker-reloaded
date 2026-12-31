@@ -23,13 +23,12 @@ impl State {
     }
 
     pub(super) fn rotate_key(&mut self) {
-        let mut bytes = [0; 16];
-        if getrandom::fill(&mut bytes).is_err() {
+        let Ok(key) = settings::new_remote_key() else {
             self.error = Some("Unable to generate a secure API key".into());
             return;
-        }
+        };
         self.service.disable();
-        self.remote_key = hex::encode(bytes);
+        self.remote_key = key;
         self.remote_enabled = true;
         self.reveal_key_until = None;
         self.save_settings();

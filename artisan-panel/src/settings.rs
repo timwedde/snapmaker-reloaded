@@ -69,6 +69,28 @@ pub fn save(saved: &Saved) -> std::io::Result<()> {
     save_to(&path(), saved)
 }
 
+/// Four independent short words and a three-digit suffix give 51.3 bits.
+pub fn new_remote_key() -> Result<String, getrandom::Error> {
+    fn draw(limit: u32) -> Result<usize, getrandom::Error> {
+        // Reject the incomplete final range to keep every choice equiprobable.
+        loop {
+            let value = getrandom::u32()?;
+            if value < u32::MAX - u32::MAX % limit {
+                return Ok((value % limit) as usize);
+            }
+        }
+    }
+
+    let words: Vec<_> = include_str!("../assets/eff-short-words.txt")
+        .lines()
+        .collect();
+    let mut parts = [""; 4];
+    for part in &mut parts {
+        *part = words[draw(words.len() as u32)?];
+    }
+    Ok(format!("{}-{:03}", parts.join("-"), draw(1000)?))
+}
+
 pub fn load_from(path: &Path) -> Saved {
     let mut out = Saved::default();
     let Ok(text) = std::fs::read_to_string(path) else {
@@ -134,7 +156,13 @@ pub fn load_from(path: &Path) -> Saved {
                 }
             }
             "remote_enabled" => out.remote_enabled = v == "true",
-            "remote_key" if v.len() == 32 && v.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            // Stored keys are opaque credentials. Only the generator chooses a format.
+            "remote_key"
+                if (19..=32).contains(&v.len())
+                    && v.split('-').all(|part| {
+                        !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric())
+                    }) =>
+            {
                 out.remote_key = v.into();
             }
             "brightness" => {
@@ -182,4 +210,33 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
     file.as_file().sync_all()?;
     file.persist(path)?;
     fs::File::open(parent)?.sync_all()
+}
+
+#[test]
+fn remote_access_requires_a_valid_persisted_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.conf");
+    for remote_key in [new_remote_key().unwrap(), "0123456789abcdef".repeat(2)] {
+        let settings = Saved {
+            remote_enabled: true,
+            remote_key,
+            ..Saved::default()
+        };
+        save_to(&path, &settings).unwrap();
+        let loaded = load_from(&path);
+        assert!(loaded.remote_enabled && loaded.remote_key == settings.remote_key);
+    }
+    for invalid in [
+        "",
+        "short",
+        "not a valid key for the API",
+        "broken--part-in-value",
+    ] {
+        fs::write(
+            &path,
+            format!("remote_enabled=true\nremote_key={invalid}\n"),
+        )
+        .unwrap();
+        assert!(!load_from(&path).remote_enabled);
+    }
 }
