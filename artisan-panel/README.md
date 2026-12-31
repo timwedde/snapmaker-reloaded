@@ -12,6 +12,14 @@ Run `cargo test --locked` for the UI and parser, and `cargo test --locked --feat
 ARTISAN_GCODE=/path/to/file.gcode cargo test --release --locked --lib benchmark_file -- --ignored --nocapture
 ```
 
+## Slicer and remote access
+
+Enable **Moonraker** under **Settings → Remote access**. In OrcaSlicer select the Klipper/Moonraker host, enter `http://<printer-ip>:7125` and the API key shown on the panel, then test the connection. The desktop simulator listens only at `http://127.0.0.1:7125`. Access is off by default. Use a trusted LAN only. HTTP carries both the key and jobs unencrypted, and anyone with the key can start a print. Disabling access or regenerating the key disconnects clients and leaves active prints running.
+
+Upload FDM `.gcode` or `.gco` files up to 512 MiB to the local G-code library. Duplicate names get a numeric suffix. Remote starts use the inner bed when Orca’s marked object paths fit within X/Y 68–332 mm, including a 2 mm margin. Larger or unknown footprints use the whole bed. Conflicting bed-zone commands or temperatures above the chosen zone’s limit (80 °C whole, 110 °C inner) block remote starts. If an uploaded file passes validation but cannot start, it stays in Files for review. There is no queue. Auto standby follows the panel’s per-print setting.
+
+The [Moonraker API](https://moonraker.readthedocs.io/en/latest/external_api/introduction/) subset supports server and printer info, file lists and metadata, uploads, start, pause, resume, cancel and object queries. Use `X-Api-Key` for HTTP. JSON-RPC on `/websocket` also supports `server.connection.identify` with `api_key` and `printer.objects.subscribe` for live updates. There is no web dashboard or interactive G-code console.
+
 ## Android
 
 Install a JDK, Android SDK platform 36, Build Tools and NDK. Set ANDROID_HOME and put kotlinc on PATH or set KOTLIN_HOME. Run from this directory to apply Cortex-A53 settings.

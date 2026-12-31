@@ -1,0 +1,246 @@
+//! Moonraker subset. All printer mutations enter through the panel's command queue.
+mod files;
+mod objects;
+mod socket;
+#[cfg(test)]
+mod tests;
+
+use crate::service::{Action, Printer};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Query, Request, State},
+    http::{HeaderMap, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::AtomicUsize},
+    time::{Duration, Instant},
+};
+use subtle::ConstantTimeEq;
+use tokio::{net::TcpListener, sync::Semaphore, time::timeout};
+
+const SOCKET_LIMIT: usize = 8;
+const REQUEST_LIMIT: usize = 64 * 1024;
+
+#[derive(Clone)]
+struct Api {
+    printer: Printer,
+    key: Arc<str>,
+    start: Instant,
+    upload: Arc<Semaphore>,
+    sockets: Arc<Semaphore>,
+    next_id: Arc<AtomicUsize>,
+}
+
+#[derive(Debug)]
+struct ApiError {
+    status: StatusCode,
+    message: String,
+}
+
+impl ApiError {
+    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+        }
+    }
+
+    fn bad_request(message: &str) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, message)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (
+            self.status,
+            Json(json!({"error":{"code":self.status.as_u16(),"message":self.message}})),
+        )
+            .into_response()
+    }
+}
+
+pub async fn serve(printer: Printer, key: String) -> Result<(), String> {
+    let host = if cfg!(feature = "machine") {
+        "0.0.0.0"
+    } else {
+        "127.0.0.1"
+    };
+    let listener = TcpListener::bind((host, 7125))
+        .await
+        .map_err(|e| e.to_string())?;
+    axum::serve(listener, routes(printer, key))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn routes(printer: Printer, key: String) -> Router {
+    let api = Api {
+        printer,
+        key: key.into(),
+        start: Instant::now(),
+        upload: Arc::new(Semaphore::new(1)),
+        sockets: Arc::new(Semaphore::new(SOCKET_LIMIT)),
+        next_id: Arc::new(AtomicUsize::new(1)),
+    };
+    let mut router = Router::new();
+    for method in [
+        "server.info",
+        "printer.info",
+        "server.files.roots",
+        "printer.objects.list",
+    ] {
+        router =
+            router.route(
+                &format!("/{}", method.replace('.', "/")),
+                get(move |State(api): State<Api>| async move {
+                    Json(json!({"result":api.info(method)}))
+                }),
+            );
+    }
+    for method in [
+        "printer.print.pause",
+        "printer.print.resume",
+        "printer.print.cancel",
+    ] {
+        router = router.route(
+            &format!("/{}", method.replace('.', "/")),
+            post(move |State(api): State<Api>| async move {
+                api.control(method)
+                    .await
+                    .map(|result| Json(json!({"result":result})))
+            }),
+        );
+    }
+    router
+        .route("/printer/objects/query", get(query).post(query_json))
+        .layer(DefaultBodyLimit::max(REQUEST_LIMIT))
+        .merge(files::routes())
+        .route_layer(middleware::from_fn_with_state(api.clone(), authenticate))
+        .route("/websocket", get(socket::upgrade))
+        .layer(middleware::from_fn(check_origin))
+        .with_state(api)
+}
+
+async fn check_origin(req: Request, next: Next) -> Result<Response, ApiError> {
+    let headers = req.headers();
+    if let Some(origin) = headers.get(header::ORIGIN) {
+        let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
+        if host.is_none_or(|host| *origin != format!("http://{host}"))
+            || headers.get_all(header::ORIGIN).iter().count() != 1
+        {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "Cross-origin requests are disabled",
+            ));
+        }
+    }
+    Ok(next.run(req).await)
+}
+
+async fn authenticate(
+    State(api): State<Api>,
+    req: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    if !api.authenticated(req.headers()) {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "API key required"));
+    }
+    timeout(Duration::from_secs(600), next.run(req))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::REQUEST_TIMEOUT, "Request timed out"))
+}
+
+async fn query(
+    State(api): State<Api>,
+    Query(fields): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let objects = fields
+        .into_iter()
+        .map(|(name, fields)| {
+            let names = (!fields.is_empty())
+                .then(|| fields.split(',').map(str::to_owned).collect::<Vec<_>>());
+            (name, names)
+        })
+        .collect();
+    Ok(Json(json!({"result":api.query(&objects)})))
+}
+
+async fn query_json(
+    State(api): State<Api>,
+    Json(params): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(
+        json!({"result":api.query(&objects::selection(&params)?)}),
+    ))
+}
+
+impl Api {
+    fn authenticated(&self, headers: &HeaderMap) -> bool {
+        headers
+            .get("x-api-key")
+            .is_some_and(|v| self.valid_key(v.as_bytes()))
+    }
+
+    fn valid_key(&self, bytes: &[u8]) -> bool {
+        !self.key.is_empty() && self.key.as_bytes().ct_eq(bytes).into()
+    }
+
+    async fn request(&self, action: Action) -> Result<(), ApiError> {
+        let (seconds, message) = if matches!(action, Action::Start { .. }) {
+            (
+                120,
+                "Print start unconfirmed. Check the panel before retrying.",
+            )
+        } else {
+            (15, "Printer did not respond")
+        };
+        timeout(Duration::from_secs(seconds), self.printer.request(action))
+            .await
+            .map_err(|_| ApiError::new(StatusCode::GATEWAY_TIMEOUT, message))?
+            .map_err(|e| ApiError::new(StatusCode::CONFLICT, e))
+    }
+
+    async fn control(&self, method: &str) -> Result<Value, ApiError> {
+        self.request(match method {
+            "printer.print.pause" => Action::Pause,
+            "printer.print.resume" => Action::Resume,
+            "printer.print.cancel" => Action::Cancel,
+            _ => unreachable!(),
+        })
+        .await?;
+        Ok(json!("ok"))
+    }
+
+    fn info(&self, method: &str) -> Value {
+        let snapshot = self.printer.status.borrow();
+        let s = &snapshot.status;
+        let (state, message) = objects::connection(s);
+        match method {
+            "server.info" => json!({
+                "klippy_connected":s.connected,"klippy_state":state,"components":["file_manager"],
+                "failed_components":[],"registered_directories":["gcodes"],"warnings":[],
+                "websocket_count":SOCKET_LIMIT-self.sockets.available_permits(),
+                "moonraker_version":concat!("artisan-panel-", env!("CARGO_PKG_VERSION")),
+                "api_version":[1,4,0],"api_version_string":"1.4.0"
+            }),
+            "printer.info" => {
+                json!({"state":state,"state_message":message,"hostname":snapshot.name,
+                "software_version":s.firmware.as_deref().unwrap_or_default(),"cpu_info":std::env::consts::ARCH})
+            }
+            "server.files.roots" => json!([{"name":"gcodes","path":"gcodes","permissions":"rw"}]),
+            "printer.objects.list" => json!({"objects":objects::NAMES}),
+            _ => unreachable!(),
+        }
+    }
+
+    fn query(&self, selection: &objects::Selection) -> Value {
+        let status = objects::read(&self.printer.status.borrow(), selection);
+        json!({"status":status, "eventtime":self.start.elapsed().as_secs_f64()})
+    }
+}

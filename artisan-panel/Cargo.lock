@@ -51,12 +51,14 @@ dependencies = [
  "rune-codecs",
  "rune-paint",
  "rune-text",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
  "subtle",
  "tempfile",
  "tokio",
+ "tower",
 ]
 
 [[package]]
