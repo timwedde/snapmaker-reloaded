@@ -34,6 +34,7 @@ struct Api {
     key: Arc<str>,
     start: Instant,
     upload: Arc<Semaphore>,
+    previews: Arc<std::sync::Mutex<files::Previews>>,
     sockets: Arc<Semaphore>,
     next_id: Arc<AtomicUsize>,
 }
@@ -106,6 +107,7 @@ fn routes(printer: Printer, key: String) -> Router {
         key: key.into(),
         start: Instant::now(),
         upload: Arc::new(Semaphore::new(1)),
+        previews: Default::default(),
         sockets: Arc::new(Semaphore::new(SOCKET_LIMIT)),
         next_id: Arc::new(AtomicUsize::new(1)),
     };
