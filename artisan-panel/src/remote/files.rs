@@ -76,7 +76,9 @@ async fn blocking<T: Send + 'static>(
 
 // Even a quick metadata request may involve a large thumbnail. Do not let
 // concurrent readers saturate the printer's worker pool.
-async fn read<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+pub(super) async fn read<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
     let permit = READS
         .try_acquire()
         .map_err(|_| ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Library busy"))?;
@@ -145,7 +147,7 @@ fn directory(root: &Path, relative: &str, create: bool) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn existing(root: &Path, relative: &str) -> Result<PathBuf> {
+pub(super) fn existing(root: &Path, relative: &str) -> Result<PathBuf> {
     let (parent, name) = file_name(relative)?;
     let path = directory(root, parent, false)?.join(name);
     let meta = path.symlink_metadata().map_err(storage)?;
@@ -324,25 +326,40 @@ pub(super) async fn rpc(api: &Api, method: &str, params: &Value) -> Result<Value
             if method == "server.files.metadata" {
                 return Ok(previews::get_preview(api, filename).await?.metadata.clone());
             }
-            let guard = permit(api)?;
-            let (action, _permit) = blocking(move || {
-                let path = existing(&root, &filename)?;
-                let (info, mode) = gcode::review(&path).map_err(invalid)?;
-                Ok((
-                    Action::Start {
-                        path,
-                        info,
-                        whole: mode.map_err(invalid)?,
-                    },
-                    guard,
-                ))
-            })
-            .await?;
-            api.request(action).await?;
-            Ok(json!("ok"))
+            start_file(api, filename, None).await
         }
         _ => Err(invalid("Unsupported library operation or root")),
     }
+}
+
+pub(super) async fn start_file(
+    api: &Api,
+    filename: String,
+    previous: Option<crate::history::Record>,
+) -> Result<Value> {
+    let root = api.printer.root.clone();
+    let guard = permit(api)?;
+    let (action, _permit) = blocking(move || {
+        let path = existing(&root, &filename)?;
+        let (info, mode) = gcode::review(&path).map_err(invalid)?;
+        if previous.is_some_and(|r| !r.matches(info.revision, info.identity)) {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "The original print file changed",
+            ));
+        }
+        Ok((
+            Action::Start {
+                path,
+                info,
+                whole: mode.map_err(invalid)?,
+            },
+            guard,
+        ))
+    })
+    .await?;
+    api.request(action).await?;
+    Ok(json!("ok"))
 }
 
 fn usage(root: &Path) -> Result<rustix::fs::StatVfs> {
@@ -502,7 +519,14 @@ async fn upload(
     })
     .await?;
     let dir = root.clone();
-    let path = blocking(move || publish(&dir, &relative, staged)).await?;
+    let (path, identity) = blocking(move || {
+        let path = publish(&dir, &relative, staged)?;
+        // Publication changes ctime on the original inode.
+        let identity = gcode::identity(&path.symlink_metadata().map_err(storage)?);
+        Ok((path, identity))
+    })
+    .await?;
+    info.identity = identity;
     let relative = path.strip_prefix(root).unwrap().to_string_lossy();
     info.name = path.file_name().unwrap().to_string_lossy().into_owned();
     let response = if uri.path() == OCTOPRINT_UPLOAD {

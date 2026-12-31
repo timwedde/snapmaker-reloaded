@@ -29,6 +29,7 @@ pub fn review(path: &Path) -> Result<(Info, Result<bool, String>), String> {
     }
     let mut info = meta.finish(name)?;
     info.revision = revision(&before);
+    info.identity = super::identity(&before);
     if info.revision != revision(&input.get_ref().metadata().map_err(error)?) {
         return Err("G-code changed while reading".into());
     }

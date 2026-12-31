@@ -28,9 +28,11 @@ Tap **API key** to reveal it for one minute. New keys use four short lowercase w
 
 Upload FDM `.gcode` or `.gco` files up to 512 MiB to the local G-code library. Duplicate names get a numeric suffix. Remote starts use the inner bed when Orca’s marked object paths fit within X/Y 68–332 mm, including a 2 mm margin. Larger or unknown footprints use the whole bed. Conflicting bed-zone commands or temperatures above the chosen zone’s limit (80 °C whole, 110 °C inner) block remote starts. If an uploaded file passes validation but cannot start, it stays in Files for review. There is no queue. Auto standby follows the panel’s per-print setting.
 
+**History** records panel and remote prints in private app storage, even with remote access off. Elapsed print time excludes pauses and warmup. Filament weight estimates cover the full sliced job, including for a stopped print. Interrupted jobs retain their last checkpoint. Reprint requires an idle printer and the unchanged original local file. USB jobs appear in history but cannot be started remotely.
+
 The **Octo/Klipper** host type uses the OctoPrint connection test (`GET /api/version`) and local upload (`POST /api/files/local`). Both use the same address, API key and print checks as Moonraker.
 
-The [Moonraker API](https://moonraker.readthedocs.io/en/latest/external_api/introduction/) subset supports server and printer info, file lists, metadata, thumbnails, uploads, rename, delete, start, pause, resume, cancel and object queries. Use `X-Api-Key` for HTTP. JSON-RPC on `/websocket` also supports `server.connection.identify` with `api_key` and `printer.objects.subscribe` for live updates. There is no interactive G-code console.
+The [Moonraker API](https://moonraker.readthedocs.io/en/latest/external_api/introduction/) subset supports server and printer info, file lists, metadata, thumbnails, uploads, rename, delete, history, start, pause, resume, cancel and object queries. Use `X-Api-Key` for HTTP. JSON-RPC on `/websocket` also supports `server.connection.identify` with `api_key` and `printer.objects.subscribe` for live updates. There is no interactive G-code console.
 
 ## Android
 

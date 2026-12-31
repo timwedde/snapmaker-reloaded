@@ -1,6 +1,7 @@
 //! Moonraker subset. All printer mutations enter through the panel's command queue.
 mod dashboard;
 mod files;
+mod history;
 mod objects;
 mod socket;
 #[cfg(test)]
@@ -148,6 +149,7 @@ fn routes(printer: Printer, key: String) -> Router {
         .route("/printer/objects/query", get(query).post(query_json))
         .layer(DefaultBodyLimit::max(REQUEST_LIMIT))
         .merge(files::routes())
+        .merge(history::routes())
         .route_layer(middleware::from_fn_with_state(api.clone(), authenticate))
         .route("/websocket", get(socket::upgrade))
         .merge(dashboard::routes())

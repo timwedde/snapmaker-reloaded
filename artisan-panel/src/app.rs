@@ -276,6 +276,7 @@ impl<I: Send + 'static, O: Send + 'static> Reader<I, O> {
 }
 
 enum Write {
+    History(crate::history::History, crate::history::Record),
     Settings(Saved),
     Delete(Vec<Entry>),
     Rename(Entry, PathBuf),
@@ -362,6 +363,12 @@ fn delete(entries: Vec<Entry>) -> Result<Option<PathBuf>, String> {
     result
 }
 
+fn record_history(history: &crate::history::History, writes: &mpsc::Sender<Write>, status: &Status) {
+    if let Some(record) = history.observe(status) {
+        let _ = writes.send(Write::History(history.clone(), record));
+    }
+}
+
 // Unlike reads, writes must run exactly once and in submission order.
 fn writer(wake: impl Fn() + Send + 'static) -> (mpsc::Sender<Write>, Receiver<Written>) {
     let (tx, requests) = mpsc::channel();
@@ -379,6 +386,13 @@ fn writer(wake: impl Fn() + Send + 'static) -> (mpsc::Sender<Write>, Receiver<Wr
                         let _ = reply.send(edit_file(&entry, destination.as_deref(), active.as_deref()));
                     }
                     Written::RemoteEdit
+                }
+                Write::History(history, record) => {
+                    // History persistence must never interrupt a running print.
+                    if let Err(e) = history.save(&record) {
+                        eprintln!("Could not save print history: {e}");
+                    }
+                    continue;
                 }
                 Write::Settings(saved) => Written::Settings(settings::save(&saved)),
                 Write::Delete(entries) => Written::Files(delete(entries)),
@@ -566,18 +580,21 @@ impl State {
         Self::with_wake(|| {})
     }
     pub fn with_wake(wake: impl Fn() + Clone + Send + 'static) -> Self {
+        #[cfg(not(feature = "machine"))]
+        { Self::init(wake) }
         #[cfg(feature = "machine")]
-        let (commands, updates) = {
-            let wake = wake.clone();
+        {
             let (commands, rx) = mpsc::channel();
-            // Keep only the latest state while the Android surface is suspended.
-            let updates = Arc::new(Mutex::new(Status::default()));
-            let shared = updates.clone();
+            let shared = Arc::new(Mutex::new(Status::default()));
+            let panel = Self::init(wake.clone(), commands, shared.clone());
+            let history = panel.service.history.clone();
+            let writes = panel.writes.clone();
             std::thread::spawn(move || {
                 let path = std::env::var_os("ARTISAN_UART")
                     .map(PathBuf::from)
                     .unwrap_or_else(|| "/dev/ttyMSM2".into());
                 let publish = |next: &Status| {
+                    record_history(&history, &writes, next);
                     let mut current = shared.lock().unwrap();
                     if *current != *next {
                         current.clone_from(next);
@@ -593,19 +610,13 @@ impl State {
                     state.xyz = None;
                     state.busy = false;
                     state.error = Some(e);
+                    record_history(&history, &writes, &state);
                     drop(state);
                     wake();
                 }
             });
-            (commands, updates)
-        };
-        Self::init(
-            wake,
-            #[cfg(feature = "machine")]
-            commands,
-            #[cfg(feature = "machine")]
-            updates,
-        )
+            panel
+        }
     }
 
     fn init(
@@ -1395,6 +1406,12 @@ impl State {
         if self.status.busy && !matches!(cmd, Command::Cancel | Command::Stop) {
             return;
         }
+        if let Command::Start { repeat, .. } = &cmd
+            && self.status.phase.can_start(*repeat)
+            && let Some(info) = self.info.as_ref()
+        {
+            self.service.history.prepare(&self.dir, self.usb, info);
+        }
         #[cfg(feature = "machine")]
         {
             let mut shared = self.updates.lock().unwrap();
@@ -1419,6 +1436,7 @@ impl State {
         #[cfg(not(feature = "machine"))]
         {
             self.sim.execute(&mut self.status, cmd, self.info.as_ref());
+            record_history(&self.service.history, &self.writes, &self.status);
             if let Some(reply) = reply {
                 let _ = reply.send(self.status.error.clone().map_or(Ok(()), Err));
             }
@@ -1608,6 +1626,7 @@ impl State {
         #[cfg(not(feature = "machine"))]
         {
             if self.sim.tick(&mut self.status, tx) {
+                record_history(&self.service.history, &self.writes, &self.status);
                 dirty = true;
                 telemetry_changed = true;
             }

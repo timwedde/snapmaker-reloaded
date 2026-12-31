@@ -21,10 +21,25 @@ pub struct Entry {
     pub children: Option<usize>,
 }
 
+pub type Identity = (u64, i64, i64);
+pub fn identity(meta: &std::fs::Metadata) -> Option<Identity> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some((meta.ino(), meta.ctime(), meta.ctime_nsec()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        None
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Info {
     pub name: String,
     pub revision: (u64, Option<std::time::SystemTime>),
+    pub identity: Option<Identity>,
     pub seconds: Option<u32>,
     pub grams: Option<f32>,
     pub layers: Option<u32>,
@@ -214,6 +229,7 @@ pub fn inspect(path: &Path) -> Result<Info, String> {
     }
     let mut info = meta.finish(name)?;
     info.revision = revision(&before);
+    info.identity = identity(&before);
     Ok(info)
 }
 

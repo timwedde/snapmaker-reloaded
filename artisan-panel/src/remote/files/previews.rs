@@ -23,8 +23,7 @@ pub(crate) struct Previews(VecDeque<Arc<Preview>>);
 pub(super) struct Preview {
     path: PathBuf,
     revision: (u64, Option<SystemTime>),
-    #[cfg(unix)]
-    identity: (u64, i64, i64),
+    identity: Option<gcode::Identity>,
     pub(super) metadata: Value,
     png: Option<Bytes>,
 }
@@ -50,15 +49,10 @@ pub(super) async fn get_preview(api: &Api, filename: String) -> Result<Arc<Previ
         let path = existing(&root, &filename)?;
         let stat = path.symlink_metadata().map_err(storage)?;
         let revision = (stat.len(), stat.modified().ok());
-        #[cfg(unix)]
-        let identity = {
-            use std::os::unix::fs::MetadataExt;
-            (stat.ino(), stat.ctime(), stat.ctime_nsec())
-        };
+        let identity = gcode::identity(&stat);
         {
             let cache = cache.lock().unwrap();
             for entry in &cache.0 {
-                #[cfg(unix)]
                 if entry.identity != identity {
                     continue;
                 }
@@ -91,7 +85,6 @@ pub(super) async fn get_preview(api: &Api, filename: String) -> Result<Arc<Previ
             revision: info.revision,
             metadata,
             png: info.thumbnail.map(Bytes::from),
-            #[cfg(unix)]
             identity,
         });
         cache.lock().unwrap().insert(preview.clone());

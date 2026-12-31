@@ -49,6 +49,7 @@ type Wake = Arc<Mutex<dyn Fn() + Send>>;
 
 #[derive(Clone)]
 pub struct Printer {
+    pub history: crate::history::History,
     pub root: PathBuf,
     pub lan_ip: Option<Ipv4Addr>,
     pub status: watch::Receiver<Snapshot>,
@@ -117,6 +118,7 @@ pub fn test_printer(root: PathBuf, snapshot: Snapshot) -> (Printer, mpsc::Receiv
     let status = watch::channel(snapshot).1;
     (
         Printer {
+            history: Default::default(),
             root,
             lan_ip: None,
             status,
@@ -137,6 +139,7 @@ pub struct Endpoint {
 type Binding = (Printer, String, mpsc::SyncSender<String>);
 
 pub struct Service {
+    pub history: crate::history::History,
     wake: Wake,
     worker: Option<watch::Sender<Option<Binding>>>,
     pub endpoint: Option<Endpoint>,
@@ -145,6 +148,7 @@ pub struct Service {
 impl Service {
     pub fn new(wake: impl Fn() + Send + 'static) -> Self {
         Self {
+            history: Default::default(),
             wake: Arc::new(Mutex::new(wake)),
             worker: None,
             endpoint: None,
@@ -177,6 +181,7 @@ impl Service {
         let (status, rx) = watch::channel(snapshot);
         let (failed, failure) = mpsc::sync_channel(1);
         let printer = Printer {
+            history: self.history.clone(),
             root,
             lan_ip,
             status: rx,

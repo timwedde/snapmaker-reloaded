@@ -13,6 +13,7 @@ mod firmware;
 #[cfg(feature = "machine")]
 mod flash;
 mod gcode;
+mod history;
 mod machine;
 #[cfg(feature = "machine")]
 #[allow(unsafe_code)]

@@ -163,6 +163,7 @@ impl Session {
             "printer.print.pause" | "printer.print.resume" | "printer.print.cancel" => {
                 api.control(method).await?
             }
+            "server.history.list" => super::history::rpc(api, params).await?,
             "printer.print.start"
             | "server.files.move"
             | "server.files.delete_file"
