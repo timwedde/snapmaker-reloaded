@@ -5,7 +5,10 @@ import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.NativeActivity;
 import android.content.Intent;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
 import android.os.Bundle;
+import java.util.ArrayList;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -21,6 +24,55 @@ public final class LaunchActivity extends Activity {
         private static Panel current;
         private boolean dark;
         private PanelWifi wifi;
+
+        private final ArrayList<NsdManager.RegistrationListener> registrations = new ArrayList<>();
+
+        public void advertise(String name, String version, int port) {
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                stopDiscovery();
+                if (name.isEmpty()) return;
+                NsdManager nsd = getSystemService(NsdManager.class);
+                if (nsd == null) return;
+                for (String type : new String[]{"_snapmaker._tcp", "_octoprint._tcp", "_moonraker._tcp"}) {
+                    NsdServiceInfo info = new NsdServiceInfo();
+                    info.setServiceName(name);
+                    info.setServiceType(type);
+                    info.setPort(port);
+                    info.setAttribute("version", version);
+                    info.setAttribute("model", "Artisan A400");
+                    var listener = new NsdManager.RegistrationListener() {
+                        public void onServiceRegistered(NsdServiceInfo service) {}
+                        public void onServiceUnregistered(NsdServiceInfo service) {}
+                        public void onRegistrationFailed(NsdServiceInfo service, int code) {
+                            android.util.Log.w("ArtisanPanel", "Could not register " + type + ": " + code);
+                            runOnUiThread(() -> registrations.remove(this));
+                        }
+                        public void onUnregistrationFailed(NsdServiceInfo service, int code) {
+                            android.util.Log.w("ArtisanPanel", "Could not withdraw " + type + ": " + code);
+                        }
+                    };
+                    try {
+                        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener);
+                        registrations.add(listener);
+                    } catch (RuntimeException e) {
+                        android.util.Log.w("ArtisanPanel", "Discovery unavailable", e);
+                    }
+                }
+            });
+        }
+
+        private void stopDiscovery() {
+            NsdManager nsd = getSystemService(NsdManager.class);
+            for (var listener : registrations) {
+                try {
+                    nsd.unregisterService(listener);
+                } catch (RuntimeException e) {
+                    android.util.Log.w("ArtisanPanel", "Could not withdraw discovery", e);
+                }
+            }
+            registrations.clear();
+        }
 
         public synchronized String wifi(String command) {
             if (wifi == null) wifi = new PanelWifi(this);
@@ -67,6 +119,7 @@ public final class LaunchActivity extends Activity {
 
         @Override protected void onDestroy() {
             if (current == this) current = null;
+            stopDiscovery();
             if (wifi != null) wifi.close();
             super.onDestroy();
         }

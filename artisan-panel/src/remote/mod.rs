@@ -24,6 +24,7 @@ use std::{
 use subtle::ConstantTimeEq;
 use tokio::{net::TcpListener, sync::Semaphore, time::timeout};
 
+pub const PORT: u16 = 7125;
 const SOCKET_LIMIT: usize = 8;
 const REQUEST_LIMIT: usize = 64 * 1024;
 
@@ -78,9 +79,9 @@ pub fn lan_ip() -> Option<Ipv4Addr> {
 }
 
 async fn listen(host: Ipv4Addr, app: Router) -> Result<(), String> {
-    let listener = TcpListener::bind((host, 7125))
+    let listener = TcpListener::bind((host, PORT))
         .await
-        .map_err(|e| format!("{host}:7125: {e}"))?;
+        .map_err(|e| format!("{host}:{PORT}: {e}"))?;
     axum::serve(listener, app).await.map_err(|e| e.to_string())
 }
 

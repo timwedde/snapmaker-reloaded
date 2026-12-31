@@ -200,6 +200,32 @@ fn standby_light(app: &AndroidApp, blank: bool) -> bool {
     })
 }
 
+#[cfg(feature = "machine")]
+fn advertise(app: &AndroidApp, name: &str) {
+    use jni::{JValue, JavaVM, jni_sig, jni_str, objects::JObject, refs::Global};
+    // SAFETY: AndroidApp owns both references for the lifetime of this call.
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    if let Err(e) = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let raw: jni::sys::jobject = app.activity_as_ptr().cast();
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+        let name = env.new_string(name)?;
+        let version = env.new_string(env!("CARGO_PKG_VERSION"))?;
+        env.call_method(
+            activity,
+            jni_str!("advertise"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;I)V"),
+            &[
+                JValue::Object(&name),
+                JValue::Object(&version),
+                JValue::Int(crate::remote::PORT.into()),
+            ],
+        )?;
+        Ok(())
+    }) {
+        log(format!("Printer discovery: {e}"));
+    }
+}
+
 fn run(app: &AndroidApp) -> Result<(), String> {
     app.set_window_flags(
         android_activity::WindowManagerFlags::KEEP_SCREEN_ON,
@@ -220,6 +246,8 @@ fn run(app: &AndroidApp) -> Result<(), String> {
     let mut warm_at = Instant::now() + Duration::from_secs(2);
     #[cfg(feature = "machine")]
     let mut blanked = false;
+    #[cfg(feature = "machine")]
+    let mut advertised = String::new();
     let mut resumed = false;
     let mut quit = false;
     let mut wait = None;
@@ -307,6 +335,11 @@ fn run(app: &AndroidApp) -> Result<(), String> {
             }
             #[cfg(feature = "machine")]
             {
+                let name = rt.state.discovery_name();
+                if name != advertised {
+                    advertise(app, name);
+                    name.clone_into(&mut advertised);
+                }
                 let dark = focused
                     && rt.state.status.connected
                     && rt.state.feedback_phase().is_none()

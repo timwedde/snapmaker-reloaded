@@ -2,6 +2,15 @@ use super::*;
 use crate::service::{Action, Request, Snapshot};
 
 impl State {
+    #[cfg(all(feature = "machine", target_os = "android"))]
+    pub(crate) fn discovery_name(&self) -> &str {
+        if self.service.endpoint.is_some() {
+            &self.machine_name
+        } else {
+            ""
+        }
+    }
+
     pub fn toggle_remote(&mut self) {
         if self.remote_enabled {
             self.remote_enabled = false;
