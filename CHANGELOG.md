@@ -6,6 +6,9 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Home all axes, set heater targets and dim the enclosure light from Home Assistant’s Moonraker integration.
+- Expose job totals, idle state, host load and memory to Moonraker clients.
+- Report layer progress, estimated filament use, print timing and commanded feedrate to Home Assistant through Moonraker.
 - Inspect individual bed mesh heights on the dashboard by touch or keyboard, including dense grids on smaller screens.
 - Use the dashboard’s Machine tab to home and jog, manage nozzles, filament, heaters and lights, view the bed mesh, and adjust live Z and Auto standby during a print.
 - Review print outcomes, elapsed time and slicer estimates in dashboard history, and reprint unchanged local files.

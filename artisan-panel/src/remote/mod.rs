@@ -4,7 +4,10 @@ mod dashboard;
 mod files;
 mod history;
 mod objects;
+mod scripts;
 mod socket;
+mod system;
+mod telemetry;
 #[cfg(test)]
 mod tests;
 
@@ -124,6 +127,7 @@ fn routes(printer: Printer, key: String) -> Router {
         "printer.info",
         "server.files.roots",
         "printer.objects.list",
+        "printer.gcode.help",
     ] {
         router =
             router.route(
@@ -148,6 +152,11 @@ fn routes(printer: Printer, key: String) -> Router {
         );
     }
     router
+        .route("/printer/gcode/script", post(scripts::post))
+        .route(
+            "/printer/emergency_stop",
+            post(async || scripts::emergency()),
+        )
         .route("/printer/controls", post(controls::apply))
         .route("/printer/mesh", get(controls::mesh))
         .route("/api/version", get(octoprint_version))
@@ -155,6 +164,7 @@ fn routes(printer: Printer, key: String) -> Router {
         .layer(DefaultBodyLimit::max(REQUEST_LIMIT))
         .merge(files::routes())
         .merge(history::routes())
+        .merge(system::routes())
         .route_layer(middleware::from_fn_with_state(api.clone(), authenticate))
         .route("/websocket", get(socket::upgrade))
         .merge(dashboard::routes())
@@ -307,13 +317,16 @@ impl Api {
                 "software_version":s.firmware.as_deref().unwrap_or_default(),"cpu_info":std::env::consts::ARCH})
             }
             "server.files.roots" => json!([{"name":"gcodes","path":"gcodes","permissions":"rw"}]),
+            "printer.gcode.help" => scripts::help(),
             "printer.objects.list" => json!({"objects":objects::NAMES}),
             _ => unreachable!(),
         }
     }
 
     fn query(&self, selection: &objects::Selection) -> Value {
-        let status = objects::read(&self.printer.status.borrow(), selection);
+        // Release the watch lock before host telemetry can touch the OS.
+        let snapshot = self.printer.status.borrow().clone();
+        let status = objects::read(&snapshot, selection);
         json!({"status":status, "eventtime":self.start.elapsed().as_secs_f64()})
     }
 }

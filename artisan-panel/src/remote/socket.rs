@@ -57,6 +57,8 @@ impl Session {
         let mut status = api.printer.status.clone();
         let deadline = sleep(Duration::from_secs(10));
         tokio::pin!(deadline);
+        let mut stats = tokio::time::interval(Duration::from_secs(5));
+        stats.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             let response = tokio::select! {
                 _ = &mut deadline, if !self.authenticated || self.dashboard_token.is_some() => break,
@@ -71,9 +73,14 @@ impl Session {
                     Some(Ok(Message::Ping(_)|Message::Pong(_))) => continue,
                     _ => break,
                 },
+                _ = stats.tick(), if self.selection.contains_key("system_stats") => {
+                    status.mark_changed();
+                    continue;
+                }
                 changed = status.changed(), if !self.selection.is_empty() => {
                     if changed.is_err() { break; }
-                    let next = objects::read(&status.borrow_and_update(),&self.selection);
+                    let snapshot = status.borrow_and_update().clone();
+                    let next = objects::read(&snapshot, &self.selection);
                     objects::delta(&mut self.previous,next).map(|delta| json!({
                         "jsonrpc":"2.0","method":"notify_status_update",
                         "params":[delta, api.start.elapsed().as_secs_f64()]
@@ -162,6 +169,15 @@ impl Session {
             }
             "printer.print.pause" | "printer.print.resume" | "printer.print.cancel" => {
                 api.control(method).await?
+            }
+            "server.history.totals" => super::history::totals(api).await?,
+            "machine.system_info" => super::system::info(),
+            "printer.gcode.help" => super::scripts::help(),
+            "printer.emergency_stop" => return Err(super::scripts::emergency()),
+            "printer.gcode.script" => {
+                let args = serde_json::from_value(params.clone())
+                    .map_err(|_| ApiError::bad_request("Expected a single script parameter"))?;
+                super::scripts::run(api, args).await?
             }
             "server.history.list" => super::history::rpc(api, params).await?,
             "printer.print.start"

@@ -17,6 +17,10 @@ pub const NAMES: &[&str] = &[
     "extruder1",
     "heater_bed",
     "artisan",
+    "idle_timeout",
+    "system_stats",
+    "configfile",
+    "led enclosure",
 ];
 
 pub type Selection = BTreeMap<String, Option<Vec<String>>>;
@@ -57,10 +61,23 @@ pub fn read(snapshot: &Snapshot, selection: &Selection) -> Value {
                 let (state, message) = connection(s);
                 json!({"state":state,"state_message":message})
             }
-            "print_stats" => json!({"filename":snapshot.filename,"state":print_state,
-                "print_duration":s.elapsed,"total_duration":s.elapsed,"message":s.error.as_deref().unwrap_or_default()}),
-            "virtual_sdcard" => json!({"progress":s.progress,"is_active":print_state=="printing",
-                "file_path":(!snapshot.filename.is_empty()).then_some(&snapshot.filename)}),
+            "print_stats" => super::telemetry::print_stats(snapshot, print_state),
+            "virtual_sdcard" => super::telemetry::virtual_sdcard(snapshot, print_state),
+            // HA always queries speed, but listing gcode_move would also
+            // advertise a speed-factor slider the controller cannot implement.
+            "gcode_move" => super::telemetry::gcode_move(snapshot),
+            "idle_timeout" => super::system::idle_timeout(snapshot),
+            "system_stats" => super::system::stats(),
+            "configfile" => json!({"settings":{
+                "extruder":{"min_temp":0,"max_temp":crate::machine::temperature_limit(0,s.whole)},
+                "extruder1":{"min_temp":0,"max_temp":crate::machine::temperature_limit(1,s.whole)},
+                "heater_bed":{"min_temp":0,"max_temp":crate::machine::temperature_limit(2,s.whole)},
+                "led enclosure":{"white_pin":"enclosure"}
+            }}),
+            "led enclosure" => {
+                let level = s.brightness.filter(|_| s.connected && s.has_light);
+                json!({"color_data":level.map(|b|vec![[0.,0.,0.,f64::from(b)/100.]]).unwrap_or_default()})
+            }
             "display_status" => json!({"progress":s.progress,"message":s.error}),
             "pause_resume" => json!({"is_paused":print_state=="paused"}),
             "toolhead" => {

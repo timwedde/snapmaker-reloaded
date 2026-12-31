@@ -20,6 +20,20 @@ pub(super) async fn apply(
     State(api): State<Api>,
     request: Request,
 ) -> Result<Json<Value>, ApiError> {
+    execute(&api, async {
+        Json::<Control>::from_request(request, &api)
+            .await
+            .map(|Json(op)| op)
+            .map_err(|_| ApiError::bad_request("Invalid printer control"))
+    })
+    .await
+    .map(Json)
+}
+
+pub(super) async fn execute(
+    api: &Api,
+    operation: impl Future<Output = Result<Control, ApiError>>,
+) -> Result<Value, ApiError> {
     // Don't wait in line behind another browser gesture or inherit a new
     // print phase while the body is arriving. The hold expires with the reply.
     let issued = Instant::now();
@@ -37,20 +51,16 @@ pub(super) async fn apply(
         }
         snapshot.status.phase
     };
-    let Json(operation) = timeout(
-        Duration::from_secs(2),
-        Json::<Control>::from_request(request, &api),
-    )
-    .await
-    .map_err(|_| ApiError::new(StatusCode::REQUEST_TIMEOUT, "Control request expired"))?
-    .map_err(|_| ApiError::bad_request("Invalid printer control"))?;
+    let operation = timeout(Duration::from_secs(2), operation)
+        .await
+        .map_err(|_| ApiError::new(StatusCode::REQUEST_TIMEOUT, "Control request expired"))??;
     api.request(Action::Control {
         operation,
         issued,
         phase,
     })
     .await?;
-    Ok(Json(json!({"result":"ok"})))
+    Ok(json!("ok"))
 }
 
 #[cfg(test)]
