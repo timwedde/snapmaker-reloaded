@@ -38,6 +38,7 @@ pub enum HoldAction {
     StartPrint,
     PrintAgain,
     StopPrint,
+    Standby,
     CalibrateZ,
     Home,
     DeleteSelected,
@@ -357,6 +358,7 @@ pub enum Selector {
     Light,
     Jog(usize),
     Theme,
+    IdleTimeout,
     StandbyDelay,
 }
 
@@ -393,6 +395,8 @@ pub struct State {
     jogs: VecDeque<Jog>,
     pub print_options: bool,
     pub standby_preview: Option<bool>,
+    pub idle_minutes: u64,
+    idle_deadline: Option<Instant>,
     pub standby_default: bool,
     pub standby_delay: u64,
     print_active: bool,
@@ -586,6 +590,8 @@ impl State {
             jogs: VecDeque::new(),
             print_options: false,
             standby_preview: None,
+            idle_minutes: saved.idle_minutes,
+            idle_deadline: None,
             standby_default: saved.standby_default,
             standby_delay: saved.standby_delay,
             print_active: false,
@@ -644,6 +650,7 @@ impl State {
             s.status.has_light = true;
             s.status.brightness = Some(s.brightness);
             s.status.actual = [24., 24., 23.];
+            s.status.cool_and_idle = true;
         }
         s.browse(false, PathBuf::new());
         s
@@ -867,6 +874,7 @@ impl State {
                 bed_temp: self.bed_temp,
                 jog_speed: self.jog_speed,
                 brightness: self.brightness,
+                idle_minutes: self.idle_minutes,
                 standby_default: self.standby_default,
                 standby_delay: self.standby_delay,
             }))
@@ -891,6 +899,11 @@ impl State {
                 if self.hold_mode && self.jog_configurable() {
                     self.hold_speed = index;
                 }
+            }
+            Selector::IdleTimeout => {
+                self.idle_minutes = settings::IDLE_MINUTES[index];
+                self.idle_deadline = None;
+                self.save_settings();
             }
             Selector::StandbyDelay => {
                 self.standby_delay = settings::STANDBY_DELAYS[index];
@@ -1084,6 +1097,11 @@ impl State {
                         .is_some_and(|t| t > 80);
                     let whole = !limited && self.whole_bed;
                     self.start_job(whole, action == HoldAction::PrintAgain);
+                }
+            }
+            HoldAction::Standby => {
+                if self.can_standby_now() && self.page == 4 && self.settings_cat == 2 {
+                    self.send(Command::EnterStandby);
                 }
             }
             HoldAction::StopPrint => {

@@ -580,6 +580,31 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return root.child(update::screen(s, t, update));
     }
 
+    if s.status.phase == Phase::Idle
+        && let Some(seconds) = s.standby_seconds
+    {
+        // Consume the wake tap here so it cannot activate the underlying controls.
+        return root.child(
+            col()
+                .key("idle-countdown")
+                .w_full()
+                .h_full()
+                .fill(c(0x090a0c))
+                .center()
+                .gap(18.)
+                .child(mono("IDLE · STANDBY IN", 22., 700., WHITE))
+                .child(mono(format!("{seconds} s"), 88., 800., ORANGE))
+                .child(label("Tap anywhere to stay awake", 24., 600., WHITE))
+                .on_press(|_: &mut State, _: &mut Tx| {})
+                .on_pressing_change(|s: &mut State, down, tx: &mut Tx| {
+                    if down {
+                        s.cancel_standby();
+                        tx.instant();
+                    }
+                }),
+        );
+    }
+
     let feedback = s.feedback_phase();
     let phase = feedback.unwrap_or(s.status.phase);
     let body = if matches!(phase, Phase::Standby | Phase::Waking) && s.status.connected {
@@ -637,6 +662,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     root = root.child(body);
 
+    if matches!(phase, Phase::Standby | Phase::Waking)
+        && s.error.is_none()
+        && s.status.error.is_none()
+    {
+        return root;
+    }
     if let Some(osk) = keyboard::keyboard(s, t) {
         root = root
             .child(

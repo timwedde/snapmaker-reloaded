@@ -50,6 +50,7 @@ fn runtime(state: State) -> Runtime<State> {
 }
 
 fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>, sliding: bool) -> InputStatus {
+    rt.state.idle_input();
     if let InputEvent::KeyEvent(key) = event
         && key.key_code() == android_activity::input::Keycode::Back
     {
@@ -167,6 +168,7 @@ fn can_warm(s: &State) -> bool {
     }
     s.status.ready()
         && s.status.phase == crate::machine::Phase::Idle
+        && s.standby_seconds.is_none()
         && s.calibration_page.is_none()
         && !s.batch_mode
         && s.hold.is_none()

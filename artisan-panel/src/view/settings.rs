@@ -65,13 +65,13 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             format!("XY {} · Z {} mm/s", s.jog_speed[0], s.jog_speed[1]),
         ),
         (
-            "Auto standby",
+            "Standby",
             BLUE,
-            format!(
-                "{} · {} s countdown",
-                if s.standby_default { "On" } else { "Off" },
-                s.standby_delay
-            ),
+            if s.idle_minutes == 0 {
+                "Idle timeout off".into()
+            } else {
+                format!("After {} min idle", s.idle_minutes)
+            },
         ),
         ("System", 0xf4f4f0, "Boot & firmware".into()),
     ];
@@ -121,6 +121,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
     }
 
     let mut rows = col()
+        .key(format!("settings-rows-{}", s.settings_cat))
         .size(right_w, h)
         .gap(12.)
         .scroll(ScrollSpec::default());
@@ -174,7 +175,19 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             }
         }
         2 => {
+            let heading = |title| mono(title, 16., 700., t.dim);
+            let ready = s.can_standby_now();
             rows = rows
+                .child(heading("WHEN IDLE"))
+                .child(setting_row(
+                    t,
+                    right_w,
+                    "Idle timeout",
+                    "Minutes without activity",
+                    false,
+                    selector(s, t, Selector::IdleTimeout),
+                ))
+                .child(heading("AFTER PRINTING"))
                 .child(tap(
                     setting_row(
                         t,
@@ -187,13 +200,30 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     "standby-default",
                     State::toggle_standby_default,
                 ))
+                .child(heading("AUTOMATIC STANDBY"))
                 .child(setting_row(
                     t,
                     right_w,
                     "Countdown",
-                    "Starts after cooldown",
+                    "For idle and after printing",
                     false,
                     selector(s, t, Selector::StandbyDelay),
+                ))
+                .child(spacer())
+                .child(hold_key(
+                    s,
+                    t,
+                    "standby-now",
+                    HoldAction::Standby,
+                    "HOLD TO ACT",
+                    "Standby now",
+                    (!ready && !s.hold_completed(HoldAction::Standby)).then(|| {
+                        "Requires an idle printer, heaters off and all zones at 45 °C or below".into()
+                    }),
+                    right_w,
+                    132.,
+                    KeyStyle::Dark,
+                    ready,
                 ));
         }
         _ => {

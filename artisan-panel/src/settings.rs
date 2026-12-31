@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub const IDLE_MINUTES: [u64; 5] = [0, 5, 15, 30, 60];
 pub const STANDBY_DELAYS: [u64; 5] = [15, 30, 60, 120, 300];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,6 +15,7 @@ pub struct Saved {
     pub grid: usize,
     pub bed_temp: u16,
     pub jog_speed: [u16; 2],
+    pub idle_minutes: u64,
     pub standby_default: bool,
     pub standby_delay: u64,
     pub brightness: u8,
@@ -28,6 +30,7 @@ impl Default for Saved {
             bed_temp: 70,
             jog_speed: [120, 40],
             brightness: 100,
+            idle_minutes: 0,
             standby_default: false,
             standby_delay: 30,
         }
@@ -111,6 +114,13 @@ pub fn load_from(path: &Path) -> Saved {
                     out.jog_speed[1] = s;
                 }
             }
+            "idle_minutes" => {
+                if let Ok(minutes) = v.parse()
+                    && IDLE_MINUTES.contains(&minutes)
+                {
+                    out.idle_minutes = minutes;
+                }
+            }
             "standby_default" => out.standby_default = v == "true",
             "standby_delay" => {
                 if let Ok(seconds) = v.parse()
@@ -143,7 +153,7 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
         .take(36)
         .collect();
     let body = format!(
-        "dark={}\nmachine_name={}\ngrid={}\nbed_temp={}\njog_speed_xy={}\njog_speed_z={}\nbrightness={}\nstandby_default={}\nstandby_delay={}\n",
+        "dark={}\nmachine_name={}\ngrid={}\nbed_temp={}\njog_speed_xy={}\njog_speed_z={}\nbrightness={}\nstandby_default={}\nstandby_delay={}\nidle_minutes={}\n",
         saved.dark,
         clean_name.trim(),
         saved.grid,
@@ -153,6 +163,7 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
         saved.brightness,
         saved.standby_default,
         saved.standby_delay,
+        saved.idle_minutes,
     );
     let tmp = path.with_extension("conf.tmp");
     let mut file = fs::File::create(&tmp)?;

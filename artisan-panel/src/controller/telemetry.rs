@@ -110,7 +110,7 @@ impl Session<'_> {
         {
             return Err("Bed zone targets disagree".into());
         }
-        self.status.cool_and_idle = self.status.phase == Complete
+        self.status.cool_and_idle = matches!(self.status.phase, Idle | Complete)
             && nozzles_off
             && self.status.targets[2] == 0
             && self

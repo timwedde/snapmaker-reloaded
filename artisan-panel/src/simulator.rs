@@ -154,7 +154,7 @@ impl Simulation {
                 s.phase = Heating;
                 self.schedule(1200)
             }
-            EnterStandby if s.phase == Complete && s.cool_and_idle => {
+            EnterStandby if matches!(s.phase, Idle | Complete) && s.cool_and_idle => {
                 s.phase = Standby;
                 self.next = None;
             }
@@ -201,6 +201,12 @@ impl Simulation {
                 self.next = None;
             }
             ClearError => s.error = None,
+        }
+        Self::update_idle(s);
+    }
+    fn update_idle(s: &mut Status) {
+        if s.phase == Idle {
+            s.cool_and_idle = s.targets == [0; 3] && s.actual.iter().all(|t| *t <= 45.);
         }
     }
     pub fn tick(&mut self, s: &mut Status, tx: &mut rune::Tx) -> bool {
@@ -290,6 +296,7 @@ impl Simulation {
             }
             _ => s.busy = false,
         }
+        Self::update_idle(s);
         if let Some(at) = self.next {
             tx.wake_after(at.saturating_duration_since(Instant::now()));
         }

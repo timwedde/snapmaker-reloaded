@@ -4,13 +4,13 @@ const REPLACING: u8 = 13;
 
 impl Session<'_> {
     pub(super) fn enter_standby(&mut self) -> Result<(), String> {
-        if self.status.phase != Complete
+        if !matches!(self.status.phase, Idle | Complete)
             || self.job.is_some()
             || self.pending.is_some()
             || self.status.error.is_some()
             || self.uncertain
         {
-            return Err("Standby requires a successfully completed print".into());
+            return Err("Standby requires an idle printer or a completed print".into());
         }
         self.require_state(0)?;
         self.verify_faults()?;
