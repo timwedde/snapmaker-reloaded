@@ -69,26 +69,11 @@ pub fn save(saved: &Saved) -> std::io::Result<()> {
     save_to(&path(), saved)
 }
 
-/// Four independent short words and a three-digit suffix give 51.3 bits.
+// Home Assistant's Moonraker integration requires exactly 32 alphanumeric characters.
 pub fn new_remote_key() -> Result<String, getrandom::Error> {
-    fn draw(limit: u32) -> Result<usize, getrandom::Error> {
-        // Reject the incomplete final range to keep every choice equiprobable.
-        loop {
-            let value = getrandom::u32()?;
-            if value < u32::MAX - u32::MAX % limit {
-                return Ok((value % limit) as usize);
-            }
-        }
-    }
-
-    let words: Vec<_> = include_str!("../assets/eff-short-words.txt")
-        .lines()
-        .collect();
-    let mut parts = [""; 4];
-    for part in &mut parts {
-        *part = words[draw(words.len() as u32)?];
-    }
-    Ok(format!("{}-{:03}", parts.join("-"), draw(1000)?))
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes)?;
+    Ok(hex::encode(bytes))
 }
 
 pub fn load_from(path: &Path) -> Saved {
@@ -216,7 +201,9 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
 fn remote_access_requires_a_valid_persisted_key() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.conf");
-    for remote_key in [new_remote_key().unwrap(), "0123456789abcdef".repeat(2)] {
+    let generated = new_remote_key().unwrap();
+    assert!(generated.len() == 32 && generated.bytes().all(|b| b.is_ascii_hexdigit()));
+    for remote_key in [generated, "one-two-three-four-123".into()] {
         let settings = Saved {
             remote_enabled: true,
             remote_key,

@@ -54,7 +54,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 ### Changed
 
 - Artisan Panel builds now use Node.js and npm to bundle the dashboard into the simulator and APK.
-- Generate shorter Moonraker API keys using four short words and three digits. Existing keys stay valid until regenerated.
+- Generate 32-character hexadecimal API keys for Home Assistant’s Moonraker integration. Existing keys stay valid until regenerated.
 - Shortened the Standby now button’s prompt to “Hold”.
 - Simplified Standby settings to match the other settings pages.
 - Print options glide into the preview. Tap or drag the Auto standby switch to select on release, and tap the animated standby indicator to cancel.
