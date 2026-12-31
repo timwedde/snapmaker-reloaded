@@ -90,11 +90,11 @@
       <h2>Files</h2>
       {#if content}<span class="label">{bytes(content.disk_usage.free)} free</span>{/if}
     </div>
-    <div class="row">
+    <div class="row toolbar">
       <button class="square" title="Refresh files" aria-label="Refresh files" disabled={busy} onclick={() => refresh(folder)}>
         <Icon name="refresh"/>
       </button>
-      <button class="accent" disabled={busy} onclick={() => picker.click()}><Icon name="upload"/>Upload</button>
+      <button class="accent upload" disabled={busy} onclick={() => picker.click()}><Icon name="upload"/>Upload</button>
       <input hidden type="file" accept=".gcode,.gco" multiple bind:this={picker} onchange={() => upload(picker.files)}/>
     </div>
   </div>
@@ -157,15 +157,16 @@
   .library{margin-top:27px;border-top:1.5px solid var(--seam);padding-top:21px}
   .title{gap:15px;align-items:baseline}
   .title .label{color:var(--dim)}
+  .toolbar button,.upload{min-height:50px}
   nav{flex-wrap:wrap}
   .link{min-height:36px;padding:4px 8px;border-radius:8px;box-shadow:none;background:none;border:0;text-align:left;overflow-wrap:anywhere}
   .link:hover:not(:disabled){background:var(--well)}
   .link:active:not(:disabled),.link:disabled{transform:none;box-shadow:none;background:none}
   .files{display:grid;grid-template-columns:repeat(auto-fill, minmax(min(204px, 100%),1fr));gap:16px}
-  .tile,.drop{display:flex;flex-direction:column;align-items:stretch;gap:7px;min-width:0;border-radius:16px;text-align:left}
+  .tile,.drop{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0;border-radius:16px;text-align:left}
   .tile{padding:12px;border:1.5px solid var(--key-border);box-shadow:0 5px 0 var(--key-edge),inset 0 1.5px 0 var(--key-hi)}
-  .tile-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
-  .tile .label{color:var(--dim);font-size:12px;gap:4px}
+  .tile-name{font-weight:750;letter-spacing:-.025em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+  .tile .label{color:var(--dim);font-size:11px;letter-spacing:.04em;gap:6px;white-space:nowrap}
   .preview,.folder{height:120px;border-radius:10px;overflow:hidden}
   .preview{background:var(--tile-thumb);padding:5px}
   .folder{display:grid;place-items:center;background:var(--well);color:var(--dim)}

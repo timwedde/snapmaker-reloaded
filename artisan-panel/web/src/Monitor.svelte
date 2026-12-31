@@ -1,15 +1,16 @@
 <script lang="ts">
   import { basename, duration, type Panel, type Status } from './api'
+  import HoldKey from './HoldKey.svelte'
   import Icon from './Icon.svelte'
-  import Modal from './Modal.svelte'
   import Printer from './Printer.svelte'
   import Temperatures from './Temperatures.svelte'
   import Thumbnail from './Thumbnail.svelte'
 
-  let { panel, status, connected, tune }: { panel: Panel; status: Status; connected: boolean; tune: () => void } = $props()
+  let { panel, status, connected, tune, openFilament }: {
+    panel: Panel; status: Status; connected: boolean; tune: () => void; openFilament?: () => void
+  } = $props()
   let busy = $state('')
   let issue = $state('')
-  let stopping = $state('')
   const job = $derived(status.print_stats)
   const active = $derived(['printing','paused'].includes(job.state))
   const paused = $derived(job.state==='paused')
@@ -20,9 +21,6 @@
   const unavailable = $derived(status.webhooks.state !== 'ready')
   const phase: Record<string,string> = { paused: 'Paused', printing: 'Printing', complete:'Complete', cancelled:'Stopped', error:'Print failed' }
   const enabled = $derived(connected && !busy && !status.artisan.busy)
-  $effect(() => {
-    if (!connected || !active || stopping !== job.filename) stopping = ''
-  })
 
   async function command(action: string) {
     if (!enabled) return
@@ -32,7 +30,7 @@
       await panel.request('/printer/print/' + action, 'POST')
     } catch (error) {
       issue = error instanceof Error ? error.message : 'Command failed'
-    } finally { stopping = busy = '' }
+    } finally { busy = '' }
   }
 </script>
 
@@ -79,13 +77,36 @@
       {/if}
     </div>
     {#if active}
-      <div class="row controls">
-        <button class="dark" disabled={!enabled || unavailable} onclick={() => command(paused?'resume':'pause')}>
-          <Icon name={paused?'play':'pause'}/>
-          {busy==='pause'?'Pausing…':busy==='resume'?'Resuming…':paused?'Resume':'Pause'}
+      <div class="controls" role="group" aria-label="Print controls">
+        <button class="dark deck-key" disabled={!enabled || unavailable} onclick={() => command(paused?'resume':'pause')}>
+          <span class="deck-top">
+            <span class="dot" style:background={paused ? 'var(--blue)' : 'var(--orange)'} aria-hidden="true"></span>
+            <span class="label deck-tag">{busy==='pause'?'PAUSING':busy==='resume'?'RESUMING':paused?'PAUSED':'LIVE'}</span>
+          </span>
+          <span class="deck-bottom">
+            <strong class="deck-label">{busy==='pause'?'Pausing…':busy==='resume'?'Resuming…':paused?'Resume':'Pause'}</strong>
+            <span class="deck-sub">{paused?'Continue print':'Hold job'}</span>
+          </span>
         </button>
-        <button onclick={tune}>Tune</button>
-        <button class="danger" disabled={!enabled} onclick={() => stopping=job.filename}><Icon name="stop"/>Stop</button>
+        <button class="deck-key" onclick={tune}>
+          <span class="deck-top">
+            <span class="label deck-tag muted-dark">CALIBRATE</span>
+          </span>
+          <span class="deck-bottom">
+            <strong class="deck-label">Tune</strong>
+            <span class="deck-sub">Live Z &amp; move</span>
+          </span>
+        </button>
+        <HoldKey
+          variant="stop"
+          tag="HOLD"
+          label="Stop"
+          sub="Cancel print"
+          busy={busy==='cancel'}
+          busyTag="STOPPING…"
+          disabled={!enabled}
+          onconfirm={() => command('cancel')}
+        />
       </div>
     {/if}
   </section>
@@ -95,14 +116,6 @@
   <div class="notice row spread" role="alert">{issue || job.message}
     {#if issue}<button class="square" aria-label="Dismiss error" onclick={() => issue=''}><Icon name="close"/></button>{/if}
   </div>
-{/if}
-{#if stopping}
-  <Modal title="Stop print?" close={() => stopping=''} locked={!!busy}>
-    <p>Stop <b>{basename(stopping)}</b>? The print cannot be resumed.</p>
-    <button class="destructive" disabled={!enabled} onclick={() => command('cancel')}>
-      <Icon name="stop"/>{busy?'Stopping…':'Stop print'}
-    </button>
-  </Modal>
 {/if}
 
 <style>
@@ -119,9 +132,15 @@
   small{font-size:.55em;margin-left:.15em}
   .times{display:flex;gap:24px}
   .times strong{display:block;font:700 16px var(--mono);margin-top:5px}
-  .controls button{flex:1;padding-inline:5px}
-  .controls :global(svg){fill:currentColor}
+  .controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;align-items:stretch}
+  .deck-key{min-height:92px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;gap:10px}
+  .deck-top{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px}
+  .deck-tag{font-size:11px;letter-spacing:.06em;opacity:.78}
+  .muted-dark{color:var(--dim);opacity:1}
+  .deck-bottom{display:flex;flex-direction:column;gap:2px}
+  .deck-label{font-size:19px;font-weight:750;letter-spacing:-.03em;line-height:1.08}
+  .deck-sub{font-size:12px;font-weight:500;opacity:.72;line-height:1.2}
   @media(max-width:850px){.dashboard{grid-template-columns:1fr}.model{height:190px}.job-info{grid-template-columns:38% 1fr}.percent{font-size:50px}}
-  @media(max-width:520px){.job-info{grid-template-columns:34% 1fr;gap:4%}.model{height:155px}.times{gap:12px}.times strong{font-size:13px}.job p{font-size:14px}.percent{font-size:40px}.job-info h2:not(.idle){font-size:18px}.job-info .stack{gap:8px}}
+  @media(max-width:520px){.job-info{grid-template-columns:34% 1fr;gap:4%}.model{height:155px}.times{gap:12px}.times strong{font-size:13px}.job p{font-size:14px}.percent{font-size:40px}.job-info h2:not(.idle){font-size:18px}.job-info .stack{gap:8px}.controls{gap:8px}.deck-key{min-height:84px;padding:10px 10px}.deck-label{font-size:16px}.deck-sub{font-size:11px}}
   @media(max-width:375px){.times{flex-wrap:wrap;gap:4px 10px}.job .label{font-size:10px}}
 </style>

@@ -331,6 +331,57 @@ i.error { background: var(--red); border-radius: 2px; }
   border-radius: 50%;
   flex: none;
 }
+.ring {
+  display: inline-block;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  opacity: 0.42;
+  flex-shrink: 0;
+}
+.setting-row {
+  min-height: 84px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: var(--key);
+  border: 1.5px solid var(--key-border);
+  box-shadow: 0 4px 0 var(--key-edge), inset 0 1.5px 0 var(--key-hi);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+  width: 100%;
+}
+.switch-pill {
+  width: 76px;
+  height: 40px;
+  border-radius: 20px;
+  border: 2px solid var(--seam);
+  background: var(--well);
+  padding: 4px;
+  position: relative;
+  flex-shrink: 0;
+  transition: background-color 210ms var(--ease), border-color 210ms var(--ease);
+}
+.switch-pill::after {
+  content: '';
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 210ms var(--ease-snap);
+}
+[aria-checked="true"] .switch-pill {
+  background: var(--green);
+  border-color: var(--green-border);
+}
+[aria-checked="true"] .switch-pill::after {
+  transform: translateX(36px);
+}
 
 /* Shell header & pairing */
 header { margin-bottom: 22px; }

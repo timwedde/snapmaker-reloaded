@@ -3,24 +3,26 @@
   import { Panel, type Status } from './api'
   import Icon from './Icon.svelte'
   import Printer from './Printer.svelte'
-  import Modal from './Modal.svelte'
   import Monitor from './Monitor.svelte'
   import Library from './Library.svelte'
+  import Filament from './Filament.svelte'
+  import Move from './Move.svelte'
   import History from './History.svelte'
-  import Machine from './Machine.svelte'
+  import Settings from './Settings.svelte'
 
   const tabs = [
-    { name: 'Dashboard', dot: 'var(--orange)' },
-    { name: 'Machine', dot: 'var(--blue)' },
+    { name: 'Files', dot: 'var(--orange)' },
+    { name: 'Filament', dot: 'var(--orange)' },
+    { name: 'Move', dot: 'var(--blue)' },
     { name: 'History', dot: 'var(--green)' },
+    { name: 'Settings', dot: '#f4f4f0' },
   ] as const
   type Tab = typeof tabs[number]['name']
-  let tab = $state<Tab>('Dashboard')
+  let tab = $state<Tab>('Files')
   function openTab(next: Tab) {
     tab = next
     window.scrollTo({top:0})
   }
-
 
   const storage = 'artisan-key'
   let key = $state('')
@@ -33,17 +35,16 @@
   let pending = $state(false)
   let connected = $state(false)
   let message = $state('')
-  let confirmForget = $state(false)
   let storageWarning = $state(false)
   let revision = $state(0)
 
   function forget(reason = '') {
     panel?.close()
     panel = undefined
-    restoring = connected = pending = confirmForget = false
+    restoring = connected = pending = false
     status = undefined
     name = 'Artisan Panel'
-    tab = 'Dashboard'
+    tab = 'Files'
     key = ''
     hidden = true
     remember = false
@@ -100,6 +101,7 @@
       failed()
     }
   }
+
   onMount(() => {
     // Snapmaker installs its fetch hook just after the page load event.
     const probe = new AbortController()
@@ -148,27 +150,24 @@
         </button>
       {/each}
     </nav>
-    <div class="row">
+    <div class="row status">
       <span class="label connection"><i class={{live:connected}}></i>{connected ? 'Live' : 'Offline'}</span>
-      <button class="square" title="Forget printer" aria-label="Forget printer" onclick={() => confirmForget=true}><Icon name="logout"/></button>
     </div>
   </header>
   {#if message}<p class="notice" role="status">{message}</p>{/if}
   {#if storageWarning}<p class="notice">Browser storage unavailable. The key may need to be entered again.</p>{/if}
-  <div hidden={tab!=='Dashboard'}>
-    <Monitor {panel} {status} {connected} tune={() => openTab('Machine')}/>
-    <Library {panel} {status} {connected} {revision} visible={tab==='Dashboard'}/>
+  <div hidden={tab!=='Files'}>
+    <Monitor {panel} {status} {connected} tune={() => openTab('Move')} openFilament={() => openTab('Filament')}/>
+    <Library {panel} {status} {connected} {revision} visible={tab==='Files'}/>
   </div>
-  {#if tab==='Machine'}
-    <Machine {panel} {status} {connected} dashboard={() => openTab('Dashboard')}/>
+  {#if tab==='Filament'}
+    <Filament {panel} {status} {connected} openMove={() => openTab('Move')}/>
+  {:else if tab==='Move'}
+    <Move {panel} {status} {connected} openFiles={() => openTab('Files')}/>
   {:else if tab==='History'}
-    <History {panel} {status} {connected} dashboard={() => openTab('Dashboard')}/>
-  {/if}
-  {#if confirmForget}
-    <Modal title="Forget printer?" close={() => confirmForget=false}>
-      <p>{automatic ? 'Disconnect this session. Orca will reconnect on reload using its saved key.' : 'Remove the API key from this browser. The printer will keep running.'}</p>
-      <button class="dark" onclick={() => forget()}>Forget printer</button>
-    </Modal>
+    <History {panel} {status} {connected} dashboard={() => openTab('Files')}/>
+  {:else if tab==='Settings'}
+    <Settings {panel} {status} {connected} {name} {automatic} forget={() => forget()}/>
   {/if}
 {:else if restoring}
   <div class="center restoring">
@@ -208,10 +207,10 @@
 {/if}
 
 <style>
-  header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
-  header>div:last-child{justify-self:end}
-  nav{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-  nav button{min-height:48px;padding:0 16px;justify-content:space-between;font-size:15px}
+  header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
+  header .status{justify-self:end}
+  nav{display:grid;grid-template-columns:repeat(5,auto);gap:10px}
+  nav button{min-height:48px;padding:0 16px;justify-content:space-between;font-size:15px;white-space:nowrap}
   nav [aria-current]{
     background:var(--pressed-bg);
     color:var(--pressed-ink);
@@ -220,10 +219,14 @@
     box-shadow:0 2px 0 var(--pressed-edge),inset 0 2px 4px rgba(0,0,0,0.22);
   }
   nav [aria-current] .dot{background:var(--dock-dot)}
-  @media(max-width:850px){
+  @media(max-width:900px){
     header{grid-template-columns:1fr auto;row-gap:14px}
-    nav{grid-row:2;grid-column:span 2;gap:8px}
-    nav button{padding:0 12px}
+    nav{grid-row:2;grid-column:span 2;grid-template-columns:repeat(5,1fr);gap:8px}
+    nav button{padding:0 10px;font-size:14px}
+  }
+  @media(max-width:540px){
+    nav{display:flex;flex-wrap:wrap;gap:8px}
+    nav button{flex:1 1 auto;min-width:calc(33.333% - 6px);padding:0 12px}
   }
   /* Fast restores go straight from the chassis background to the dashboard. */
   .restoring { animation: show 0s 800ms backwards }

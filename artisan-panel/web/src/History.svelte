@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { basename, duration, type Details, type Panel, type Status } from './api'
+  import HoldKey from './HoldKey.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Thumbnail from './Thumbnail.svelte'
@@ -132,7 +133,15 @@
     <strong class="name">{selected.filename}</strong>
     <p>Make sure the bed is clear and the correct filament is loaded. Heating will start automatically.</p>
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
-    <button class="accent" disabled={!ready || starting} onclick={reprint}><Icon name="play"/>{starting?'Starting…':'Start reprint'}</button>
+    <HoldKey
+      variant="orange"
+      tag="HOLD TO PRINT"
+      label="Print again"
+      disabled={!ready || starting}
+      busy={starting}
+      busyTag="STARTING…"
+      onconfirm={reprint}
+    />
   </Modal>
 {/if}
 
