@@ -8,6 +8,9 @@ mod metadata;
 mod plate;
 pub use plate::review;
 
+/// Serialize the panel’s check-and-rename operations with remote publication.
+pub static LIBRARY_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub name: String,
