@@ -69,6 +69,7 @@ impl State {
         };
         Snapshot {
             status: self.status.clone(),
+            idle_minutes: self.idle_minutes,
             usb: !filename.is_empty() && self.usb,
             estimated_time: if filename.is_empty() {
                 None
@@ -86,6 +87,7 @@ impl State {
         if let Some(endpoint) = &self.service.endpoint {
             let previous = endpoint.status.borrow();
             if previous.status == self.status
+                && previous.idle_minutes == self.idle_minutes
                 && previous.name == self.machine_name
                 && previous.auto_standby == self.auto_standby
                 && previous.controls_ready == self.controls_ready()

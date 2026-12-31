@@ -36,6 +36,8 @@ pub(crate) struct Session<'a> {
     pending: Option<print::Action>,
     running: Option<Instant>,
     elapsed: Duration,
+    job_started: Option<Instant>,
+    feedrate_at: Option<Instant>,
     stop_requested: bool,
     next_poll: Instant,
     pub(crate) refresh_mesh: bool,
@@ -132,6 +134,8 @@ fn connect<'a>(
         pending: None,
         running: None,
         elapsed: Duration::ZERO,
+        job_started: None,
+        feedrate_at: None,
         stop_requested: false,
         next_poll: Instant::now(),
         refresh_mesh: false,
@@ -153,6 +157,9 @@ fn connect<'a>(
         "Idle controller, head {}, bed {}, temperatures {:?}, targets {:?}, offsets {:?}",
         s.head, s.bed, s.status.actual, s.status.targets, s.status.offsets
     ));
+    // AC:A2 is optional. Its asynchronous subscription ACK is not a
+    // motion confirmation and must never gate startup.
+    let _ = s.link.send(1, 0, &[0xac, 0xa2, 244, 1]);
     s.status.connected = true;
     Ok(s)
 }
@@ -332,6 +339,14 @@ impl Session<'_> {
                 }
             }
             (true, 0xac, 0xa0) => self.progress(&f.data),
+            (true, 0xac, 0xa2) => {
+                if let [0, lo, hi] = f.data[..]
+                    && self.status.phase == Printing
+                {
+                    self.status.feedrate = Some(u16::from_le_bytes([lo, hi]));
+                    self.feedrate_at = Some(Instant::now());
+                }
+            }
             (true, 0xa0, 0xa1) if self.probe_seq == Some(f.seq) => self.enqueue(f)?,
             (true, _, _) => return Ok(Some(f)),
             (false, 0xac, 2) => self.pull(&f)?,
@@ -676,6 +691,7 @@ impl Session<'_> {
                     && self.job.is_none() =>
             {
                 self.status.phase = Idle;
+                self.status.progress = 0.;
                 // A job may have changed leveling data via G-code.
                 self.status.saved_mesh = None;
                 self.refresh_mesh = true;

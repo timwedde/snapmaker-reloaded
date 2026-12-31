@@ -6,22 +6,31 @@ use std::thread;
 
 struct Block {
     bytes: Vec<u8>,
-    lengths: Vec<u16>,
+    commands: Vec<(u16, usage::Event)>,
+    layers: Vec<(u32, u32)>,
     meta: metadata::Parser,
 }
 
 fn validate(raw: &[u8]) -> Result<Block, String> {
     let mut bytes = Vec::with_capacity(raw.len().min(BLOCK));
-    let mut lengths = Vec::with_capacity(raw.len().min(BLOCK) / 24);
+    let mut layers = Vec::new();
+    let mut commands = Vec::with_capacity(raw.len().min(BLOCK) / 24);
     let mut meta = metadata::Parser::for_print();
-    scan(raw, &mut meta, |command| {
+    scan_rows(raw, &mut meta, |line, command, active| {
+        if !active {
+            if let Some(layer) = usage::layer(line) {
+                layers.push((commands.len() as u32, layer));
+            }
+            return;
+        }
         bytes.extend_from_slice(command.as_bytes());
         bytes.push(b'\n');
-        lengths.push((command.len() + 1) as u16);
+        commands.push(((command.len() + 1) as u16, usage::command(command)));
     })?;
     Ok(Block {
         bytes,
-        lengths,
+        commands,
+        layers,
         meta,
     })
 }
@@ -33,6 +42,7 @@ pub(super) fn open(path: &Path, cache: &Path, cancelled: &AtomicBool) -> Result<
     }
     let initial = revision(&before);
     let mut file = tempfile::tempfile_in(cache).map_err(error)?;
+    let mut usage = usage::Index::default();
     let mut offsets = Vec::new();
     let mut lines = 0u32;
     let mut offset = 0u64;
@@ -87,7 +97,11 @@ pub(super) fn open(path: &Path, cache: &Path, cancelled: &AtomicBool) -> Result<
             }
             let block = block?;
             meta.merge(block.meta)?;
-            for len in block.lengths {
+            for (position, layer) in block.layers {
+                usage.marker(lines.saturating_add(position), layer);
+            }
+            for (len, event) in block.commands {
+                usage.observe(lines, event);
                 if lines.is_multiple_of(STRIDE) {
                     offsets.push(offset);
                 }
@@ -100,12 +114,14 @@ pub(super) fn open(path: &Path, cache: &Path, cancelled: &AtomicBool) -> Result<
     })?;
     let mut info = meta.finish(name)?;
     info.revision = initial;
+    info.layers = info.layers.or_else(|| usage.total_layers());
     file.rewind().map_err(error)?;
     Ok(Job {
         info,
         md5,
         lines,
         offsets,
+        usage,
         reader: BufReader::with_capacity(65536, file),
         cursor: 0,
     })

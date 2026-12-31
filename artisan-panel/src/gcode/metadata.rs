@@ -34,6 +34,7 @@ impl Parser {
         self.info.nozzle = self.info.nozzle.max(other.info.nozzle);
         self.info.nozzle_right = self.info.nozzle_right.max(other.info.nozzle_right);
         self.info.dual |= other.info.dual;
+        self.info.layers = self.info.layers.max(other.info.layers);
         self.info.bed = self.info.bed.max(other.info.bed);
         Ok(())
     }
@@ -135,15 +136,32 @@ impl Parser {
                 "bed temperature" | "build_plate_temperature(°c)" => {
                     peak(&mut self.info.bed, value)
                 }
+                "layer_count" | "total layer number" | "total layers count" => {
+                    self.info.layers = value.parse().ok()
+                }
                 _ if self.preparing => {}
+                "max_z_height" | "maxz" | "object_height" => {
+                    self.info.object_height = height(value)
+                }
+                "layer_height" => self.info.layer_height = height(value),
+                "initial_layer_print_height" | "first_layer_height" => {
+                    self.info.first_layer_height = height(value)
+                }
+                "filament used [mm]" | "total filament used [mm]" => {
+                    self.info.filament_total = sum(value)
+                }
+                "filament used [m]" => self.info.filament_total = length_mm(value, 1000.),
+                "filament used" if value.ends_with('m') => {
+                    let scale = if value.ends_with("mm") { 1. } else { 1000. };
+                    self.info.filament_total = length_mm(value, scale);
+                }
                 "time"
                 | "estimated_time(s)"
                 | "estimated print time"
                 | "estimated printing time (normal mode)" => self.info.seconds = duration(value),
-                "layer_count" | "total layer number" => self.info.layers = value.parse().ok(),
-                "material_weight(g)" | "total filament used [g]" => self.info.grams = grams(value),
+                "material_weight(g)" | "total filament used [g]" => self.info.grams = sum(value),
                 "filament used [g]" => {
-                    self.filament = grams(value);
+                    self.filament = sum(value);
                     if value.len() <= 256 && self.filament.is_some() {
                         self.usage = value
                             .split([',', ';'])
@@ -233,7 +251,27 @@ fn target(slot: &mut Option<u16>, command: &str) {
     }
 }
 
-fn grams(value: &str) -> Option<f32> {
+fn height(value: &str) -> Option<f32> {
+    value
+        .parse::<f32>()
+        .ok()
+        .filter(|n| n.is_finite() && *n > 0.)
+}
+
+fn length_mm(value: &str, scale: f32) -> Option<f32> {
+    value.split([',', ';']).try_fold(0f32, |total, part| {
+        let length = part
+            .trim()
+            .trim_end_matches('m')
+            .trim()
+            .parse::<f32>()
+            .ok()?;
+        let mm = total + length * scale;
+        (length >= 0. && mm.is_finite()).then_some(mm)
+    })
+}
+
+fn sum(value: &str) -> Option<f32> {
     value.split([',', ';']).try_fold(0.0, |sum, s| {
         let n = s.trim().parse::<f32>().ok()?;
         (n >= 0.0 && (sum + n).is_finite()).then_some(sum + n)

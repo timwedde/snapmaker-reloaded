@@ -93,6 +93,11 @@ pub struct Status {
     pub offsets: [f32; 2],
     pub whole: bool,
     pub elapsed: u32,
+    pub total_elapsed: u32,
+    pub filament_used: Option<f32>,
+    pub current_layer: Option<u32>,
+    pub total_layers: Option<u32>,
+    pub feedrate: Option<u16>,
     pub progress: f32, // fraction 0..1
     pub grid: usize,
     pub points: Vec<usize>, // 0-based row-major

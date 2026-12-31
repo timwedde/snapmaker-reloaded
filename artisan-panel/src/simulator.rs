@@ -63,6 +63,7 @@ pub fn example(i: usize, display_name: &str) -> Info {
 pub struct Simulation {
     next: Option<Instant>,
     duration: u32,
+    filament_total: Option<f32>,
 }
 impl Simulation {
     fn schedule(&mut self, ms: u64) {
@@ -146,6 +147,11 @@ impl Simulation {
                 }
                 s.whole = whole;
                 s.elapsed = 0;
+                s.total_elapsed = 0;
+                self.filament_total = i.filament_total;
+                s.filament_used = i.filament_total.map(|_| 0.);
+                s.total_layers = i.layers;
+                s.current_layer = None;
                 s.progress = 0.;
                 self.duration = i.seconds.unwrap_or(3600).max(1);
                 s.targets = [0, 0, i.bed.unwrap_or(60)];
@@ -201,6 +207,7 @@ impl Simulation {
             Save | Cancel | Finish => {
                 s.pending_mesh = None;
                 s.phase = Idle;
+                s.progress = 0.;
                 s.busy = false;
                 self.next = None;
             }
@@ -234,6 +241,11 @@ impl Simulation {
             Printing => {
                 s.elapsed = (s.elapsed + self.duration.div_ceil(90)).min(self.duration);
                 s.progress = s.elapsed as f32 / self.duration as f32;
+                s.total_elapsed = s.elapsed;
+                s.filament_used = self.filament_total.map(|total| total * s.progress);
+                s.current_layer = s
+                    .total_layers
+                    .map(|layers| ((layers as f32 * s.progress).ceil() as u32).min(layers));
                 if s.elapsed >= self.duration {
                     s.phase = Complete;
                     s.targets = [0; 3];

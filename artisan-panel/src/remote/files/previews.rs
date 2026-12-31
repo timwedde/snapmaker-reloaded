@@ -75,7 +75,9 @@ pub(super) async fn get_preview(api: &Api, filename: String) -> Result<Arc<Previ
         let metadata = json!({
             "filename": filename, "size": info.revision.0,
             "modified": timestamp(info.revision.1),
-            "estimated_time": info.seconds, "filament_weight_total": info.grams,
+            "estimated_time": info.seconds.unwrap_or_default(),
+            "object_height": info.object_height,"first_layer_height": info.first_layer_height,
+            "layer_height": info.layer_height, "filament_total": info.filament_total.unwrap_or_default(), "filament_weight_total": info.grams,
             "layer_count": info.layers, "filament_type": info.material,
             "bed_temperature":info.bed, "nozzle_temperature": info.nozzle,
             "thumbnails": thumbnails

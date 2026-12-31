@@ -35,23 +35,41 @@ impl Session<'_> {
         }
         self.status.elapsed = self.elapsed.as_secs() as u32;
         self.status.phase = phase;
+        if phase != Printing {
+            self.status.feedrate = None;
+        }
+        if let Some(start) = self.job_started {
+            self.status.total_elapsed = start.elapsed().as_secs() as u32;
+        }
+
         self.status.cool_and_idle = false;
         if matches!(phase, Complete | Stopped | Failed) {
-            self.job = None;
-            self.pending = None;
-            if phase == Complete {
+            if phase == Complete
+                && let Some(job) = self.job.as_ref()
+            {
+                self.progress_at(job.lines());
                 self.status.progress = 1.;
             }
+            self.job_started = None;
+            self.job = None;
+            self.pending = None;
         }
         self.publish()
     }
 
     pub(super) fn progress(&mut self, d: &[u8]) {
-        if let (Some(job), [0, a, b, c, d]) = (&self.job, d) {
-            let consumed = u32::from_le_bytes([*a, *b, *c, *d]);
-            if consumed <= job.lines() && job.lines() > 0 {
-                self.status.progress = (consumed as f32 / job.lines() as f32).min(0.99);
-            }
+        if let [0, a, b, c, d] = d {
+            self.progress_at(u32::from_le_bytes([*a, *b, *c, *d]));
+        }
+    }
+
+    fn progress_at(&mut self, consumed: u32) {
+        if let Some(job) = &self.job
+            && consumed <= job.lines()
+            && job.lines() > 0
+        {
+            self.status.progress = (consumed as f32 / job.lines() as f32).min(0.99);
+            (self.status.current_layer, self.status.filament_used) = job.usage(consumed);
         }
     }
 
@@ -243,8 +261,10 @@ impl Session<'_> {
         self.check_preparation()?;
         let data = job.start_payload();
         self.elapsed = Duration::ZERO;
-        self.status.progress = 0.;
+        self.job_started = Some(Instant::now());
+        self.status.total_layers = job.info().layers;
         self.job = Some(job);
+        self.progress_at(0);
         self.dispatch(3, &data, Starting)
     }
 

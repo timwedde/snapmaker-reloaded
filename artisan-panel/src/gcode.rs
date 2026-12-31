@@ -42,6 +42,10 @@ pub struct Info {
     pub identity: Option<Identity>,
     pub seconds: Option<u32>,
     pub grams: Option<f32>,
+    pub filament_total: Option<f32>,
+    pub object_height: Option<f32>,
+    pub first_layer_height: Option<f32>,
+    pub layer_height: Option<f32>,
     pub layers: Option<u32>,
     pub material: Option<String>,
     /// Snapmaker toolhead module ID.
@@ -235,6 +239,8 @@ pub fn inspect(path: &Path) -> Result<Info, String> {
 
 #[cfg(any(feature = "machine", test))]
 mod prepare;
+#[cfg(any(feature = "machine", test))]
+mod usage;
 
 #[cfg(any(feature = "machine", test))]
 pub struct Job {
@@ -242,6 +248,7 @@ pub struct Job {
     md5: String,
     lines: u32,
     offsets: Vec<u64>,
+    usage: usage::Index,
     reader: BufReader<File>,
     cursor: u32,
 }
@@ -269,6 +276,9 @@ impl Job {
     #[cfg(feature = "machine")]
     pub fn info(&self) -> &Info {
         &self.info
+    }
+    pub fn usage(&self, consumed: u32) -> (Option<u32>, Option<f32>) {
+        self.usage.at(consumed, self.lines)
     }
     pub fn lines(&self) -> u32 {
         self.lines
@@ -511,6 +521,13 @@ fn benchmark_file() {
         let streamed = Instant::now();
         assert_eq!(next, job.lines());
         if n == 0 {
+            println!(
+                "Metadata {:?} mm filament, {:?} mm height, halfway {:?}, final {:?}",
+                info.filament_total,
+                info.object_height,
+                job.usage(job.lines() / 2),
+                job.usage(job.lines())
+            );
             println!(
                 "{} bytes, {} lines, {batches} batches, PNG {:?}, {:?} s, {:?} layers, {:?} g, {:?}, {:?}/{:?} °C",
                 path.metadata().unwrap().len(),

@@ -147,6 +147,15 @@ impl Session<'_> {
         }
         self.position()?;
         self.offsets()?;
+        if let Some(start) = self.job_started {
+            self.status.total_elapsed = start.elapsed().as_secs() as u32;
+        }
+        if self
+            .feedrate_at
+            .is_some_and(|t| t.elapsed() > Duration::from_secs(2))
+        {
+            self.status.feedrate = None;
+        }
         self.status.elapsed = (self.elapsed
             + self.running.map_or(Duration::ZERO, |start| start.elapsed()))
         .as_secs() as u32;

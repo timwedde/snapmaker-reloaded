@@ -15,6 +15,7 @@ pub struct Snapshot {
     pub filename: String,
     pub usb: bool,
     pub estimated_time: Option<u32>,
+    pub idle_minutes: u64,
     pub name: String,
     pub auto_standby: bool,
     pub controls_ready: bool,
