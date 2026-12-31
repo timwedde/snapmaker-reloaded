@@ -1,10 +1,15 @@
 <!doctype html>
 <html lang="en">
+<!-- Open directly, or append #wifi to start on the proposed tab. No device I/O.
+     Layout and theme follow src/view.rs and src/view/*.rs at 1280 × 800.
+     Keep shared controls here in sync with those views and defaults in src/settings.rs.
+     Toolbar actions are demo shortcuts. Reset clears the simulated session. -->
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Artisan · TE Field interactive study</title>
+  <title>Artisan Panel · TE Field playground</title>
   <style>
+    @font-face { font-family: Plex; src:url("../assets/IBMPlexMono-Bold.ttf"); font-weight:600 900; }
     *, *::before, *::after {
       box-sizing: border-box;
     }
@@ -12,7 +17,7 @@
       margin: 0;
       padding: 0;
       font: 14px -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif;
-      color: var(--foreground, #e5e7eb);
+      color: var(--foreground, CanvasText);
       -webkit-font-smoothing: antialiased;
     }
     #study {
@@ -34,6 +39,7 @@
        TE BRIGHT (OP-1 Field bead-blasted aluminum)
        ============================================================ */
     #panel {
+      --disabled:#e6e5df; --disabled-ink:#9a9991;
       --chassis: #dcdbd5;
       --chassis-well: #d0cfc8;
       --chassis-seam: #bfbdb4;
@@ -69,7 +75,7 @@
       --stop-bg: #f4f3ee;
       --stop-border: #d48983;
       --stop-edge: #b88b87;
-      --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+      --mono: Plex, "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 
       font: 22px/1.22 "Helvetica Neue", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       letter-spacing: -0.25px;
@@ -92,6 +98,7 @@
        TE DARK (OP-XY high-contrast anodized obsidian)
        ============================================================ */
     #panel.theme-dark {
+      --disabled:#1e2026; --disabled-ink:#5c616e;
       --chassis: #131417;
       --chassis-well: #0b0c0e;
       --chassis-seam: #343842;
@@ -255,7 +262,7 @@
       box-shadow: 0 5px 0 #8a170f, inset 0 1.5px 0 #ff6a5e;
     }
     #panel .key.home-key {
-      height: 118px;
+      height: 79px; margin-bottom:5px; padding:10px 14px;
     }
 
     /* Hold-to-act mechanical fill sweep */
@@ -277,12 +284,6 @@
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-    }
-    .hold-content.inline-hold {
-      flex-direction: row;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
     }
 
     /* Recessed jet-black OLED display module */
@@ -374,7 +375,7 @@
 
     /* Bottom 5-key mode dock */
     .dock {
-      height: 92px;
+      height: 88px;
       display: grid;
       grid-template-columns: repeat(5, 1fr);
       gap: 12px;
@@ -382,7 +383,7 @@
     }
     .dock .key {
       padding: 0 20px;
-      height: 87px;
+      height: 83px;
     }
 
     /* File thumbnail grid */
@@ -540,8 +541,8 @@
       flex-shrink: 0;
     }
     .te-switch {
-      width: 96px;
-      height: 50px;
+      width: 92px;
+      height: 48px;
       border-radius: 25px;
       background: var(--chassis-well);
       border: 2px solid var(--chassis-seam);
@@ -557,63 +558,66 @@
       position: absolute;
       top: 4px;
       left: 4px;
-      width: 38px;
-      height: 38px;
+      width: 36px;
+      height: 36px;
       border-radius: 50%;
       background: #ffffff;
       box-shadow: 0 2px 4px rgba(0,0,0,0.25);
       transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
     }
     .te-switch.on i {
-      transform: translateX(46px);
+      transform: translateX(44px);
     }
-    .te-check {
-      width: 46px;
-      height: 46px;
-      border-radius: 12px;
-      background: var(--chassis-well);
-      border: 2px solid var(--chassis-seam);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 26px;
-      font-weight: 800;
-      color: #ffffff;
-      flex-shrink: 0;
+    #panel .key:disabled {
+      opacity:1; color:var(--disabled-ink); background:var(--disabled);
+      border-color:var(--chassis-seam); box-shadow:0 4px var(--key-edge);
     }
-    .te-check.on {
-      background: var(--blue);
-      border-color: #1668d4;
-    }
-    .step-bar {
-      display: flex;
-      gap: 6px;
-      align-items: center;
-    }
-    .step-seg {
-      width: 44px;
-      height: 46px;
-      border-radius: 9px;
-      background: var(--chassis-well);
-      border: 1.5px solid var(--chassis-seam);
-    }
-    .step-seg.lit {
-      background: var(--orange);
-      border-color: #d9410d;
-      box-shadow: 0 3px 0 var(--orange-edge);
-    }
-    .mini-seg {
-      display: flex;
-      gap: 6px;
-    }
-    #panel .mini-seg .key {
-      height: 52px;
-      padding: 0 18px;
-      border-radius: 11px;
-      font-size: 18px;
-      font-weight: 750;
-      box-shadow: 0 3px 0 var(--key-edge), inset 0 1px 0 var(--key-hi);
-    }
+    #panel .key:disabled .k-sub { color:inherit; }
+    .cat-scroll, .settings-scroll { padding:0 0 5px; }
+    #panel .cat-scroll .key { height:91px; margin-bottom:5px; }
+    .cat-scroll .key > div, .set-row strong { min-width:0; max-width:100%; overflow:hidden; }
+    .cat-scroll .k-sub, .set-row strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .set-row { height:88px; margin-bottom:4px; text-align:left; }
+    .set-row strong { font-size:20px; max-width:430px; }
+    .set-row .k-title, .cat-scroll .k-title { font-size:22px; }
+    .set-row .k-sub { font-size:16px; }
+    .mini-seg, .amount { display:flex; gap:8px; flex:none; touch-action:none; }
+    .mini-seg { width:422px; }
+    .mini-seg[data-selector=dark] { width:244px; }
+    .mini-seg[data-selector=lightLevel] { width:368px; }
+    .mini-seg[data-selector=xy], .mini-seg[data-selector=z] { width:438px; gap:6px; }
+    #panel .mini-seg .key { height:51px; padding:0; border-radius:12px; font-size:19px; font-weight:750; }
+    #panel .mini-seg[data-selector=lightLevel] .key:first-child { flex:0 0 68px; }
+    .amount { height:84px; gap:12px; }
+    #panel .amount .key { height:79px; font-size:22px; font-weight:750; }
+    [data-selector] button, [data-hold], [data-mesh], [data-a^="jog:"], .options .te-switch { touch-action:none; }
+    #panel .dark .hold-fill { background:rgba(255,255,255,.24); }
+    .signal { display:flex; align-items:flex-end; gap:4px; }
+    .signal i { width:6px; background:currentColor; border-radius:2px; }
+    .wifi-current { flex:none; height:112px; flex-direction:row; gap:22px; align-items:center; text-align:left; }
+    .wifi-current > div { margin-right:auto; }
+    .wifi-current .mono { margin-top:5px; font-size:18px; }
+    .wifi-current > span { color:var(--green); }
+    .blank { position:absolute; inset:0; background:#08090b; color:#f4f4f0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; font-size:26px; }
+    .print-preview { width:456px; position:relative; height:100%; }
+    .model { width:100%; height:100%; }
+    .options { font-size:16px; color:var(--oled-ink); }
+    .options button { width:100%; height:106px; border-radius:14px; margin-top:18px; padding:17px; background:#191c22; font-size:24px; text-align:left; }
+    .options button .mono { color:var(--oled-dim); font-size:15px; margin-top:6px; }
+    .sliders { position:absolute; bottom:0; left:0; height:74px; width:74px; border-radius:13px; background:#212327; color:#d0d2d7; }
+    .sliders .dot { position:absolute; right:8px; top:8px; background:var(--orange); }
+    .badge { position:absolute; bottom:22px; right:22px; height:68px; width:382px; border-radius:12px; background:#2a1b13; color:#ff854e; font-weight:700; font-size:18px; }
+    .rocker { position:relative; isolation:isolate; display:flex; background:#0b0c0e; color:#a5a9b0; border-radius:12px; padding:4px; touch-action:none; }
+    .rocker b { width:68px; line-height:62px; text-align:center; font:700 18px/62px var(--mono); }
+    .rocker::before { content:""; position:absolute; z-index:-1; background:#f4f4f0; width:68px; height:62px; border-radius:9px; transition:transform .21s cubic-bezier(.32,1.66,.56,1); }
+    .rocker.on::before { transform:translateX(68px); background:var(--orange); }
+    .rocker:not(.on) b:first-child { color:#141518; }
+    .rocker.on b:last-child { color:white; }
+    .save-progress { animation:expand .21s ease-out; }
+    @keyframes expand { from { margin-left:140px; } }
+    .toolbar { color-scheme:light dark; }
+
+
 
     /* Mesh board */
     .board {
@@ -656,15 +660,6 @@
       display: flex;
       flex-direction: column;
       gap: 16px;
-    }
-    .wifi-list {
-      max-height: 520px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      padding: 2px 6px 8px 2px;
-      scrollbar-width: thin;
     }
     .keypad {
       display: grid;
@@ -741,7 +736,7 @@
       gap: 8px;
       flex-wrap: wrap;
       font-size: 12px;
-      color: var(--muted-foreground, #9ca3af);
+      color: var(--muted-foreground, CanvasText);
       padding: 10px 2px 2px;
     }
     .toolbar .grp {
@@ -758,7 +753,7 @@
       border: 0;
       border-radius: calc(var(--radius, 7px) - 2px);
       background: transparent;
-      color: var(--muted-foreground, #9ca3af);
+      color: var(--muted-foreground, CanvasText);
       font-weight: 600;
       font-size: 11.5px;
     }
@@ -771,7 +766,7 @@
       border: 1px solid var(--border, rgba(127,127,127,0.3));
       border-radius: var(--radius, 7px);
       background: var(--secondary, rgba(127,127,127,0.12));
-      color: var(--foreground, #e5e7eb);
+      color: var(--foreground, CanvasText);
       font-weight: 600;
       font-size: 11.5px;
     }
@@ -794,6 +789,9 @@
         <button data-a="theme:1" id="t-dark">Dark</button>
       </div>
       <span class="spacer"></span>
+      <button class="act" data-a="wifiDemo">Wi-Fi concept</button>
+      <button class="act" data-a="usb">Attach USB</button>
+      <button class="act" data-a="idleDemo">Idle countdown</button>
       <button class="act" data-a="reset">Reset</button>
       <button class="act" data-a="demo">Single print</button>
       <button class="act" data-a="demodual">Dual print</button>
@@ -851,7 +849,8 @@
       id: 0,
       batchMode: false,
       batchSel: [],
-      zone: 1,
+      zone: 0,
+      usb: false,
       actual: [24, 24, 23],
       targets: [0, 0, 0],
       active: 0,
@@ -872,13 +871,14 @@
       machineName: "Artisan A400",
       wifiEnabled: true,
       wifi: "Workshop 5GHz",
-      pendingWifi: "",
-      lightLevel: 4,
+      known: ["Workshop 5GHz", "Office-Main"],
+      network: 0, scanning: false,
+      lightLevel: 5, xy: 3, z: 2, speed: 2, jogMode: 0,
+      homing: false, tool: 0,
       startupVideo: false,
-      runoutSensor: true,
-      autoPowerOff: false,
-      sounds: true,
-      sleepMins: 1,
+      idle: 0, delay: 1, afterPrint: false, armed: false,
+      options: false, sleep: "", remaining: 0,
+      saving: false, angles: [.65, .68],
       // Modals & OSK
       modal: "",
       edit: 0,
@@ -891,7 +891,8 @@
     });
 
     let s = initial();
-    let timer;
+    let timer, scanTimer, feedbackTimer;
+    if (location.hash === "#wifi") { s.page = 4; s.setCat = 1; }
 
     function later(fn, ms = 1400) {
       clearTimeout(timer);
@@ -905,30 +906,18 @@
     const findModel = (id) => s.models.find((m) => m.id === id);
     const f = () => findModel(s.id) || null;
     const key = (a, html, cls = "", disabled = false, style = "") =>
-      `<button data-a="${a}" class="key ${cls}" ${disabled ? "disabled" : ""} ${style ? `style="${style}"` : ""}>${html}</button>`;
+      `<button data-a="${escapeHtml(a)}" class="key ${cls}" ${disabled ? "disabled" : ""} ${style ? `style="${style}"` : ""}>${html}</button>`;
 
     /* Reusable TE Hold-to-Act keycap */
-    function holdKey(action, tag, title, cls = "", style = "", sub = "", ringColor = "currentColor", inline = false) {
-      if (inline) {
-        return `<button data-hold="${action}" class="key ${cls}" ${style ? `style="${style}"` : ""}>
-          <div class="hold-fill"></div>
-          <div class="hold-content inline-hold">
-            <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
-              <circle cx="16" cy="16" r="12" fill="none" stroke="${ringColor}" stroke-opacity="0.32" stroke-width="3.2"/>
-              <circle class="hold-ring" cx="16" cy="16" r="12" fill="none" stroke="${ringColor}" stroke-width="3.6" stroke-linecap="round" stroke-dasharray="75.4" stroke-dashoffset="75.4" transform="rotate(-90 16 16)"/>
-            </svg>
-            <span class="k-title" style="font-size:20px">${title}</span>
-            <span class="mono hold-tag" data-idle="${tag}" style="font-size:13px;opacity:0.8">${tag}</span>
-          </div>
-        </button>`;
-      }
-      return `<button data-hold="${action}" class="key ${cls}" ${style ? `style="${style}"` : ""}>
+    function holdKey(action, tag, title, cls = "", style = "", sub = "", disabled = false) {
+
+      return `<button data-hold="${action}" ${disabled ? "disabled" : ""} class="key ${cls}" ${style ? `style="${style}"` : ""}>
         <div class="hold-fill"></div>
         <div class="hold-content">
           <div class="spread" style="width:100%">
             <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-              <circle cx="16" cy="16" r="12" fill="none" stroke="${ringColor}" stroke-opacity="0.32" stroke-width="3"/>
-              <circle class="hold-ring" cx="16" cy="16" r="12" fill="none" stroke="${ringColor}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="75.4" stroke-dashoffset="75.4" transform="rotate(-90 16 16)"/>
+              <circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-opacity="0.32" stroke-width="3"/>
+              <circle class="hold-ring" cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="75.4" stroke-dashoffset="75.4" transform="rotate(-90 16 16)"/>
             </svg>
             <span class="mono hold-tag" data-idle="${tag}" style="font-size:14px;opacity:0.85">${tag}</span>
           </div>
@@ -956,15 +945,8 @@
         }
       }
       let model = "";
-      if (artId === 0) {
-        const pts = [];
-        for (let r = 0; r < (compact ? 8 : 14); r++) {
-          const y = 32 + r * (compact ? 22 : 12.5);
-          const rad = 46 - 8 * Math.sin(r * 0.6) + 32 * Math.exp(-((r - (compact ? 5 : 8.5)) ** 2) / (compact ? 6 : 14));
-          pts.push(`<ellipse cx="300" cy="${y.toFixed(1)}" rx="${rad.toFixed(1)}" ry="${(rad * 0.28).toFixed(1)}" fill="none" stroke="${r === 0 ? "#ff5519" : r % 2 === 0 ? "#f4f4f0" : "#5e6573"}" stroke-width="${r === 0 ? 4 : 2}"/>`);
-        }
-        model = `<path d="M254 32 C240 90 220 140 245 196 L355 196 C380 140 360 90 346 32 Z" fill="#15171c" stroke="#f4f4f0" stroke-width="2.6"/>` + pts.join("");
-      } else if (artId === 3 || artId === 5) {
+      if (artId === 0) return `<img src="../assets/helix.png" alt="" draggable="false" style="width:100%;height:${h}px;object-fit:contain">`;
+      if (artId === 3 || artId === 5) {
         const accent = artId === 3 ? "#2684ff" : "#14b876";
         model = `
           <path d="M192 108v38a108 46 0 0 0 216 0v-38" fill="#15181f" stroke="#f4f4f0" stroke-width="3"/>
@@ -1040,7 +1022,7 @@
               ? key("up", `<span class="k-title">← ${src}</span><span class="mono k-sub">${s.path.split("/")[1]}</span>`, "row-key dark fill")
               : `<div class="row fill">
                   ${key("source:0", `<span class="k-title">Local</span><i class="dot" style="background:${src === "Local" ? "#ff5519" : "#8d8c84"}"></i>`, "row-key fill " + (src === "Local" ? "pressed" : ""))}
-                  ${key("source:1", `<span class="k-title">USB</span><i class="dot" style="background:${src === "USB" ? "#2684ff" : "#8d8c84"}"></i>`, "row-key fill " + (src === "USB" ? "pressed" : ""))}
+                  ${!s.usb ? "" : key("source:1", `<span class="k-title">USB</span><i class="dot" style="background:${src === "USB" ? "#2684ff" : "#8d8c84"}"></i>`, "row-key fill " + (src === "USB" ? "pressed" : ""))}
                 </div>`}
           </div>`;
 
@@ -1069,7 +1051,7 @@
                   ${s.batchMode ? `<span class="batch-box ${checked ? "checked" : ""}">${checked ? "✓" : ""}</span>` : ""}
                 </div>
                 <div class="spread" style="gap:8px;align-items:flex-end;width:100%">
-                  <div style="min-width:0"><div class="file-name">${md.name}</div><div class="file-meta">${md.time} · ${md.mat}</div></div>
+                  <div style="min-width:0"><div class="file-name">${escapeHtml(md.name)}</div><div class="file-meta">${md.time} · ${md.mat}</div></div>
                   ${!s.batchMode && sel ? `<i class="dot" style="background:#ff5519;margin-bottom:4px"></i>` : ""}
                 </div>
               </button>`;
@@ -1088,7 +1070,7 @@
               ? `<div class="col" style="gap:10px;overflow-y:auto">${chosen
                   .map(
                     (cm) => `<div class="spread" style="padding:12px 16px;background:#14171c;border-radius:10px">
-                      <b style="font-size:20px">${cm.name}</b>
+                      <b style="font-size:20px">${escapeHtml(cm.name)}</b>
                       <span class="mono" style="font-size:15px;color:#8b909c">${cm.mat} · ${cm.time}</span>
                     </div>`
                   )
@@ -1097,13 +1079,13 @@
           </section>
           ${chosen.length === 1
             ? `<div class="row" style="height:82px">
-                ${key("renamebatch", `<span class="k-title">Rename ${chosen[0].name}</span><span class="mono" style="font-size:15px;color:var(--blue);font-weight:700">EDIT →</span>`, "row-key fill", false, "padding:0 22px")}
+                ${key("renamebatch", `<span class="k-title">Rename ${escapeHtml(chosen[0].name)}</span><span class="mono" style="font-size:15px;color:var(--blue);font-weight:700">EDIT →</span>`, "row-key fill", false, "padding:0 22px")}
               </div>`
             : ""}
           <div class="row" style="height:126px">
             ${key("togglebatch", `<span class="k-title">Done</span>`, "center-key dark", false, "width:224px")}
             ${chosen.length
-              ? holdKey("batchdel", "HOLD", `Delete ${chosen.length === 1 ? "file" : chosen.length + " files"}`, "stop-key fill", "", "", "#e03124")
+              ? holdKey("batchdel", "HOLD", `Delete ${chosen.length === 1 ? "file" : chosen.length + " files"}`, "stop-key fill", "", "")
               : key("noop", `<span class="k-title">Select files</span>`, "center-key fill", true)}
           </div>
         </div>`;
@@ -1115,7 +1097,7 @@
         rightPane = `<div class="col fill">
           <section class="oled fill">
             <div class="oled-top">
-              <span>${m.name.toUpperCase()}</span>
+              <span>${escapeHtml(m.name.toUpperCase())}</span>
               <span>${m.mat} · ${m.dual ? "DUAL NOZZLE" : tools[m.noz].toUpperCase()}</span>
             </div>
             <div class="fill center">${preview(m.art, 250)}</div>
@@ -1163,12 +1145,12 @@
         const ok = s.job === "Complete";
         return `<div class="col fill">
           <section class="oled fill" style="gap:18px">
-            <div class="oled-top"><span style="color:${ok ? "#14b876" : "#ff5519"}">${ok ? "● PRINT COMPLETE" : "■ PRINT STOPPED"}</span><span>${m.name}</span></div>
+            <div class="oled-top"><span style="color:${ok ? "#14b876" : "#ff5519"}">${ok ? "● PRINT COMPLETE" : "■ PRINT STOPPED"}</span><span>${escapeHtml(m.name)}</span></div>
             <div class="row fill" style="align-items:center;gap:32px">
               <div style="width:500px">${preview(m.art, 300)}</div>
               <div class="col fill" style="gap:14px">
                 <div style="font-size:44px;font-weight:800;color:${ok ? "#14b876" : "#ff5519"};letter-spacing:-1px">${s.job} · ${s.amt}%</div>
-                <div style="font-size:28px;font-weight:700">${m.name}</div>
+                <div style="font-size:28px;font-weight:700">${escapeHtml(m.name)}</div>
                 <div class="oled-rule"></div>
                 <div class="mono" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:19px;color:#b4b8c2">
                   <div>TIME <b style="color:#fff">${fmtMin(elapsed)}</b></div>
@@ -1199,23 +1181,24 @@
           "blue fill"
         )}
         ${key("pause", `<i class="dot" style="background:${paused ? "#14b876" : "#f4f4f0"}"></i><div><div class="k-big">${paused ? "Resume" : "Pause"}</div><div class="k-sub">${paused ? "Continue" : "Hold"}</div></div>`, "dark fill", s.job === "Heating")}
-        ${holdKey("stop", "HOLD", "Stop", "stop-key compact-hold", "width:196px", "End job", "#e03124")}
+        ${holdKey("stop", "HOLD", "Stop", "stop-key compact-hold", "width:196px", "End job")}
       </div>`;
 
       return `<div class="col fill">
         <section class="oled fill" style="gap:14px">
           <div class="oled-top">
             <span style="color:${paused ? "#2684ff" : "#ff5519"};font-weight:700">● ${s.job.toUpperCase()} · ${zones[s.zone].toUpperCase()}</span>
-            <span>${m.name} · ${m.mat} · ${dual ? "Dual nozzle" : tools[activeNoz]}</span>
+            <span>${escapeHtml(m.name)} · ${m.mat} · ${dual ? "Dual nozzle" : tools[activeNoz]}</span>
           </div>
+          ${s.armed ? '<button data-a="disarm" class="badge mono">⏻　Standby after cooldown　│ ×</button>' : ""}
           <div class="row fill" style="align-items:center;gap:28px">
-            <div style="width:480px">${preview(m.art, 300)}</div>
+            ${printPreview(m)}
             <div class="col fill" style="gap:18px;justify-content:center">
               <div class="spread" style="align-items:baseline">
                 <span class="mono" style="font-size:84px;font-weight:800;line-height:1;letter-spacing:-3px">${s.amt}%</span>
                 <div style="text-align:right">
                   <div class="mono" style="font-size:26px;font-weight:700;color:#f4f4f0">${fmtMin(rem)} left</div>
-                  <div class="mono" style="font-size:17px;color:#8b909c;margin-top:4px">Elapsed ${fmtMin(elapsed)} · L${Math.round(s.amt * 6)}/600</div>
+                  <div class="mono" style="font-size:17px;color:#8b909c;margin-top:4px">Elapsed ${fmtMin(elapsed)}</div>
                 </div>
               </div>
               <div class="te-bar" style="height:16px"><div style="width:${s.amt}%;background:${paused ? "#2684ff" : "#ff5519"}"></div></div>
@@ -1234,20 +1217,21 @@
 
     /* ==================== FILAMENT ==================== */
     function filamentView() {
-      const n = s.active;
+      const n = s.tool;
       const hotEnough = s.actual[n] > 180;
-      const canFeed = hotEnough && !s.feed;
-      const statusText = s.feed || (hotEnough ? "READY TO FEED" : "HEAT > 180 °C TO FEED");
+      const canFeed = hotEnough && s.targets[n] > 0 && n === s.active && !s.feed;
+      const statusText = s.feed || (n !== s.active ? "HOME AXES IN MOVE TO SWITCH" : canFeed ? "READY TO FEED" : "HEAT > 180 °C TO FEED");
 
       const nozzleCard = (i) => {
         const isAct = s.active === i;
+        const selected = n === i;
         const pct = Math.min(100, Math.round((s.actual[i] / 260) * 100));
-        return `<button data-a="picknozzle:${i}" style="flex:1;text-align:left;padding:24px 28px;border-radius:14px;background:${isAct ? "#15181f" : "#0f1115"};border:2px solid ${isAct ? "#ff5519" : "#22262e"};display:flex;flex-direction:column;justify-content:space-between;gap:12px">
+        return `<button data-a="picknozzle:${i}" style="flex:1;text-align:left;padding:24px 28px;border-radius:14px;background:${selected ? "#15181f" : "#0f1115"};border:2px solid ${selected ? "#ff5519" : "#22262e"};display:flex;flex-direction:column;justify-content:space-between;gap:12px">
           <div class="spread" style="width:100%">
-            <span class="mono" style="font-size:17px;color:${isAct ? "#ff5519" : "#8b909c"};font-weight:700">${i ? "T1 · RIGHT NOZZLE" : "T0 · LEFT NOZZLE"}</span>
+            <span class="mono" style="font-size:17px;color:${selected ? "#ff5519" : "#8b909c"};font-weight:700">${i ? "T1 · RIGHT NOZZLE" : "T0 · LEFT NOZZLE"}</span>
             <span class="mono" style="font-size:15px;color:${isAct ? "#14b876" : "#6c727f"}">${isAct ? "● ACTIVE" : "STANDBY"}</span>
           </div>
-          <div class="mono" style="font-size:84px;font-weight:800;line-height:1;letter-spacing:-3px;color:${isAct ? "#f4f4f0" : "#7e8490"}">
+          <div class="mono" style="font-size:84px;font-weight:800;line-height:1;letter-spacing:-3px;color:${selected ? "#f4f4f0" : "#7e8490"}">
             ${s.actual[i]}° <span style="font-size:26px;color:#8b909c;font-weight:600">/ ${s.targets[i] ? s.targets[i] + "°C" : "Off"}</span>
           </div>
           <div class="te-bar" style="width:100%"><div style="width:${pct}%;background:${s.actual[i] > 180 ? "#ff5519" : "#4b515e"}"></div></div>
@@ -1277,7 +1261,7 @@
 
     /* ==================== MOVE ==================== */
     function moveView() {
-      const homed = !!s.xyz;
+      const homed = !!s.xyz && !s.homing;
       const jogBtn = (axis, dir, extraCls = "") =>
         key(
           `jog:${axis}:${dir}`,
@@ -1293,29 +1277,28 @@
 
       return `<div class="row fill">
         <div class="col" style="width:420px">
+          ${holdKey("home", s.homing ? "HOMING…" : homed ? "HOLD TO RE-HOME" : "HOLD TO HOME", "Home all axes",
+            (homed ? "dark" : "blue") + " home-key compact-hold", "", "", s.homing)}
           <section class="oled fill" style="justify-content:space-between">
             <div class="oled-top">
               <span>POSITION · MM</span>
               <span style="color:${homed ? "#14b876" : "#8b909c"}">${homed ? "● HOMED" : "UNHOMED"}</span>
             </div>
-            <div class="col" style="gap:16px">
+            <div class="col fill" style="justify-content:space-evenly">
               ${["X", "Y", "Z"]
                 .map(
                   (ax, i) => `<div class="spread" style="border-bottom:1px solid #22262e;padding-bottom:14px">
                     <span class="mono" style="font-size:28px;color:#2684ff;font-weight:700">${ax}</span>
-                    <span class="mono" id="axis${i}" style="font-size:58px;font-weight:800;letter-spacing:-2px">${homed ? s.xyz[i].toFixed(1) : "—"}</span>
+                    <span class="mono" id="axis${i}" style="font-size:52px;font-weight:700;letter-spacing:-1px">${homed ? s.xyz[i].toFixed(1) : "—"}</span>
                   </div>`
                 )
                 .join("")}
             </div>
-            <div class="mono" style="font-size:15px;color:#8b909c">${homed ? `STEP SIZE · ${STEPS[s.step]} MM` : "HOLD HOME TO UNLOCK JOG PAD"}</div>
           </section>
-          ${holdKey("home", homed ? "HOLD TO RE-HOME" : "HOLD TO HOME", "Home all axes", (homed ? "dark" : "blue") + " home-key compact-hold")}
+          ${selector("jogMode", ["Step","Hold"], true)}
         </div>
         <div class="col fill">
-          <div class="row" style="height:86px">
-            ${STEPS.map((mm, i) => key("step:" + i, `<span class="k-title">${mm} mm</span>`, "center-key fill " + (i === s.step ? "pressed" : ""))).join("")}
-          </div>
+          ${s.jogMode ? selector("speed", SPEED.map(v => v + "%"), true) : selector("step", STEPS.map(v => v + " mm"), true)}
           <div class="well fill">
             <div class="jog-tight">
               <div></div>${jogBtn(1, -1)}<div></div>
@@ -1356,7 +1339,13 @@
     function meshHtml(plot = false, size = 440) {
       const { n, values } = readings();
       if (plot && s.meshView) {
-        const proj = (x, y) => [310 + ((x - y) * 240) / (n - 1), 110 + ((x + y) * 130) / (n - 1) - values[y * n + x] * 500];
+        const [yaw,pitch] = s.angles;
+        const proj = (x,y) => {
+          const u = x/(n-1)-.5, v = y/(n-1)-.5;
+          const across = u*Math.cos(yaw) - v*Math.sin(yaw);
+          const depth = u*Math.sin(yaw) + v*Math.cos(yaw);
+          return [310+across*290,235+290*depth*Math.sin(pitch)-values[y*n+x]*350*Math.cos(pitch)];
+        };
         let faces = "";
         for (let y = 0; y < n - 1; y++) {
           for (let x = 0; x < n - 1; x++) {
@@ -1365,7 +1354,8 @@
             faces += `<polygon points="${pts.map(([a, b]) => proj(a, b).join(",")).join(" ")}" fill="${heatColor(avg)}" stroke="#0b0c0e" stroke-width="1.6"/>`;
           }
         }
-        return `<svg viewBox="0 0 620 470" width="100%" height="${size}"><path d="M70 276L310 146 550 276 310 406Z" stroke="#3a404d" stroke-dasharray="6 4" fill="#12141a"/>${faces}</svg>`;
+        return `<svg viewBox="0 0 620 470" width="100%" height="${size}" style="cursor:grab">${faces}
+          <path d="M${proj(0,n-1)} L${proj(n-1,n-1)}" stroke="white" stroke-width="4"/></svg>`;
       }
       return `<div class="board" style="width:${size}px;height:${size}px;grid-template-columns:repeat(${n},1fr);font-size:${n === 9 ? 15 : n === 5 ? 21 : 27}px">${values
         .map((v, i) => {
@@ -1394,12 +1384,16 @@
       </svg>`;
     }
 
+    function savingKey(mesh) {
+      return `<div class="key green fill save-progress"><b>${mesh ? "Saving mesh…" : "Saving Z offsets…"}</b>
+        <span class="k-sub">${mesh ? "Next · Automatic Z calibration" : "Returning to Calibrate"}</span></div>`;
+    }
     function calibrateView() {
       if (!s.mode) {
         return `<div class="row fill">
           <div class="col fill">
             <section class="oled fill" style="justify-content:space-between">
-              <div class="oled-top"><span>BED LEVELING + AUTO Z</span><span>${s.saved ? "MESH SAVED" : "NOT RUN"}</span></div>
+              <div class="oled-top"><span>BED LEVELING + AUTO Z</span><span>${[3,5,9][s.grid]}×${[3,5,9][s.grid]}</span></div>
               <div class="fill center">${meshHtml(false, 250)}</div>
               <div>
                 <div style="font-size:28px;font-weight:750">Heated bed leveling</div>
@@ -1408,7 +1402,7 @@
             </section>
             <div class="row" style="height:112px">
               ${key("level", `<div class="k-title">Set up leveling</div><div class="k-sub">Grid, bed temp &amp; auto Z</div>`, "green fill")}
-              ${s.saved ? key("saved", `<div class="k-title">View mesh</div><div class="k-sub">Saved</div>`, "dark") : ""}
+              ${key("saved", `<div class="k-title">View mesh</div><div class="k-sub">Saved</div>`, "dark", !s.saved, "width:186px")}
             </div>
           </div>
           <div class="col fill">
@@ -1417,11 +1411,11 @@
               <div class="fill center">${nozzlesSvg(250)}</div>
               <div>
                 <div style="font-size:28px;font-weight:750">Z offset calibration</div>
-                <div class="mono" style="font-size:16px;color:${s.calibrated ? "#14b876" : "#8b909c"};margin-top:4px">${s.calibrated ? "● CALIBRATION SAVED" : "MEASURE BOTH NOZZLES ONLY"}</div>
+                <div class="mono" style="font-size:16px;color:${s.calibrated ? "#14b876" : "#8b909c"};margin-top:4px">${s.calibrated ? "● CALIBRATION SAVED" : "MEASURE BOTH NOZZLES AUTOMATICALLY"}</div>
               </div>
             </section>
             <div class="row" style="height:112px">
-              ${key("zcal", `<div class="k-title">Start automatic calibration</div><div class="k-sub">Left &amp; right nozzles</div>`, "blue fill")}
+              ${holdKey("zcal", "HOLD", "Hold to calibrate both nozzles", "blue fill")}
             </div>
           </div>
         </div>`;
@@ -1434,9 +1428,9 @@
       if (result) {
         return `<div class="row fill">
           <section class="oled fill" style="justify-content:space-between">
-            <div class="oled-top"><span>BED MESH · ${n}×${n}</span><span>${s.levelTemp} °C · Z CALIBRATED</span></div>
-            <div class="fill center">${meshHtml(true, 470)}</div>
-            <div class="oled-top"><span>UNITS: MM</span><span>${s.meshView ? "HEIGHT EXAGGERATED" : "FRONT EDGE ↓"}</span></div>
+            <div class="oled-top"><span>BED MESH · ${n}×${n}</span><span>${saved ? "SAVED" : "STEP 1/2"}</span></div>
+            <div class="fill center" ${s.meshView ? "data-mesh" : ""}>${meshHtml(true, 470)}</div>
+            <div class="oled-top"><span>UNITS: MM</span><span>${s.meshView ? "WHITE EDGE · FRONT" : "FRONT EDGE ↓"}</span></div>
           </section>
           <div class="col" style="width:454px">
             <div class="row" style="height:96px">
@@ -1444,19 +1438,19 @@
               ${key("meshView:1", `<span class="k-title">3D</span>`, "center-key fill " + (s.meshView === 1 ? "pressed" : ""))}
             </div>
             <section class="oled fill" style="justify-content:flex-start;gap:18px">
-              <div class="oled-top"><span style="color:#14b876">${saved ? "SAVED MESH" : "● MESH + Z COMPLETE"}</span><span>${n}×${n}</span></div>
+              <div class="oled-top"><span style="color:#14b876">${saved ? "SAVED MESH" : "● LEVELING COMPLETE"}</span><span>${n}×${n}</span></div>
               <div class="oled-rule"></div>
               <div class="spread"><span>Range</span><b class="mono" style="font-size:32px">${(max - min).toFixed(2)} mm</b></div>
               <div class="oled-rule"></div>
               <div class="spread"><span>Lowest</span><b class="mono" style="font-size:26px;color:#2684ff">${fmt(min)}</b></div>
               <div class="spread"><span>Highest</span><b class="mono" style="font-size:26px;color:#ff5519">${fmt(max)}</b></div>
-              ${!saved ? `<div class="oled-rule"></div><div class="spread"><span>Nozzle Z</span><b class="mono" style="font-size:20px;color:#14b876">L &amp; R Measured ✓</b></div>` : ""}
+              ${s.meshView ? key("meshReset","Reset view","center-key dark") : ""}
             </section>
             <div class="row" style="height:126px">
-              ${saved
+              ${s.saving ? savingKey(true) : saved
                 ? key("cancelcal", `<span class="k-title">Back</span>`, "center-key dark fill")
                 : key("cancelcal", `<span class="k-title">Discard</span>`, "center-key") +
-                  key("save", `<span class="k-title">Save all</span>`, "center-key green fill")}
+                  key("save", `<span class="k-title">Save mesh</span>`, "center-key green fill")}
             </div>
           </div>
         </div>`;
@@ -1468,7 +1462,7 @@
           <section class="oled fill" style="justify-content:space-between">
             <div class="oled-top"><span>${s.fromLeveling ? "STEP 2/2 · AUTO Z CALIBRATION" : "AUTOMATIC Z CALIBRATION"}</span><span>DUAL FDM</span></div>
             <div class="fill center">${nozzlesSvg(360)}</div>
-            <div class="mono" style="font-size:20px;color:${done ? "#14b876" : "#ff5519"}">${done ? "● BOTH NOZZLES MEASURED" : `● MEASURING ${tools[s.cal].toUpperCase()}…`}</div>
+            <div class="mono" style="font-size:20px;color:${done ? "#14b876" : "#ff5519"}">${done ? "" : `● MEASURING ${tools[s.cal].toUpperCase()}…`}</div>
           </section>
           <div class="col" style="width:454px">
             <section class="oled fill" style="justify-content:flex-start;gap:16px">
@@ -1486,10 +1480,10 @@
                 .join("")}
             </section>
             <div class="row" style="height:126px">
-              ${done
+              ${s.saving ? savingKey(false) : done
                 ? key("cancelcal", `<span class="k-title">Discard</span>`, "center-key") +
                   key("save", `<span class="k-title">Save calibration</span>`, "center-key green fill")
-                : key("cancelcal", `<span class="k-title">Stop calibration</span>`, "center-key danger fill")}
+                : ""}
             </div>
           </div>
         </div>`;
@@ -1500,7 +1494,7 @@
         <section class="oled fill" style="justify-content:space-between">
           <div class="oled-top"><span>${setup ? "HEATED BED LEVELING" : "STEP 1/2 · BED LEVELING"}</span><span>${n} × ${n}</span></div>
           <div class="fill center">${meshHtml(false, 460)}</div>
-          <div class="mono" style="font-size:17px;color:#8b909c">${setup ? "AUTO Z CALIBRATION RUNS AFTER PROBING" : s.mode === "Heating" ? `HEATING BED TO ${s.levelTemp}°C · LEFT NOZZLE 150°C` : `PROBING ${Math.ceil(values.length * 0.55)} OF ${values.length} POINTS`}</div>
+          <div class="mono" style="font-size:17px;color:#8b909c">${setup ? "AUTO Z CALIBRATION RUNS AFTER SAVING MESH" : s.mode === "Heating" ? "" : `PROBING ${Math.ceil(values.length * 0.55)} OF ${values.length} POINTS`}</div>
         </section>
         <div class="col" style="width:454px;justify-content:space-between">
           ${setup
@@ -1537,138 +1531,133 @@
     }
 
     /* ==================== SETTINGS (Full-Height Scrollable Categories) ==================== */
-    function settingsView() {
-      const lightPct = s.lightLevel * 20;
-      const cats = [
-        ["General", "#ff5519", s.machineName],
-        ["Network", "#2684ff", s.wifiEnabled ? s.wifi : "Wi-Fi off"],
-        ["Hardware", "#14b876", `Light ${lightPct}% · Sensors`],
-        ["Calibration", "#2684ff", `Default ${s.levelTemp}°C`],
-        ["Storage", "#ff5519", `${s.models.length} local files`],
-        ["System", "#f4f4f0", "Firmware V3.0.0"],
-      ];
-
-      let rows = "";
-      if (s.setCat === 0) {
-        rows = `
-          <button data-a="editname" class="set-row" style="text-align:left;width:100%">
-            <div><div class="k-title">Machine name</div><div class="k-sub">Text input · opens keyboard</div></div>
-            <div class="spread" style="gap:12px"><span class="mono" style="font-size:21px;font-weight:700">${s.machineName}</span><span class="mono" style="color:var(--blue);font-weight:700">EDIT →</span></div>
-          </button>
-          <div class="set-row">
-            <div><div class="k-title">Appearance</div><div class="k-sub">Bright aluminum or dark obsidian</div></div>
-            <div class="mini-seg">
-              ${key("theme:0", "Bright", "center-key " + (!s.dark ? "pressed" : ""))}
-              ${key("theme:1", "Dark", "center-key " + (s.dark ? "pressed" : ""))}
-            </div>
-          </div>
-          <div class="set-row">
-            <div><div class="k-title">Screen sleep</div><div class="k-sub">Idle timeout</div></div>
-            <div class="mini-seg">
-              ${["Never", "10 min", "30 min"].map((lbl, i) => key("setsleep:" + i, lbl, "center-key " + (s.sleepMins === i ? "pressed" : ""))).join("")}
-            </div>
-          </div>
-          <button data-a="togglesetting:sounds" class="set-row" style="text-align:left;width:100%">
-            <div><div class="k-title">Touch &amp; alert sounds</div><div class="k-sub">Audio feedback on completion</div></div>
-            <span class="te-switch ${s.sounds ? "on" : ""}"><i></i></span>
-          </button>`;
-      } else if (s.setCat === 1) {
-        rows = `
-          <button data-a="togglesetting:wifiEnabled" class="set-row" style="text-align:left;width:100%">
-            <div><div class="k-title">Wi-Fi</div><div class="k-sub">Wireless network radio</div></div>
-            <span class="te-switch ${s.wifiEnabled ? "on" : ""}"><i></i></span>
-          </button>
-          <button data-a="openwifi" class="set-row" style="text-align:left;width:100%" ${!s.wifiEnabled ? "disabled" : ""}>
-            <div><div class="k-title">Wi-Fi network</div><div class="k-sub">${WIFIS.length} networks available</div></div>
-            <div class="spread" style="gap:12px"><span class="mono" style="font-size:20px;font-weight:700;color:var(--blue)">${s.wifiEnabled ? s.wifi : "Disconnected"}</span><span class="mono" style="color:var(--dim);font-weight:700">SELECT →</span></div>
-          </button>
-          <div class="set-row">
-            <div><div class="k-title">IP address</div><div class="k-sub">Local network</div></div>
-            <span class="mono" style="font-size:20px;font-weight:700;color:var(--dim)">${s.wifiEnabled ? "192.168.1.42" : "—"}</span>
-          </div>`;
-      } else if (s.setCat === 2) {
-        rows = `
-          <div class="set-row">
-            <div><div class="k-title">Enclosure light</div><div class="mono k-sub">${lightPct}% brightness</div></div>
-            <div class="step-bar">
-              ${[0, 1, 2, 3, 4, 5]
-                .map((lvl) =>
-                  lvl === 0
-                    ? `<button data-a="setlight:0" class="key center-key ${s.lightLevel === 0 ? "pressed" : ""}" style="height:46px;padding:0 14px;border-radius:10px;font-size:16px;font-weight:750;box-shadow:0 3px 0 var(--key-edge)">Off</button>`
-                    : `<button data-a="setlight:${lvl}" class="step-seg ${s.lightLevel >= lvl ? "lit" : ""}" aria-label="${lvl * 20}%"></button>`
-                )
-                .join("")}
-            </div>
-          </div>
-          <button data-a="togglesetting:runoutSensor" class="set-row" style="text-align:left;width:100%">
-            <div><div class="k-title">Filament runout detection</div><div class="k-sub">Checkbox · pause print if spool empties</div></div>
-            <span class="te-check ${s.runoutSensor ? "on" : ""}">${s.runoutSensor ? "✓" : ""}</span>
-          </button>
-          <button data-a="togglesetting:autoPowerOff" class="set-row" style="text-align:left;width:100%">
-            <div><div class="k-title">Auto cooldown after idle</div><div class="k-sub">Disable heaters after 15 minutes idle</div></div>
-            <span class="te-check ${s.autoPowerOff ? "on" : ""}">${s.autoPowerOff ? "✓" : ""}</span>
-          </button>`;
-      } else if (s.setCat === 3) {
-        rows = `
-          <button data-a="editlevelnum" class="set-row" style="text-align:left;width:100%">
-            <div><div class="k-title">Default leveling bed temp</div><div class="k-sub">Number input · opens keypad</div></div>
-            <span class="mono" style="font-size:24px;font-weight:800;color:var(--orange)">${s.levelTemp} °C</span>
-          </button>
-          <div class="set-row">
-            <div><div class="k-title">Default probe grid</div><div class="k-sub">Used for heated bed leveling</div></div>
-            <div class="mini-seg">
-              ${["3×3", "5×5", "9×9"].map((g, i) => key("grid:" + i, g, "center-key " + (s.grid === i ? "pressed" : ""))).join("")}
-            </div>
-          </div>`;
-      } else if (s.setCat === 4) {
-        rows = `
-          <div class="set-row">
-            <div><div class="k-title">Local G-code storage</div><div class="k-sub">${s.models.length} files stored on touchscreen</div></div>
-            <span class="mono" style="font-size:20px;font-weight:700;color:var(--green)">1.8 GB free</span>
-          </div>
-          <div class="set-row">
-            <div><div class="k-title">USB drive</div><div class="k-sub">FAT32 removable storage</div></div>
-            <span class="mono" style="font-size:20px;font-weight:700;color:var(--blue)">Mounted</span>
-          </div>`;
-      } else {
-        rows = `
-          <button data-a="togglesetting:startupVideo" class="set-row" style="text-align:left;width:100%">
-            <div><div class="k-title">Startup video</div><div class="k-sub">Play animation &amp; sound on next boot</div></div>
-            <span class="te-switch ${s.startupVideo ? "on" : ""}"><i></i></span>
-          </button>
-          <div class="set-row">
-            <div><div class="k-title">Controller firmware</div><div class="k-sub">Snapmaker Reloaded · Online</div></div>
-            <span class="mono" style="font-size:20px;font-weight:700;color:var(--green)">V3.0.0</span>
-          </div>
-          <div class="set-row">
-            <div><div class="k-title">Panel build</div><div class="k-sub">Artisan Panel · GLES 3</div></div>
-            <span class="mono" style="font-size:20px;font-weight:700;color:var(--dim)">v1.0.0</span>
-          </div>`;
-      }
-
-      return `<div class="row fill">
-        <div class="cat-scroll">
-          ${cats
-            .map(([name, dot, sub], i) =>
-              key(
-                "setcat:" + i,
-                `<div style="min-width:0"><div class="k-title">${name}</div><div class="k-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${sub}</div></div><i class="dot" style="background:${s.setCat === i ? dot : "#8d8c84"}"></i>`,
-                "row-key " + (s.setCat === i ? "pressed" : ""),
-                false,
-                "height:96px"
-              )
-            )
-            .join("")}
-        </div>
-        <div class="settings-scroll">${rows}</div>
-      </div>`;
+    // Mirror src/view/settings.rs and selector.rs. Wi-Fi is a proposed tab.
+    const XY = [30, 60, 90, 120, 160, 200], Z = [20, 30, 40], SPEED = [10, 25, 50, 100];
+    const IDLE = [0, 5, 15, 30, 60], DELAY = [15, 30, 60, 120, 300];
+    const escapeHtml = text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+    const switchPill = on => `<span class="te-switch ${on ? "on" : ""}"><i></i></span>`;
+    function setting(title, subtitle, right, action = "") {
+      const tag = action ? "button" : "div";
+      return `<${tag} class="set-row" ${action ? `data-a="${action}"` : ""}>
+        <div><div class="k-title">${title}</div><div class="k-sub">${subtitle}</div></div>${right}</${tag}>`;
     }
+    function selector(field, labels, large = false) {
+      return `<div class="${large ? "row amount" : "mini-seg"}" data-selector="${field}">
+        ${labels.map((label, i) => key(`choose:${field}:${i}`, label,
+          "center-key fill " + (+s[field] === i ? "pressed" : ""))).join("")}</div>`;
+    }
+
+    function settingsView() {
+      const cats = [
+        ["General", "orange", escapeHtml(s.machineName)],
+        ["Wi-Fi", "blue", s.wifiEnabled ? s.wifi || "Disconnected" : "Off"],
+        ["Hardware", "green", `XY ${XY[s.xy]} · Z ${Z[s.z]} mm/s`],
+        ["Standby", "blue", s.idle ? `After ${IDLE[s.idle]} min idle` : "Idle timeout off"],
+        ["System", "pressed-ink", "Boot & firmware"],
+      ];
+      let rows;
+      switch (s.setCat) {
+        case 0:
+          rows = setting("Machine name", "Tap to edit with on-screen keyboard",
+            `<strong>${escapeHtml(s.machineName)}　<span style="color:var(--blue)">EDIT →</span></strong>`, "editname")
+            + setting("Appearance", "Bright aluminum or dark obsidian", selector("dark", ["Bright", "Dark"]));
+          break;
+        case 1:
+          rows = wifiView();
+          break;
+        case 2:
+          rows = setting("Enclosure light", `${s.lightLevel * 20}% brightness`,
+            selector("lightLevel", ["Off", "", "", "", "", ""]))
+            + setting("XY jog speed", "Manual gantry feed rate in mm/s", selector("xy", XY))
+            + setting("Z jog speed", "Manual bed height feed rate in mm/s", selector("z", Z));
+          break;
+        case 3: {
+          const ready = cool();
+          rows = setting("Idle timeout", "Minutes without activity", selector("idle", ["Off", ...IDLE.slice(1)]))
+            + setting("Standby after printing", "Default for new prints · Change in Print options",
+              switchPill(s.afterPrint), "toggle:afterPrint")
+            + setting("Countdown", "Before automatic standby",
+              selector("delay", DELAY.map(n => n < 60 ? n + " s" : n / 60 + " min")))
+            + `<div class="fill"></div>`
+            + holdKey("standby", "HOLD", "Standby now", "dark", "height:127px",
+              ready ? "" : "Requires an idle printer, heaters off and all zones at 45 °C or below", !ready);
+          break;
+        }
+        case 4:
+          rows = setting("Startup video", "Play the Snapmaker animation and sound on the next boot.",
+            switchPill(s.startupVideo), "toggle:startupVideo")
+            + setting("Firmware update", "Review a signed update sent over ADB.",
+              key("review", "Review update", "center-key orange", false, "height:54px;width:220px;font-size:19px"))
+            + setting("Panel build", "Artisan Panel · TE Field · GLES 3", "<strong>v1.0.0</strong>")
+            + setting("Controller firmware", "Online", '<b class="mono" style="color:var(--green)">V3.0.0</b>');
+          break;
+      }
+      return `<div class="row fill"><div class="cat-scroll">
+        ${cats.map(([name,color,sub],i) => key("setcat:" + i,
+          `<div><div class="k-title">${name}</div><div class="k-sub">${sub}</div></div>
+          <i class="dot" style="background:${s.setCat === i ? `var(--${color})` : "#8d8c84"}"></i>`,
+          "row-key " + (s.setCat === i ? "pressed" : ""))).join("")}
+        </div><div class="settings-scroll">${rows}</div></div>`;
+    }
+
+    // Simulated radio only. Keep network names, never passwords.
+    function signal(level) {
+      const bars = { Strong: 4, Medium: 3, Weak: 1 }[level];
+      return `<span class="signal" aria-label="${level}">${[1,2,3,4].map(n =>
+        `<i style="height:${n * 6}px;opacity:${n <= bars ? 1 : .2}"></i>`).join("")}</span>`;
+    }
+    function wifiView() {
+      let html = setting("Wi-Fi", s.wifiEnabled ? "Wireless network" : "Wireless radio off",
+        switchPill(s.wifiEnabled), "radio");
+      if (!s.wifiEnabled) return html;
+      const connected = WIFIS.find(([name]) => name === s.wifi);
+      if (connected) html += `<button data-a="details" class="oled wifi-current">
+        <div><div class="k-title">${s.wifi}</div><div class="mono">192.168.0.56</div></div>
+        <span class="mono">● CONNECTED</span>${signal(connected[1])}</button>`;
+      html += `<div class="spread"><b class="mono" style="font-size:16px;color:var(--dim)">AVAILABLE NETWORKS</b>
+        ${key("scan", s.scanning ? "Scanning…" : "Refresh", "center-key", s.scanning, "width:160px;height:54px;font-size:19px")}</div>`;
+      return html + WIFIS.map(([name, strength, locked], i) => name === s.wifi ? "" :
+        setting(name, (s.known.includes(name) ? "Saved · " : "") + (locked ? "WPA2" : "Open"),
+          signal(strength), "network:" + i)).join("");
+    }
+
+    function wifiDialog() {
+      const current = s.modal === "details";
+      const [name, strength, locked] = WIFIS[s.network];
+      const saved = s.known.includes(name);
+      const status = current ? "192.168.0.56" : s.modal === "joining" ? "Connecting…" :
+        s.modal === "failed" ? "Incorrect password" : locked ? "Saved network" : "Open network";
+      const actions = s.modal === "joining" ? "" : `<div class="row" style="height:104px">
+        ${saved ? holdKey("forget", "HOLD", "Forget network", "stop-key fill") : ""}
+        ${current ? "" : key(s.modal === "failed" ? "password" : "connect",
+          s.modal === "failed" ? "Try again" : "Connect", "orange center-key fill")}</div>`;
+      return `<div class="scrim"><div class="dialog"><section class="oled" style="gap:22px">
+        <div class="oled-top">${locked ? "WPA2" : "OPEN"} · ${strength.toUpperCase()} ${signal(strength)}</div>
+        <b style="font-size:32px">${name}</b><span class="mono" style="color:var(--${current ? "green" : "orange"})">${status}</span>
+        </section>${actions}</div></div>`;
+    }
+    function password() {
+      s.modal = "";
+      s.osk = { field: "wifi", label: "Password for " + WIFIS[s.network][0], value: "", secret: true, shift: false, symbols: 0 };
+    }
+    function connect(fail = false) {
+      const name = WIFIS[s.network][0];
+      s.modal = "joining";
+      later(() => {
+        if (fail) { s.modal = "failed"; return; }
+        if (!s.known.includes(name)) s.known.push(name);
+        s.wifi = name;
+        s.modal = "";
+      }, 1100);
+    }
+
 
     /* ==================== TE ON-SCREEN KEYBOARD ==================== */
     function oskView() {
       if (!s.osk) return "";
       const o = s.osk;
-      const shown = o.secret ? "•".repeat(o.value.length) : o.value;
+      const shown = escapeHtml((o.secret ? "•".repeat(o.value.length) : o.value).slice(-34));
       const rows =
         o.symbols === 2
           ? [
@@ -1696,28 +1685,29 @@
             <section class="oled fill" style="padding:14px 22px;justify-content:center">
               <div class="oled-top" style="margin-bottom:4px">
                 <span>${o.label.toUpperCase()}</span>
-                <span>TAP OUTSIDE TO CANCEL</span>
+                ${o.field === "wifi" ? '<span>DEMO · USE A SAMPLE PASSWORD</span>' : '<span>TAP OUTSIDE TO CANCEL</span>'}
               </div>
-              <div class="mono" style="font-size:34px;font-weight:750;min-height:42px;color:#f4f4f0">${shown}<span class="osk-cursor"></span></div>
+              <div class="mono" style="font-size:32px;white-space:nowrap;overflow:hidden;font-weight:750;min-height:42px;color:#f4f4f0">${shown}<span class="osk-cursor"></span></div>
             </section>
+            ${o.field === "wifi" ? key("reveal",o.secret ? "Show" : "Hide","center-key") : ""}
             ${holdKey("oskclear", "HOLD", "Clear", "dark compact-hold osk-clear")}
           </div>
 
           <div class="osk-row">
-            ${rows[0].map((c) => key("oskins:" + ch(c), ch(c), "osk-k")).join("")}
+            ${rows[0].map((c) => key("oskins:" + ch(c), escapeHtml(ch(c)), "osk-k")).join("")}
           </div>
           <div class="osk-row" style="padding:0 ${o.symbols ? 0 : 38}px">
-            ${rows[1].map((c) => key("oskins:" + ch(c), ch(c), "osk-k")).join("")}
+            ${rows[1].map((c) => key("oskins:" + ch(c), escapeHtml(ch(c)), "osk-k")).join("")}
           </div>
           <div class="osk-row">
             ${key("oskshift", leftModLabel, "osk-k " + ((o.shift && !o.symbols) || o.symbols === 2 ? "pressed" : "dark"), false, "flex:1.45")}
-            ${rows[2].map((c) => key("oskins:" + ch(c), ch(c), "osk-k")).join("")}
+            ${rows[2].map((c) => key("oskins:" + ch(c), escapeHtml(ch(c)), "osk-k")).join("")}
             ${key("oskbsp", "⌫", "osk-k dark", false, "flex:1.45")}
           </div>
           <div class="osk-row">
             ${key("osksym", o.symbols ? "ABC" : "123", "osk-k dark", false, "flex:1.6")}
             ${key("oskins: ", "Space", "osk-k", false, "flex:5.4")}
-            ${key("oskdone", "Done", "osk-k orange", false, "flex:2.2")}
+            ${key("oskdone", o.field === "wifi" ? "Connect" : "Done", "osk-k orange", !o.value.length, "flex:2.2")}
           </div>
         </div>
       </div>`;
@@ -1728,33 +1718,17 @@
       if (s.osk) return oskView();
       if (!s.modal) return "";
 
-      if (s.modal === "wifi") {
-        return `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true">
-          <section class="oled" style="padding:18px 22px">
-            <div class="oled-top"><span>WI-FI NETWORKS (${WIFIS.length})</span><span style="color:#2684ff">CONNECTED: ${s.wifi}</span></div>
-          </section>
-          <div class="wifi-list">
-            ${WIFIS.map(([name, sig, locked]) =>
-              key(
-                "pickwifi:" + name,
-                `<div><div class="k-title">${name}</div><div class="mono k-sub">${sig} signal · ${locked ? "WPA2" : "Open"}</div></div><i class="dot" style="background:${s.wifi === name ? "#14b876" : "#8d8c84"}"></i>`,
-                "row-key " + (s.wifi === name ? "pressed" : ""),
-                false,
-                "height:82px"
-              )
-            ).join("")}
-          </div>
-        </div></div>`;
-      }
-
-      if (s.modal === "temperature" || s.modal === "levelnum") {
-        const isLevelNum = s.modal === "levelnum";
+      if (["details","joining","failed","join"].includes(s.modal)) return wifiDialog();
+      if (s.modal === "update") return `<div class="scrim"><div class="dialog">
+        <b>Firmware update</b>No signed update staged.
+        ${key("close","Done","center-key dark")}</div></div>`;
+      if (s.modal === "temperature") {
         const i = s.edit;
-        const bed = isLevelNum || i === 2;
-        const dualPrintNoz = !isLevelNum && !bed && !!s.job && !!(f() && f().dual);
-        const max = isLevelNum ? 80 : bed ? (s.zone ? 80 : 110) : 300;
+        const bed = i === 2;
+        const dualPrintNoz = !bed && !!s.job && !!(f() && f().dual);
+        const max = bed ? (s.zone ? 80 : 110) : 300;
         const over = s.draft > max;
-        const heading = isLevelNum ? "DEFAULT LEVELING BED TEMP" : `${tools[i].toUpperCase()} TARGET`;
+        const heading = `${tools[i].toUpperCase()} TARGET`;
         return `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true">
           ${dualPrintNoz
             ? `<div class="row" style="height:68px">
@@ -1766,13 +1740,13 @@
             <div class="spread">
               <div>
                 <div class="mono" style="font-size:15px;color:#8b909c">${heading}</div>
-                <div class="mono" style="font-size:17px;color:#8b909c;margin-top:4px">${isLevelNum ? "Range 50–80 °C" : `Current ${s.actual[i]} °C · Max ${max} °C`}</div>
+                <div class="mono" style="font-size:17px;color:#8b909c;margin-top:4px">${`Current ${s.actual[i]} °C · Max ${max} °C`}</div>
               </div>
               <div class="mono" style="font-size:52px;font-weight:800;color:${over ? "#ff5519" : "#f4f4f0"}">${s.draft ? s.draft + "°" : "Off"}</div>
             </div>
           </section>
           <div class="row" style="height:74px">
-            ${(isLevelNum ? [50, 60, 70, 80] : bed ? [0, 50, 60, 80] : [0, 200, 210, 235])
+            ${(bed ? [0, 50, 60, 80] : [0, 200, 210, 235])
               .map((n) => key("set:" + n, `<span class="k-title">${n ? n + "°" : "Off"}</span>`, "center-key fill " + (s.draft === n ? "pressed" : "")))
               .join("")}
           </div>
@@ -1781,7 +1755,7 @@
               .map((k) => key("key:" + k, k, "center-key"))
               .join("")}
           </div>
-          ${key(isLevelNum ? "applylevelnum" : "applytemp", `<span class="k-title">${over ? "Max " + max + " °C" : "Apply"}</span>`, "center-key orange", over, "height:84px;width:100%")}
+          ${key("applytemp", `<span class="k-title">${over ? "Max " + max + " °C" : "Apply"}</span>`, "center-key orange", over, "height:84px;width:100%")}
         </div></div>`;
       }
 
@@ -1813,19 +1787,191 @@
       return "";
     }
 
+    // Mirror app/standby.rs. The toolbar can skip the idle wait for a demo.
+    const cool = () => !s.feed && !s.homing && !s.targets.some(Boolean) && s.actual.every(t => t <= 45);
+    let standbyTimer, idleTimer;
+    function resetIdle() {
+      clearTimeout(idleTimer);
+      if (s.idle && !s.job && !s.mode && !s.sleep && !s.osk && !s.modal && cool())
+        idleTimer = setTimeout(() => click("idleDemo"), IDLE[s.idle] * 60000);
+    }
+    function sleep() {
+      clearTimeout(standbyTimer);
+      clearTimeout(idleTimer);
+      clearTimeout(timer);
+      s.sleep = "sleeping";
+      s.job = "";
+      s.armed = false;
+      s.options = false;
+      s.xyz = null;
+      s.modal = "";
+      s.osk = null;
+    }
+    function countdown(kind) {
+      s.sleep = kind;
+      s.remaining = DELAY[s.delay];
+      function tick() {
+        if (--s.remaining <= 0) sleep();
+        else standbyTimer = setTimeout(tick, 1000);
+        render();
+      }
+      standbyTimer = setTimeout(tick, 1000);
+    }
+    function standbyView() {
+      if (s.sleep === "sleeping") return '<button class="blank" data-a="wake">Tap to wake</button>';
+      if (s.sleep === "idle") return `<button class="blank" data-a="cancelSleep">
+        <b class="mono">IDLE · STANDBY IN</b><strong class="mono" style="color:var(--orange);font-size:88px">${s.remaining} s</strong>
+        Tap anywhere to stay awake</button>`;
+      return `<div class="col fill"><section class="oled fill">
+        <div class="oled-top" style="color:var(--green)">● PRINT COMPLETE</div>
+        <div class="row fill" style="align-items:center">${preview(f().art, 360)}
+          <div class="col" style="width:650px;flex-shrink:0">
+            <b class="mono" style="color:var(--orange)">AUTO STANDBY</b>
+            <b style="font-size:48px">${s.sleep === "cooling" ? "Cooling down" : "Standby in " + s.remaining + "s"}</b>
+            ${escapeHtml(f().name)}<div class="oled-rule"></div>
+            <div class="spread mono">${s.actual.map((t,i) => `<span>${["LEFT","RIGHT","BED"][i]}　${t}°</span>`).join("")}</div>
+            <small>${s.sleep === "cooling" ? "Waiting for idle and all zones at 45 °C or below." : "Tap the screen to wake the printer from standby."}</small>
+          </div>
+        </div></section>${key("cancelSleep","Cancel standby","center-key orange",false,"height:168px")}</div>`;
+    }
+    function printPreview(m) {
+      return `<div class="print-preview">
+        ${s.options ? `<div class="options"><b class="mono">PRINT OPTIONS</b>
+          <button data-a="arm" class="spread"><div><b>Auto standby</b><div class="mono">AFTER COOLDOWN</div></div>
+          <span class="rocker ${s.armed ? "on" : ""}"><b>OFF</b><b>ON</b></span></button></div>` :
+          `<button class="model" data-a="options">${preview(m.art, 300)}</button>`}
+        <button data-a="options" class="sliders" aria-label="Print options">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="${s.options ? "M5 5L19 19M5 19L19 5" : "M3 6H7M11 6H21M3 17H14M18 17H21M9 4a2 2 0 1 0 0 4a2 2 0 1 0 0 -4M16 15a2 2 0 1 0 0 4a2 2 0 1 0 0 -4"}"/></svg>
+          ${s.armed && !s.options ? '<i class="dot"></i>' : ""}</button>
+      </div>`;
+    }
+    function beginZ() {
+      s.cal = 0;
+      s.mode = "Auto measuring";
+      later(() => { s.cal = 1; later(() => (s.mode = "Auto complete"), 1300); }, 1300);
+    }
+
+    // Drag previews use the original DOM until release, preserving pointer capture.
+    function paintSelector(track, index) {
+      const light = track.dataset.selector === "lightLevel";
+      Array.from(track.children).forEach((btn, i) => {
+        btn.classList.toggle("pressed", i === index && (!light || i === 0));
+        btn.classList.toggle("orange", light && i > 0 && i <= index);
+      });
+      if (light) track.closest(".set-row").querySelector(".k-sub").textContent = index * 20 + "% brightness";
+    }
+    panel.addEventListener("pointerdown", e => {
+      if (e.button !== 0) return;
+      const track = e.target.closest("[data-selector], .rocker, [data-mesh]");
+      if (!track || !e.isPrimary || contacts.size || s.homing) return;
+      const {clientX:x, clientY:y} = e;
+      const field = track.dataset.selector;
+      const mesh = track.hasAttribute("data-mesh");
+      const [yaw,pitch] = s.angles;
+      const rect = track.getBoundingClientRect();
+      let value;
+      track.setPointerCapture(e.pointerId);
+      track.onpointermove = ev => {
+        if (field) {
+          const centers = Array.from(track.children, b => b.getBoundingClientRect()).map(r => r.x + r.width / 2);
+          value = centers.reduce((best,c,i) => Math.abs(ev.clientX - c) < Math.abs(ev.clientX - centers[best]) ? i : best, 0);
+          paintSelector(track, value);
+        } else if (mesh) {
+          s.angles = [yaw + (ev.clientX - x) / rect.width * 4,
+            Math.max(.25, Math.min(1.3, pitch + (ev.clientY - y) / rect.height * 2))];
+          track.innerHTML = meshHtml(true,470);
+        } else {
+          value = ev.clientX >= rect.x + rect.width/2;
+          track.classList.toggle("on", value);
+        }
+      };
+      track.onpointermove(e);
+      track.onpointerup = track.onpointercancel = track.onlostpointercapture = ev => {
+        track.onpointermove = track.onpointerup = track.onpointercancel = track.onlostpointercapture = null;
+        if (mesh) return;
+        if (ev.type !== "pointerup") return render();
+        if (field) click(`choose:${field}:${value}`);
+        else if (s.armed !== value) {
+          s.armed = value;
+          render();
+          if (value) popBadge();
+        }
+      };
+    });
+    const contacts = new Map();
+    function jogFrame(now) {
+      for (const [id, jog] of contacts) {
+        const {axis, dir, btn} = jog;
+        if (!btn.isConnected || !s.xyz) { contacts.delete(id); continue; }
+        if (s.jogMode) {
+          const speed = axis === 2 ? Z[s.z] : XY[s.xy];
+          moveAxis(axis, dir * speed * SPEED[s.speed] / 100 * Math.min(50, now - jog.time) / 1000);
+          jog.time = now;
+        }
+      }
+      if (contacts.size) requestAnimationFrame(jogFrame);
+    }
+    panel.addEventListener("pointerdown", e => {
+      const btn = e.target.closest('[data-a^="jog:"]');
+      if (!btn || btn.disabled || holdState || e.button !== 0) return;
+      const [, axis, dir] = btn.dataset.a.split(":").map(Number);
+      if (Array.from(contacts.values()).some(j => j.axis === axis)) return;
+      btn.setPointerCapture(e.pointerId);
+      const opposite = panel.querySelector(`[data-a="jog:${axis}:${-dir}"]`);
+      opposite.disabled = true;
+      if (!contacts.size) requestAnimationFrame(jogFrame);
+      contacts.set(e.pointerId, {axis, dir, btn, time: performance.now()});
+      if (!s.jogMode) moveAxis(axis, dir * STEPS[s.step]);
+      btn.onlostpointercapture = () => {
+        contacts.delete(e.pointerId);
+        opposite.disabled = false;
+        btn.onpointermove = null;
+      };
+      btn.onpointermove = ev => {
+        if (!btn.contains(document.elementFromPoint(ev.clientX,ev.clientY))) btn.releasePointerCapture(ev.pointerId);
+      };
+    });
+
+
     function render() {
       cancelHold();
+      panel.inert = false;
       panel.classList.toggle("theme-dark", s.dark);
-      const body = s.job
+      resetIdle();
+      const wasKeyboard = !!panel.querySelector(".osk-deck");
+      const wasDialog = !!panel.querySelector(".dialog");
+      const scroll = panel.querySelector(".settings-scroll");
+      const scrollTop = scroll?.scrollTop;
+      const fileTop = panel.querySelector(".file-grid")?.scrollTop;
+      const oldPath = panel.dataset.path;
+      panel.dataset.path = s.path;
+      const oldTab = panel.dataset.tab;
+      const tab = s.page === 4 && !s.sleep && !s.job ? String(s.setCat) : "";
+      panel.dataset.tab = tab;
+      const body = s.sleep ? standbyView() : s.job
         ? jobView()
         : [filesView, filamentView, moveView, calibrateView, settingsView][s.page]();
-      panel.innerHTML = body + (!s.job && !s.mode ? dock() : "") + dialogView();
+      panel.innerHTML = s.sleep ? body : body + (!s.job && !s.mode ? dock() : "") + dialogView();
+      const slide = { duration:220, easing:"cubic-bezier(.22,1,.36,1)" };
+      if (!wasKeyboard) panel.querySelector(".osk-deck")?.animate([{ transform:"translateY(480px)" }, {}], slide);
+      if (!wasDialog) panel.querySelector(".dialog")?.animate([{ transform:"translateY(760px)" }, {}], slide);
+      const rows = panel.querySelector(".settings-scroll");
+      if (rows && scroll && oldTab === tab) rows.scrollTop = scrollTop;
+      const files = panel.querySelector(".file-grid");
+      if (files && oldPath === s.path && fileTop) files.scrollTop = fileTop;
+      if (rows && scroll && oldTab !== tab) rows.animate([{opacity:0},{opacity:1}],150);
+      panel.querySelectorAll("[data-selector]").forEach(track => paintSelector(track,+s[track.dataset.selector]));
+      const busy = !!(s.job || s.sleep || s.mode || s.osk || s.modal || s.homing || s.feed);
+      for (const id of ["demo","demodual","wifiDemo","usb","idleDemo"]) {
+        const button = document.querySelector(`[data-a="${id}"]`);
+        button.disabled = busy || (id === "idleDemo" && !cool());
+        if (id === "usb") button.textContent = s.usb ? "Detach USB" : "Attach USB";
+      }
 
       document.getElementById("t-light").classList.toggle("on", !s.dark);
       document.getElementById("t-dark").classList.toggle("on", s.dark);
       document.querySelector('[data-a="finish"]').disabled = s.job !== "Printing" || !!s.modal || !!s.osk;
-      document.querySelector('[data-a="demo"]').disabled = !!s.mode || !!s.job || !!s.modal || !!s.osk;
-      document.querySelector('[data-a="demodual"]').disabled = !!s.mode || !!s.job || !!s.modal || !!s.osk;
     }
 
     function ready() {
@@ -1837,6 +1983,7 @@
       const m = f() || s.models[0];
       if (!m) return;
       s.id = m.id;
+      s.armed = s.afterPrint; s.options = false;
       s.modal = "";
       s.osk = null;
       s.batchMode = false;
@@ -1874,7 +2021,7 @@
       s.batchMode = false;
     }
 
-    /* Unified Hold-to-Act mechanical gesture (380ms for OSK Clear, 750ms for hardware/delete) */
+    // Same sweep and feedback as HOLD_DURATION and HOLD_FEEDBACK in src/app.rs.
     let holdState = null;
     function cancelHold() {
       if (!holdState) return;
@@ -1890,23 +2037,40 @@
       holdState = null;
     }
     function fireHold(action) {
-      if (action === "start") begin(false);
+      if (action === "start") { clearTimeout(timer); begin(false); }
+      else if (action === "zcal") { s.fromLeveling = false; beginZ(); }
+      else if (action === "standby" && cool()) sleep();
+      else if (action === "forget") {
+        const name = WIFIS[s.network][0];
+        s.known = s.known.filter(v => v !== name);
+        if (name === s.wifi) s.wifi = "";
+        s.modal = "";
+      }
       else if (action === "stop") {
         clearTimeout(timer);
-        s.job = "Stopped";
+        s.job = "Stopped"; s.armed = false; s.options = false; s.actual = [24,24,23];
         s.targets = [0, 0, 0];
         s.modal = "";
       } else if (action === "home") {
-        s.xyz = [0, 0, 0];
+        s.homing = true;
+        later(() => { s.xyz = [0,0,0]; s.homing = false; }, 1350);
       } else if (action === "oskclear") {
         if (s.osk) s.osk.value = "";
-      } else if (action === "delfile") {
-        if (s.id !== null) deleteIds([s.id]);
       } else if (action === "batchdel") {
         if (s.batchSel.length) deleteIds(s.batchSel);
       }
-      render();
+      panel.inert = true;
+      feedbackTimer = setTimeout(() => { panel.inert = false; render(); }, 400);
     }
+    window.addEventListener("blur", () => {
+      cancelHold();
+      cancelLongPress();
+      for (const [id, jog] of contacts) {
+        if (jog.btn.hasPointerCapture(id)) jog.btn.releasePointerCapture(id);
+      }
+      contacts.clear();
+    });
+
     /* Long-press on a file tile (420ms) enters selection mode */
     let lpTimer = null;
     let suppressClick = false;
@@ -1927,9 +2091,9 @@
         return;
       }
       const btn = e.target.closest("[data-hold]");
-      if (!btn || btn.disabled || holdState || e.button !== 0) return;
+      if (!btn || btn.disabled || holdState || contacts.size || e.button !== 0) return;
       const action = btn.dataset.hold;
-      const dur = action === "oskclear" ? 380 : 750;
+      const dur = 550;
       btn.setPointerCapture(e.pointerId);
       btn.classList.add("holding");
       const start = performance.now();
@@ -1943,13 +2107,16 @@
         if (ring) ring.style.strokeDashoffset = (75.4 * (1 - p)).toFixed(1);
         if (tag) tag.textContent = p >= 1 ? "DONE" : "HOLDING…";
         if (p >= 1) {
-          cancelHold();
+          holdState = null;
           fireHold(action);
           return;
         }
         holdState.raf = requestAnimationFrame(tick);
       };
       holdState = { btn, id: e.pointerId, raf: requestAnimationFrame(tick) };
+    });
+    panel.addEventListener("pointermove", e => {
+      if (holdState?.id === e.pointerId && !holdState.btn.contains(document.elementFromPoint(e.clientX,e.clientY))) cancelHold();
     });
     for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) {
       panel.addEventListener(ev, (e) => {
@@ -1966,21 +2133,23 @@
       const [v, w] = rest.split(":");
       const n = Number(v);
 
-      if (s.feed && ["page", "demo", "picknozzle", "temp", "cool"].includes(k)) {
-        clearTimeout(timer);
-        s.feed = "";
-      }
+      if (panel.inert && k !== "reset") return;
+      if (s.homing && !["reset","theme"].includes(k)) return;
+      if (s.feed && !["reset","theme"].includes(k)) return;
 
       switch (k) {
         case "theme": s.dark = n === 1; break;
         case "reset": {
+          clearTimeout(standbyTimer);
+          clearTimeout(scanTimer);
+          clearTimeout(feedbackTimer);
           clearTimeout(timer);
           const keepDark = s.dark;
           s = initial();
           s.dark = keepDark;
           break;
         }
-        case "page": s.page = n; s.batchMode = false; s.batchSel = []; break;
+        case "page": s.tool = s.active; s.page = n; s.batchMode = false; s.batchSel = []; break;
         case "setcat": s.setCat = n; break;
         case "source": s.path = n ? "USB" : "Local"; s.id = dirFiles()[0] ?? null; break;
         case "folder": s.path += "/" + v; s.id = dirFiles()[0] ?? null; break;
@@ -2009,8 +2178,12 @@
         case "togglezone": s.zone = s.zone ? 0 : 1; break;
         case "demo": s.id = 0; begin(true); break;
         case "demodual": s.id = 2; begin(true); break;
-        case "finish": s.job = "Complete"; s.amt = 100; s.targets = [0, 0, 0]; s.modal = ""; break;
-        case "files": s.page = 0; s.job = ""; s.amt = 0; break;
+        case "finish":
+          s.job = "Complete"; s.amt = 100; s.targets = [0, 0, 0]; s.modal = ""; s.options = false;
+          if (s.armed) s.sleep = "cooling";
+          later(() => { s.actual = [32, 30, 39]; if (s.sleep === "cooling") countdown("finished"); }, 1800);
+          break;
+        case "files": s.page = 0; s.tool = s.active; s.job = ""; s.amt = 0; break;
         case "pause": s.job = s.job === "Paused" ? "Printing" : "Paused"; break;
         case "offset": s.editZ = Number.isFinite(n) && v !== "" ? n : (f() || s.models[0]).noz; s.modal = "offset"; break;
         case "live": {
@@ -2018,7 +2191,7 @@
           s.offset[noz] = +(s.offset[noz] + n * Z_STEPS[s.zStep]).toFixed(2);
           break;
         }
-        case "picknozzle": s.active = n; break;
+        case "picknozzle": s.tool = n; if (s.xyz) s.active = n; break;
         case "temp": s.edit = n; s.draft = s.targets[n]; s.fresh = true; s.modal = "temperature"; break;
         case "switchnoztemp": s.edit = n; s.draft = s.targets[n]; s.fresh = true; break;
         case "switchnozz": s.editZ = n; break;
@@ -2029,66 +2202,90 @@
           s.fresh = false;
           break;
         case "applytemp": s.targets[s.edit] = s.draft; s.actual[s.edit] = s.draft || 24; s.modal = ""; break;
-        case "applylevelnum": s.levelTemp = Math.max(50, Math.min(80, s.draft || 70)); s.modal = ""; break;
-        case "close": s.modal = ""; break;
-        case "step": case "grid": case "meshView": case "zStep": s[k] = n; break;
-        case "jog": moveAxis(n, Number(w) * STEPS[s.step]); break;
+        case "close": if (s.modal === "joining") clearTimeout(timer); s.modal = ""; break;
+        case "grid": case "meshView": case "zStep": s[k] = n; break;
+
         case "feed": startFeed(s.active, v); break;
         case "level": s.mode = "Bed setup"; s.fromLeveling = true; break;
         case "setlevel": s.levelTemp = n; break;
         case "probe":
           s.mode = "Heating";
           s.fromLeveling = true;
+          s.offset = [0,0];
           s.targets = [150, 0, s.levelTemp];
           later(() => {
             s.mode = "Probing";
             s.actual = [150, 24, s.levelTemp];
             later(() => {
-              s.cal = 0;
-              s.mode = "Auto measuring";
-              later(() => {
-                s.cal = 1;
-                later(() => { s.mode = "Level complete"; s.meshView = 0; }, 1300);
-              }, 1300);
-            }, 1500);
+              s.mode = "Level complete"; s.meshView = 0;
+              s.targets = [0,0,0]; s.actual = [24,24,24];
+            }, 1800);
           }, 1200);
-          break;
-        case "zcal":
-          s.fromLeveling = false;
-          s.cal = 0;
-          s.mode = "Auto measuring";
-          later(() => { s.cal = 1; later(() => (s.mode = "Auto complete"), 1300); }, 1300);
           break;
         case "saved": s.mode = "Saved mesh"; s.fromLeveling = false; s.grid = s.saved.grid; s.levelTemp = s.saved.temp; s.meshView = 0; break;
         case "save":
-          if (s.mode === "Level complete") { s.saved = { grid: s.grid, temp: s.levelTemp }; s.calibrated = true; }
-          if (s.mode === "Auto complete") s.calibrated = true;
-          endCal();
+          s.saving = true;
+          later(() => {
+            s.saving = false;
+            if (s.mode === "Level complete") {
+              s.saved = { grid:s.grid, temp:s.levelTemp };
+              beginZ();
+            } else {
+              s.calibrated = true;
+              endCal();
+            }
+          }, 950);
           break;
         case "cancelcal": endCal(); break;
         // Settings & OSK
-        case "setlight": s.lightLevel = n; break;
-        case "setsleep": s.sleepMins = n; break;
-        case "togglesetting": s[v] = !s[v]; break;
-        case "openwifi": s.modal = "wifi"; break;
-        case "pickwifi": {
-          const found = WIFIS.find((x) => x[0] === rest);
-          s.modal = "";
-          if (found && found[2] && rest !== s.wifi) {
-            s.pendingWifi = rest;
-            s.osk = { field: "wifi", label: `Password for ${rest}`, value: "", secret: true, shift: false, symbols: 0 };
-          } else {
-            s.wifi = rest;
+        case "choose": s[v] = v === "dark" ? w === "1" : Number(w); break;
+        case "toggle": s[v] = !s[v]; break;
+        case "radio":
+          s.wifiEnabled = !s.wifiEnabled;
+          if (s.wifiEnabled && !s.wifi) s.wifi = s.known[0] || "";
+          break;
+        case "scan":
+          s.scanning = true;
+          clearTimeout(scanTimer);
+          scanTimer = setTimeout(() => {
+            s.scanning = false;
+            const btn = panel.querySelector('[data-a="scan"]');
+            if (btn) { btn.disabled = false; btn.textContent = "Refresh"; }
+          }, 950);
+          break;
+        case "details": s.network = WIFIS.findIndex(ap => ap[0] === s.wifi); s.modal = "details"; break;
+        case "network":
+          s.network = n;
+          if (WIFIS[n][2] && !s.known.includes(WIFIS[n][0])) password();
+          else s.modal = "join";
+          break;
+        case "connect": connect(); break;
+        case "password": password(); break;
+        case "reveal": s.osk.secret = !s.osk.secret; break;
+        case "review": s.modal = "update"; break;
+        case "usb":
+          s.usb = !s.usb;
+          if (!s.usb && s.path.startsWith("USB")) {
+            s.path = "Local"; s.id = dirFiles()[0] ?? null;
+            s.batchMode = false; s.batchSel = [];
           }
           break;
-        }
+        case "wifiDemo": s.batchMode = false; s.batchSel = []; s.page = 4; s.setCat = 1; break;
+        case "idleDemo":
+          if (s.job || s.mode || !cool()) return;
+          countdown("idle"); break;
+        case "cancelSleep": case "wake":
+          clearTimeout(standbyTimer);
+          s.sleep = ""; s.armed = false; break;
+        case "options": s.options = !s.options; break;
+        case "arm": s.armed = !s.armed; break;
+        case "disarm": s.armed = false; break;
+        case "meshReset": s.angles = [.65, .68]; break;
         case "editname":
           s.osk = { field: "name", label: "Machine name", value: s.machineName, secret: false, shift: false, symbols: 0 };
           break;
-        case "editlevelnum":
-          s.draft = s.levelTemp; s.fresh = true; s.modal = "levelnum"; break;
         case "oskins":
-          if (s.osk && s.osk.value.length < 28) {
+          if (s.osk && s.osk.value.length < (s.osk.field === "wifi" ? 63 : 36)) {
             s.osk.value += rest;
             if (s.osk.shift && !s.osk.symbols) s.osk.shift = false;
           }
@@ -2107,7 +2304,10 @@
           if (s.osk) {
             const val = s.osk.value.trim();
             if (s.osk.field === "name" && val) s.machineName = val;
-            if (s.osk.field === "wifi" && s.pendingWifi) s.wifi = s.pendingWifi;
+            if (s.osk.field === "wifi") {
+              if (!s.osk.value.length) return;
+              connect(s.osk.value.length < 8);
+            }
             if (s.osk.field === "rename" && val) {
               const targetId = s.osk.targetId ?? s.id;
               const m = findModel(targetId);
@@ -2121,11 +2321,30 @@
           break;
       }
       render();
+      if (k === "options") {
+        panel.querySelector(".options,.model")?.animate([{opacity:0,transform:`translateY(${s.options ? 28 : -20}px)`},{}], {duration:210,easing:"cubic-bezier(.22,.85,.25,1)"});
+        panel.querySelector(".sliders svg")?.animate([{transform:"rotate(60deg)",opacity:0},{}],210);
+      }
+      if (k === "radio" || k === "toggle") {
+        const knob = panel.querySelector('[data-a="' + a + '"] .te-switch i');
+        const wasOn = !knob?.parentNode.classList.contains("on");
+        knob?.animate([{transform:wasOn ? "translateX(44px)" : "translateX(0)"},{}], {duration:150,easing:"ease-out"});
+      }
+      if (k === "arm" || k === "disarm") {
+        const thumb = panel.querySelector(".rocker");
+        thumb?.animate([{ transform: s.armed ? "translateX(-68px)" : "translateX(68px)" }, {transform:"translateX(0)"}],
+          {duration:210,easing:"cubic-bezier(.32,1.66,.56,1)",pseudoElement:"::before"});
+      }
+      if (k === "arm") popBadge();
+    }
+    function popBadge() {
+      panel.querySelector(".badge")?.animate([{transform:"scale(.76)",opacity:0},{}],
+        {duration:180,easing:"cubic-bezier(.2,1.54,.48,1)"});
     }
 
     function endCal() {
       clearTimeout(timer);
-      if (["Heating", "Probing", "Level complete", "Auto measuring"].includes(s.mode)) s.targets[2] = 0;
+      if (s.fromLeveling) { s.targets = [0,0,0]; s.actual = [24,24,23]; }
       s.mode = "";
       s.fromLeveling = false;
       s.cal = 0;
@@ -2143,10 +2362,17 @@
       if (e.target.classList.contains("scrim")) return click("close");
       if (e.target.classList.contains("osk-wrap")) return click("oskcancel");
       const b = e.target.closest("button[data-a]");
-      if (b && !b.disabled) click(b.dataset.a);
+      if (!b || b.disabled || b.dataset.a.startsWith("jog:")) return;
+      if (e.target.closest(".rocker") && e.detail) return;
+      click(b.dataset.a);
     });
+    document.addEventListener("pointerdown", resetIdle);
     document.addEventListener("keydown", (e) => {
+      if (panel.inert) return;
+      if (s.sleep) { if (e.key === "Escape") click(s.sleep === "sleeping" ? "wake" : "cancelSleep"); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (s.osk) {
+        e.preventDefault();
         if (e.key === "Escape") click("oskcancel");
         else if (e.key === "Enter") click("oskdone");
         else if (e.key === "Backspace") click("oskbsp");
