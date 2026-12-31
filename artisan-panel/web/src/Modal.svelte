@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte'
   import Icon from './Icon.svelte'
-  let { title, close, children, locked=false }: {
-    title: string; close: () => void; children: Snippet; locked?: boolean
+  let { title, close, children, locked=false, wide=false, bare=false }: {
+    title: string; close: () => void; children: Snippet; locked?: boolean; wide?: boolean; bare?: boolean
   } = $props()
   let dialog: HTMLDialogElement
   onMount(() => {
@@ -10,14 +10,17 @@
     return () => dialog.close()
   })
 </script>
-<dialog bind:this={dialog} aria-label={title} oncancel={e => { e.preventDefault(); if (!locked) close() }}
+<dialog bind:this={dialog} class={[wide && 'wide']} aria-label={title} oncancel={e => { e.preventDefault(); if (!locked) close() }}
   onpointerdown={e => { if (!locked && e.target === dialog) close() }}>
   <section class="stack">
-    <div class="row spread modal-head"><h2>{title}</h2><button class="square compact" aria-label="Close" onclick={close} disabled={locked}><Icon name="close"/></button></div>
+    {#if !bare}
+      <div class="row spread modal-head"><h2>{title}</h2><button class="square compact" aria-label="Close" onclick={close} disabled={locked}><Icon name="close"/></button></div>
+    {/if}
     {@render children()}
   </section>
 </dialog>
 
 <style>
+  dialog.wide { width: min(580px, calc(100vw - 24px)); }
   .modal-head { align-items: center; }
 </style>

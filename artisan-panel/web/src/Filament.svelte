@@ -7,14 +7,15 @@
     panel: Panel; status: Status; connected: boolean; openMove: () => void
   } = $props()
 
-  type Confirmed = { action: 'switch'; tool: number } | { action: 'feed'; tool: number; unload: boolean }
-  type Command = Confirmed | { action: 'target'; heater: number; celsius: number }
+  type Command =
+    | { action: 'switch'; tool: number }
+    | { action: 'feed'; tool: number; unload: boolean }
+    | { action: 'target'; heater: number; celsius: number }
 
   let selectedTool = $state(0)
   let lastHardwareTool: number | null = null
-  let confirm = $state<{ title: string; hint: string; command: Confirmed }>()
   let heater = $state<number>()
-  let target = $state<number>()
+  let target = $state<number>(0)
   let pending = $state('')
   let issue = $state('')
 
@@ -23,7 +24,9 @@
   const heaters = $derived([status.extruder, status.extruder1, status.heater_bed])
   const labels = $derived(['Left nozzle', 'Right nozzle', machine.whole_bed ? 'Whole bed' : 'Inner bed'])
   const cardLabels = ['T0 · LEFT NOZZLE', 'T1 · RIGHT NOZZLE']
+  const tempHeaders = ['LEFT NOZZLE TARGET', 'RIGHT NOZZLE TARGET', 'BED TARGET']
   const maxTemp = $derived(heater === 2 ? (machine.whole_bed ? 80 : 110) : 300)
+  const over = $derived(heater !== undefined && target > maxTemp)
   const homed = $derived(status.toolhead.homed_axes === 'xyz')
   const idle = $derived(machine.phase === 'idle')
   const tuning = $derived(['printing', 'paused'].includes(machine.phase))
@@ -61,31 +64,16 @@
     }
   })
 
-  // Never carry a pending confirmation or temperature draft into a new job or session.
+  // Never carry a pending temperature draft into a new job or session.
   $effect(() => {
     connected; phase; filename; tool; wholeBed
     dismiss()
   })
 
-  function allowed(command: Confirmed) {
-    if (!ready) return false
-    if (command.action === 'feed') return canFeed && command.tool === tool
-    return idle && homed && command.tool !== tool
-  }
-
-  function ask(command: Confirmed, title: string, hint: string) {
-    issue = ''
-    confirm = { title, hint, command }
-  }
-
   function selectCard(index: number) {
     selectedTool = index
-    if (index !== tool && canSwitch) {
-      ask(
-        { action: 'switch', tool: index },
-        'Switch to ' + labels[index].toLowerCase() + '?',
-        'Check that the toolhead can move freely.'
-      )
+    if (ready && idle && homed && tool !== index) {
+      void send({ action: 'switch', tool: index })
     }
   }
 
@@ -93,7 +81,7 @@
     if (!canHeat) return
     issue = ''
     heater = index
-    target = heaters[index].target
+    target = Math.round(heaters[index].target)
   }
 
   async function send(command: Command) {
@@ -102,7 +90,6 @@
     issue = ''
     try {
       await panel.request('/printer/controls', 'POST', command)
-      confirm = undefined
       heater = undefined
     } catch (e) {
       issue = e instanceof Error ? e.message : 'Command failed. Check the printer before retrying.'
@@ -112,14 +99,18 @@
   }
 
   function dismiss() {
-    confirm = undefined
     heater = undefined
     issue = ''
+  }
+
+  function onTempInput(e: Event) {
+    const raw = (e.currentTarget as HTMLInputElement).value.trim()
+    target = raw === '' ? 0 : Math.max(0, Math.min(999, parseInt(raw, 10) || 0))
   }
 </script>
 
 <div class="filament stack">
-  {#if issue && !confirm && heater === undefined}
+  {#if issue && heater === undefined}
     <div class="notice row spread" role="alert">
       <span>{issue}</span>
       <button class="square compact" aria-label="Dismiss error" onclick={() => issue = ''}>
@@ -243,11 +234,7 @@
       type="button"
       class="green keycap"
       disabled={!canFeed || selectedTool !== tool}
-      onclick={() => ask(
-        { action: 'feed', tool, unload: false },
-        'Load filament?',
-        'Feed motor will run on the ' + labels[tool].toLowerCase() + '. Check the filament path.'
-      )}
+      onclick={() => send({ action: 'feed', tool, unload: false })}
     >
       <span class="ring" aria-hidden="true"></span>
       <span class="key-meta">
@@ -260,11 +247,7 @@
       type="button"
       class="keycap"
       disabled={!canFeed || selectedTool !== tool}
-      onclick={() => ask(
-        { action: 'feed', tool, unload: true },
-        'Unload filament?',
-        'Feed motor will run on the ' + labels[tool].toLowerCase() + '. Check the filament path.'
-      )}
+      onclick={() => send({ action: 'feed', tool, unload: true })}
     >
       <span class="ring" aria-hidden="true"></span>
       <span class="key-meta">
@@ -275,38 +258,54 @@
   </div>
 </div>
 
-{#if confirm}
-  <Modal title={confirm.title} close={dismiss} locked={!!pending}>
-    <p>{confirm.hint}</p>
-    {#if issue}<p role="alert" class="notice">{issue}</p>{/if}
-    <button
-      class="accent"
-      disabled={!allowed(confirm.command)}
-      onclick={() => confirm && allowed(confirm.command) && send(confirm.command)}
-    >
-      {pending ? 'Working…' : 'Confirm'}
-    </button>
-  </Modal>
-{:else if heater !== undefined}
-  <Modal title={labels[heater] + ' target'} close={dismiss} locked={!!pending}>
-    <form class="stack" onsubmit={e => {
+{#if heater !== undefined}
+  <Modal title={labels[heater] + ' target'} bare close={dismiss} locked={!!pending}>
+    <form class="stack temp-modal" onsubmit={e => {
       e.preventDefault()
-      if (canHeat && target !== undefined && heater !== undefined) {
+      if (canHeat && !over && heater !== undefined) {
         void send({ action: 'target', heater, celsius: target })
       }
     }}>
-      <label for="temperature">Temperature (0–{maxTemp} °C)</label>
-      <div class="row">
-        <input id="temperature" type="number" min="0" max={maxTemp} required inputmode="numeric" bind:value={target}/>
-        <button type="button" onclick={() => target = 0}>Off</button>
+      <div class="screen temp-oled">
+        <div class="temp-oled-meta">
+          <span class="temp-oled-label">{tempHeaders[heater]}</span>
+          <span class="temp-oled-sub">Current {Math.round(heaters[heater].temperature)} °C · Max {maxTemp} °C</span>
+        </div>
+        <div class={['temp-oled-input-wrap', { over }]}>
+          <input
+            aria-label={labels[heater] + ' target temperature'}
+            type="number"
+            min="0"
+            max="999"
+            inputmode="numeric"
+            placeholder="Off"
+            value={target > 0 ? target : ''}
+            oninput={onTempInput}
+          />{#if target > 0}<span class="temp-oled-unit" aria-hidden="true">°</span>{/if}
+        </div>
       </div>
-      <div class="choices">
-        {#each heater === 2 ? [40, 60, 70, 80] : [180, 200, 215, 240] as temp}
-          <button type="button" aria-pressed={target === temp} onclick={() => target = temp}>{temp}°</button>
+
+      <div class="presets">
+        {#each heater === 2 ? [0, 50, 60, 80] : [0, 200, 210, 235] as n}
+          <button
+            type="button"
+            class={['preset-key', { dark: target === n }]}
+            aria-pressed={target === n}
+            onclick={() => target = n}
+          >
+            {n === 0 ? 'Off' : n + '°'}
+          </button>
         {/each}
       </div>
+
       {#if issue}<p class="notice" role="alert">{issue}</p>{/if}
-      <button class="accent" disabled={!canHeat}>{pending ? 'Setting…' : 'Set target'}</button>
+
+      <div class="temp-actions">
+        <button type="button" onclick={dismiss} disabled={!!pending}>Cancel</button>
+        <button class="accent" type="submit" disabled={!canHeat || over}>
+          {over ? 'Maximum ' + maxTemp + ' °C' : pending ? 'Setting…' : 'Apply'}
+        </button>
+      </div>
     </form>
   </Modal>
 {/if}
@@ -476,8 +475,95 @@
     opacity: 0.85;
   }
 
-  .choices { display: flex; gap: 10px; }
-  .choices button { flex: 1; padding-inline: 6px; }
+  .temp-modal { gap: 12px; }
+  .temp-oled {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 20px;
+    min-height: 100px;
+  }
+  .temp-oled-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .temp-oled-label {
+    font: 600 13px/1.2 var(--mono);
+    letter-spacing: 0.04em;
+    color: var(--oled-dim);
+    text-transform: uppercase;
+  }
+  .temp-oled-sub {
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--oled-dim);
+  }
+  .temp-oled-input-wrap {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    color: var(--oled-ink);
+    flex: none;
+  }
+  .temp-oled-input-wrap.over {
+    color: var(--orange);
+  }
+  .temp-oled-input-wrap input {
+    width: 3.1ch;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
+    font: 700 44px/1 var(--mono);
+    letter-spacing: -0.04em;
+    text-align: right;
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+  .temp-oled-input-wrap input::placeholder {
+    color: var(--oled-ink);
+    opacity: 0.9;
+  }
+  .temp-oled-input-wrap input::-webkit-outer-spin-button,
+  .temp-oled-input-wrap input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .temp-oled-input-wrap input:focus {
+    outline: none;
+    box-shadow: none;
+  }
+  .temp-oled-unit {
+    font: 700 44px/1 var(--mono);
+    letter-spacing: -0.04em;
+    color: inherit;
+  }
+
+  .presets {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+  .preset-key {
+    height: 64px;
+    padding: 0 8px;
+    font: 700 18px/1 var(--mono);
+  }
+
+  .temp-actions {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 12px;
+  }
+  .temp-actions button {
+    min-height: 62px;
+  }
 
   @media (max-width: 820px) {
     .nozzle-grid { grid-template-columns: 1fr; }

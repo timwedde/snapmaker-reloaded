@@ -36,9 +36,12 @@ impl State {
                     return Err("Jog expired");
                 }
                 let index = axis as usize;
-                if !machine::JOG_STEPS.contains(&mm.abs())
-                    || !(0. ..=400.).contains(&(xyz[index] + mm))
-                {
+                let current = xyz[index];
+                let next = current + mm;
+                let in_range = (0. ..=400.).contains(&next)
+                    || (current < 0. && mm > 0. && next <= 400.)
+                    || (current > 400. && mm < 0. && next >= 0.);
+                if !machine::JOG_STEPS.contains(&mm.abs()) || !in_range {
                     return Err("Invalid step or outside travel range");
                 }
                 let mut delta = [0.; 3];
@@ -140,6 +143,47 @@ fn controls_recheck_live_interlocks_and_never_replay_motion() {
     );
     panel.status.xyz = Some([395.; 3]);
     assert!(send(&mut panel, jog()).is_err());
+    panel.status.xyz = Some([-30.6, 403.4, 385.0]);
+    assert!(
+        send(
+            &mut panel,
+            Jog {
+                axis: Axis::X,
+                mm: 10.,
+            }
+        )
+        .is_ok()
+    );
+    assert!(
+        send(
+            &mut panel,
+            Jog {
+                axis: Axis::X,
+                mm: -10.,
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        send(
+            &mut panel,
+            Jog {
+                axis: Axis::Y,
+                mm: -10.,
+            }
+        )
+        .is_ok()
+    );
+    assert!(
+        send(
+            &mut panel,
+            Jog {
+                axis: Axis::Y,
+                mm: 10.,
+            }
+        )
+        .is_err()
+    );
     panel.status.xyz = Some([40.; 3]);
     panel.idle_deadline = Some(Instant::now());
     assert!(matches!(

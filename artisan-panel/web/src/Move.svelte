@@ -12,11 +12,16 @@
   type Command = MoveCmd | { action: 'home' } | { action: 'live_z'; tool: number; delta: number }
 
   let step = $state(10)
+  let mode = $state<'step' | 'hold'>('step')
+  let holdPercent = $state(50)
+  let activeHold = $state('')
+  let holdToken = 0
   let zStep = $state(0.02)
   let confirm = $state<{ title: string; hint: string; command: MoveCmd }>()
   let pending = $state('')
   let issue = $state('')
 
+  const holdOptions = [10, 25, 50, 100]
   const machine = $derived(status.artisan)
   const tool = $derived(status.toolhead.extruder === 'extruder1' ? 1 : 0)
   const labels = ['Left nozzle', 'Right nozzle']
@@ -24,20 +29,106 @@
   const active = $derived(['printing', 'paused'].includes(status.print_stats.state))
   const idle = $derived(machine.phase === 'idle')
   const tuning = $derived(['printing', 'paused'].includes(machine.phase))
-  const ready = $derived(connected && !pending && machine.controls_ready && !machine.busy)
+  const baseReady = $derived(connected && machine.controls_ready && !machine.busy)
+  const ready = $derived(baseReady && !pending)
   const offset = $derived(machine.z_offsets[tool])
   const phase = $derived(machine.phase)
   const filename = $derived(status.print_stats.filename)
 
-  // Never carry a pending confirmation into a new job or session.
+  // Never carry a pending confirmation or hold jog into a new job, mode, or session.
   $effect(() => {
-    connected; phase; filename; tool
+    connected; phase; filename; tool; mode; homed; idle
+    stopHold()
     dismiss()
   })
 
+  $effect(() => {
+    return () => stopHold()
+  })
+
+  function inRange(current: number | undefined, mm: number) {
+    if (current == null) return false
+    const next = current + mm
+    return (next >= 0 && next <= 400) || (current < 0 && mm > 0 && next <= 400) || (current > 400 && mm < 0 && next >= 0)
+  }
+
   function canJog(axis: MoveCmd['axis'], mm: number) {
     const current = status.toolhead.position?.['xyz'.indexOf(axis)]
-    return ready && idle && homed && current != null && current + mm >= 0 && current + mm <= 400
+    return ready && idle && homed && inRange(current, mm)
+  }
+
+  function holdStep(axis: MoveCmd['axis'], direction: -1 | 1): number | null {
+    const current = status.toolhead.position?.['xyz'.indexOf(axis)]
+    const preferred = holdPercent >= 50 ? 10 : 1
+    if (inRange(current, direction * preferred)) return preferred
+    if (preferred !== 1 && inRange(current, direction * 1)) return 1
+    return null
+  }
+
+  function holdKey(axis: MoveCmd['axis'], direction: -1 | 1) {
+    return `${axis}${direction > 0 ? '+' : '-'}`
+  }
+
+  function canHoldJog(axis: MoveCmd['axis'], direction: -1 | 1) {
+    const key = holdKey(axis, direction)
+    return (activeHold === key || ready) && baseReady && idle && homed && holdStep(axis, direction) !== null
+  }
+
+  function holdDelay() {
+    if (holdPercent === 100) return 0
+    if (holdPercent === 50) return 60
+    if (holdPercent === 25) return 40
+    return 140
+  }
+
+  function stopHold() {
+    holdToken++
+    activeHold = ''
+  }
+
+  function sleep(ms: number) {
+    return new Promise<void>(resolve => setTimeout(resolve, ms))
+  }
+
+  async function startHold(event: PointerEvent, axis: MoveCmd['axis'], direction: -1 | 1) {
+    if (mode !== 'hold') return
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    if (!canHoldJog(axis, direction)) return
+    event.preventDefault()
+    stopHold()
+    const key = holdKey(axis, direction)
+    const token = ++holdToken
+    activeHold = key
+    issue = ''
+    try {
+      while (token === holdToken && activeHold === key) {
+        if (!connected || !idle || !homed || !machine.controls_ready) break
+        const mm = holdStep(axis, direction)
+        if (mm == null) break
+        pending = 'jog'
+        try {
+          await panel.request('/printer/controls', 'POST', { action: 'jog', axis, mm: direction * mm })
+        } catch (e) {
+          if (token === holdToken) {
+            issue = e instanceof Error ? e.message : 'Command failed. Check the printer before retrying.'
+          }
+          break
+        } finally {
+          pending = ''
+        }
+        if (token !== holdToken || activeHold !== key) break
+        const delay = holdDelay()
+        if (delay > 0) await sleep(delay)
+      }
+    } finally {
+      if (token === holdToken) activeHold = ''
+    }
+  }
+
+  function setMode(next: 'step' | 'hold') {
+    if (mode === next) return
+    stopHold()
+    mode = next
   }
 
   function jog(axis: MoveCmd['axis'], mm: number) {
@@ -175,16 +266,35 @@
             {/each}
           </div>
         </div>
+
+        <div class="mode-row" aria-label="Jog mode" role="group">
+          <button type="button" class="step-btn" aria-pressed={mode === 'step'} onclick={() => setMode('step')}>
+            Step
+          </button>
+          <button type="button" class="step-btn" aria-pressed={mode === 'hold'} onclick={() => setMode('hold')}>
+            Hold
+          </button>
+        </div>
       </section>
 
       <section class="move-right stack">
-        <div class="step-row" aria-label="Jog step" role="group">
-          {#each [0.1, 1, 10, 100] as mm}
-            <button type="button" class="step-btn" aria-pressed={step === mm} onclick={() => step = mm}>
-              {mm} mm
-            </button>
-          {/each}
-        </div>
+        {#if mode === 'step'}
+          <div class="step-row" aria-label="Jog step" role="group">
+            {#each [0.1, 1, 10, 100] as mm}
+              <button type="button" class="step-btn" aria-pressed={step === mm} onclick={() => step = mm}>
+                {mm} mm
+              </button>
+            {/each}
+          </div>
+        {:else}
+          <div class="step-row" aria-label="Hold speed" role="group">
+            {#each holdOptions as pct}
+              <button type="button" class="step-btn" aria-pressed={holdPercent === pct} onclick={() => holdPercent = pct}>
+                {pct}%
+              </button>
+            {/each}
+          </div>
+        {/if}
 
         <div class="well jog-well" role="group" aria-label="Jog axes">
           <div class="xy-grid">
@@ -193,8 +303,14 @@
               class="pad"
               style:grid-column="2"
               style:grid-row="1"
-              disabled={!canJog('y', -step)}
-              onclick={() => jog('y', -step)}
+              aria-pressed={mode === 'hold' ? activeHold === holdKey('y', -1) : undefined}
+              disabled={mode === 'hold' ? !canHoldJog('y', -1) : !canJog('y', -step)}
+              onclick={mode === 'step' ? () => jog('y', -step) : undefined}
+              onpointerdown={mode === 'hold' ? (e) => startHold(e, 'y', -1) : undefined}
+              onpointerup={stopHold}
+              onpointerleave={stopHold}
+              onpointercancel={stopHold}
+              onblur={stopHold}
             >Y−</button>
 
             <button
@@ -202,8 +318,14 @@
               class="pad"
               style:grid-column="1"
               style:grid-row="2"
-              disabled={!canJog('x', -step)}
-              onclick={() => jog('x', -step)}
+              aria-pressed={mode === 'hold' ? activeHold === holdKey('x', -1) : undefined}
+              disabled={mode === 'hold' ? !canHoldJog('x', -1) : !canJog('x', -step)}
+              onclick={mode === 'step' ? () => jog('x', -step) : undefined}
+              onpointerdown={mode === 'hold' ? (e) => startHold(e, 'x', -1) : undefined}
+              onpointerup={stopHold}
+              onpointerleave={stopHold}
+              onpointercancel={stopHold}
+              onblur={stopHold}
             >X−</button>
 
             <span class="center-badge" style:grid-column="2" style:grid-row="2" aria-hidden="true">
@@ -217,8 +339,14 @@
               class="pad"
               style:grid-column="3"
               style:grid-row="2"
-              disabled={!canJog('x', step)}
-              onclick={() => jog('x', step)}
+              aria-pressed={mode === 'hold' ? activeHold === holdKey('x', 1) : undefined}
+              disabled={mode === 'hold' ? !canHoldJog('x', 1) : !canJog('x', step)}
+              onclick={mode === 'step' ? () => jog('x', step) : undefined}
+              onpointerdown={mode === 'hold' ? (e) => startHold(e, 'x', 1) : undefined}
+              onpointerup={stopHold}
+              onpointerleave={stopHold}
+              onpointercancel={stopHold}
+              onblur={stopHold}
             >X+</button>
 
             <button
@@ -226,8 +354,14 @@
               class="pad"
               style:grid-column="2"
               style:grid-row="3"
-              disabled={!canJog('y', step)}
-              onclick={() => jog('y', step)}
+              aria-pressed={mode === 'hold' ? activeHold === holdKey('y', 1) : undefined}
+              disabled={mode === 'hold' ? !canHoldJog('y', 1) : !canJog('y', step)}
+              onclick={mode === 'step' ? () => jog('y', step) : undefined}
+              onpointerdown={mode === 'hold' ? (e) => startHold(e, 'y', 1) : undefined}
+              onpointerup={stopHold}
+              onpointerleave={stopHold}
+              onpointercancel={stopHold}
+              onblur={stopHold}
             >Y+</button>
           </div>
 
@@ -238,8 +372,14 @@
               type="button"
               class="blue pad"
               style:grid-row="1"
-              disabled={!canJog('z', step)}
-              onclick={() => jog('z', step)}
+              aria-pressed={mode === 'hold' ? activeHold === holdKey('z', 1) : undefined}
+              disabled={mode === 'hold' ? !canHoldJog('z', 1) : !canJog('z', step)}
+              onclick={mode === 'step' ? () => jog('z', step) : undefined}
+              onpointerdown={mode === 'hold' ? (e) => startHold(e, 'z', 1) : undefined}
+              onpointerup={stopHold}
+              onpointerleave={stopHold}
+              onpointercancel={stopHold}
+              onblur={stopHold}
             >Z+</button>
 
             <span class="center-badge" style:grid-row="2" aria-hidden="true">
@@ -252,8 +392,14 @@
               type="button"
               class="blue pad"
               style:grid-row="3"
-              disabled={!canJog('z', -step)}
-              onclick={() => jog('z', -step)}
+              aria-pressed={mode === 'hold' ? activeHold === holdKey('z', -1) : undefined}
+              disabled={mode === 'hold' ? !canHoldJog('z', -1) : !canJog('z', -step)}
+              onclick={mode === 'step' ? () => jog('z', -step) : undefined}
+              onpointerdown={mode === 'hold' ? (e) => startHold(e, 'z', -1) : undefined}
+              onpointerup={stopHold}
+              onpointerleave={stopHold}
+              onpointercancel={stopHold}
+              onblur={stopHold}
             >Z−</button>
           </div>
         </div>
@@ -324,6 +470,11 @@
     color: var(--oled-ink);
   }
 
+  .mode-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
   .step-row {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
