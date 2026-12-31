@@ -62,7 +62,11 @@ fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>, sliding: bool) -> Inpu
                     || s.status.error.is_some()
                     || s.error.is_some()
                 {
-                    s.dismiss()
+                    let open = s.print_options;
+                    s.dismiss();
+                    if open && !s.print_options {
+                        t.animated();
+                    }
                 } else if s.calibration_page.is_some() {
                     s.calibration_page = None
                 } else if s.status.phase == crate::machine::Phase::Idle && !s.status.busy {

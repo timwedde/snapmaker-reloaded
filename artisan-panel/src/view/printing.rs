@@ -959,7 +959,7 @@ pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
                 .child(telemetry),
         );
 
-    if s.auto_standby && !s.print_options {
+    if s.auto_standby {
         top = top.child(options::badge().absolute(FULL_W - 404., oled_h - 90.));
     }
     let stop_w = 196.;

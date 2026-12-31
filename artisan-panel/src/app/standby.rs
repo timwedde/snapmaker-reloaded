@@ -20,6 +20,9 @@ impl State {
         if !active {
             self.print_options = false;
         }
+        if !self.print_options {
+            self.standby_preview = None;
+        }
         if !self.auto_standby {
             if st.phase != Complete || !st.busy {
                 self.standby_seconds = None;

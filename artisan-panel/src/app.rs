@@ -391,6 +391,7 @@ pub struct State {
     active_jog: Option<Jog>,
     jogs: VecDeque<Jog>,
     pub print_options: bool,
+    pub standby_preview: Option<bool>,
     pub auto_standby: bool,
     standby_deadline: Option<Instant>,
     pub standby_seconds: Option<u64>,
@@ -580,6 +581,7 @@ impl State {
             active_jog: None,
             jogs: VecDeque::new(),
             print_options: false,
+            standby_preview: None,
             auto_standby: false,
             standby_deadline: None,
             standby_seconds: None,
@@ -1120,6 +1122,7 @@ impl State {
     pub fn dismiss(&mut self) {
         if self.print_options && self.status.error.is_none() && self.error.is_none() && self.modal.is_none() {
             self.print_options = false;
+            self.standby_preview = None;
             return;
         }
         if self.osk.take().is_some() {
@@ -1890,6 +1893,7 @@ mod tests {
                 .iter()
                 .filter(|item| {
                     item.spatial_id() != 0
+                        || item.layer_transform().is_some()
                         || !matches!(
                             item.kind(),
                             Some(
@@ -1923,6 +1927,36 @@ mod tests {
                 tx.instant();
             });
             rt.frame(0.016);
+            if *name == "print" {
+                use rune::TouchPhase::*;
+                let mut time = 0.02;
+                let mut gesture = |rt: &mut Runtime<State>, phase, x, y, frames| {
+                    rt.touch(4, phase, x, y, time);
+                    for _ in 0..frames {
+                        time += 0.016;
+                        rt.frame(0.016);
+                        assert_eq!(unsupported(&rt.instances), 0, "print options in motion");
+                    }
+                };
+                gesture(&mut rt, Started, 76., 475., 1);
+                gesture(&mut rt, Ended, 76., 475., 16);
+                assert!(rt.state.print_options);
+                gesture(&mut rt, Started, 370., 174., 1);
+                gesture(&mut rt, Moved, 442., 174., 8);
+                assert_eq!(rt.state.standby_preview, Some(true));
+                assert!(!rt.state.auto_standby);
+                gesture(&mut rt, Cancelled, 442., 174., 15);
+                assert!(!rt.state.auto_standby);
+                gesture(&mut rt, Started, 442., 174., 1);
+                gesture(&mut rt, Ended, 442., 174., 16);
+                assert!(rt.state.auto_standby);
+                gesture(&mut rt, Started, 76., 475., 1);
+                gesture(&mut rt, Ended, 76., 475., 16);
+                assert!(!rt.state.print_options);
+                gesture(&mut rt, Started, 1200., 487., 1);
+                gesture(&mut rt, Ended, 1200., 487., 16);
+                assert!(!rt.state.auto_standby);
+            }
             let bad = unsupported(&rt.instances);
             assert_eq!(
                 bad, 0,
