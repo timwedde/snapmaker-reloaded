@@ -20,6 +20,12 @@ public final class LaunchActivity extends Activity {
     public static final class Panel extends NativeActivity {
         private static Panel current;
         private boolean dark;
+        private PanelWifi wifi;
+
+        public synchronized String wifi(String command) {
+            if (wifi == null) wifi = new PanelWifi(this);
+            return wifi.exchange(command);
+        }
 
         // Android sleep also suspends the Goodix touch sensor. Only blank the LCD
         // backlight, leaving the foreground activity able to consume the wake tap.
@@ -61,6 +67,7 @@ public final class LaunchActivity extends Activity {
 
         @Override protected void onDestroy() {
             if (current == this) current = null;
+            if (wifi != null) wifi.close();
             super.onDestroy();
         }
     }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::{OskField, Selector};
 
-fn setting_row(
+pub(super) fn setting_row(
     t: Theme,
     w: f32,
     title: &str,
@@ -32,7 +32,7 @@ fn setting_row(
     )
 }
 
-fn switch_pill(t: Theme, id: &str, on: bool) -> El {
+pub(super) fn switch_pill(t: Theme, id: &str, on: bool) -> El {
     el().key(format!("sw-track-{id}"))
         .size(92., 48.)
         .radius(24.)
@@ -57,8 +57,9 @@ fn light_level(s: &State) -> Option<u8> {
 pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
     let cat_w = SETTINGS_RAIL;
     let right_w = w - cat_w - 14.;
-    let cats: [(&str, u32, String); 4] = [
+    let cats: [(&str, u32, String); 5] = [
         ("General", ORANGE, s.machine_name.clone()),
+        ("Wi-Fi", BLUE, s.wifi.summary().into()),
         (
             "Hardware",
             GREEN,
@@ -157,7 +158,8 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                 selector(s, t, Selector::Theme),
             ));
         }
-        1 => {
+        1 => rows = wifi::rows(s, t, right_w, rows),
+        2 => {
             rows = rows.child(setting_row(
                 t, right_w, "Enclosure light",
                 &light_level(s).map_or_else(|| "Unavailable".into(), |b| format!("{b}% brightness")),
@@ -174,7 +176,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                 rows = rows.child(setting_row(t, right_w, title, sub, false, seg));
             }
         }
-        2 => {
+        3 => {
             let ready = s.can_standby_now();
             rows = rows
                 .child(setting_row(

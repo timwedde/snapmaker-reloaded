@@ -31,6 +31,7 @@ pub enum CalibrationPage {
 pub enum Modal {
     Temperature(usize),
     Offset(usize),
+    Wifi,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,6 +44,7 @@ pub enum HoldAction {
     Home,
     DeleteSelected,
     ClearOsk,
+    ForgetWifi,
 }
 
 const HOLD_DURATION: Duration = Duration::from_millis(550);
@@ -52,6 +54,7 @@ const HOLD_FEEDBACK: Duration = Duration::from_millis(400);
 pub enum OskField {
     RenameFile(usize),
     MachineName,
+    Wifi,
 }
 
 #[derive(Clone)]
@@ -377,6 +380,7 @@ pub struct State {
     #[cfg(target_os = "android")]
     pub next_page: Option<usize>,
     pub settings_cat: usize,
+    pub wifi: crate::wifi::Wifi,
     pub machine_name: String,
     pub tool: usize,
     pub step: usize,
@@ -572,6 +576,7 @@ impl State {
             #[cfg(target_os = "android")]
             next_page: None,
             settings_cat: 0,
+            wifi: Default::default(),
             machine_name: saved.machine_name,
             tool: 0,
             step: 2,
@@ -646,6 +651,7 @@ impl State {
         };
         #[cfg(not(feature = "machine"))]
         {
+            s.wifi.examples();
             s.status.connected = true;
             s.status.has_light = true;
             s.status.brightness = Some(s.brightness);
@@ -959,7 +965,6 @@ impl State {
     ) {
         self.open_osk_with(field, label, value, false);
     }
-    #[allow(dead_code)]
     pub fn open_osk_secret(
         &mut self,
         field: OskField,
@@ -989,16 +994,15 @@ impl State {
         let Some(osk) = self.osk.take() else {
             return;
         };
-        let val = osk.value.trim().to_owned();
-        if val.is_empty() {
-            return;
-        }
+        let val = osk.value.trim();
         match osk.field {
+            OskField::Wifi => self.connect_wifi(&osk.value),
+            _ if val.is_empty() => {}
             OskField::MachineName => {
-                self.machine_name = val;
+                self.machine_name = val.to_owned();
                 self.save_settings();
             }
-            OskField::RenameFile(i) => self.rename_file(i, &val),
+            OskField::RenameFile(i) => self.rename_file(i, val),
         }
     }
     fn rename_file(&mut self, i: usize, raw_name: &str) {
@@ -1100,7 +1104,7 @@ impl State {
                 }
             }
             HoldAction::Standby => {
-                if self.can_standby_now() && self.page == 4 && self.settings_cat == 2 {
+                if self.can_standby_now() && self.page == 4 && self.settings_cat == 3 {
                     self.send(Command::EnterStandby);
                 }
             }
@@ -1120,6 +1124,7 @@ impl State {
                 }
             }
             HoldAction::DeleteSelected => self.delete_selected_files(),
+            HoldAction::ForgetWifi => self.forget_wifi(),
             HoldAction::ClearOsk => {
                 if let Some(osk) = &mut self.osk {
                     osk.value.clear();
@@ -1517,6 +1522,7 @@ impl State {
                 telemetry_changed = true;
             }
         }
+        dirty |= self.poll_wifi(tx);
         dirty |= self.poll_standby(tx);
         // Bridge the tap and the controller's acknowledgement of the save.
         if !self.status.busy || !matches!(self.status.phase, Phase::MeshReady | Phase::ZReady) {
@@ -1640,7 +1646,7 @@ mod tests {
         use rune::TouchPhase::*;
         let mut s = State::new();
         s.page = 4;
-        s.settings_cat = 1;
+        s.settings_cat = 2;
         s.status.brightness = Some(100);
         s.jog_speed = [120, 20];
         s.dark = false;
@@ -1922,7 +1928,7 @@ mod tests {
                 s.status.phase = Phase::Idle;
                 s.page = 4;
             }),
-            ("standby-settings", |s| s.settings_cat = 2),
+            ("standby-settings", |s| s.settings_cat = 3),
             ("osk", |s| {
                 s.open_osk(OskField::MachineName, "Machine name", "Artisan A400");
             }),
@@ -2175,4 +2181,62 @@ fn print_again_queues_one_start_without_waiting_for_finish() {
         );
         assert!(rx.try_recv().is_err());
     }
+}
+
+#[cfg(all(test, not(feature = "machine")))]
+#[test]
+fn wifi_keyboard_retry_and_forget_preserve_other_networks() {
+    use rune::{Env, Runtime, TouchPhase};
+    let mut s = State::new();
+    s.page = 4;
+    s.settings_cat = 1;
+    let original = s.wifi.status.connected.clone().unwrap();
+    let target = s.wifi.status.networks[0].clone();
+    let mut rt = Runtime::new(s, view::view, (1280., 800.), Env::new(true, 1.));
+    rt.poll = Some(State::poll);
+    rt.frame(0.);
+    let mut time = 0.;
+    let mut tap = |rt: &mut Runtime<State>, x, y| {
+        for phase in [TouchPhase::Started, TouchPhase::Ended] {
+            time += 0.02;
+            rt.touch(1, phase, x, y, time);
+            rt.frame(0.016);
+        }
+        for _ in 0..18 {
+            rt.frame(0.016);
+        }
+    };
+    tap(&mut rt, 600., 345.);
+    assert!(rt.state.osk.as_ref().unwrap().secret);
+    tap(&mut rt, 970., 312.);
+    assert!(!rt.state.osk.as_ref().unwrap().secret);
+    rt.update(|s, t| {
+        s.osk.as_mut().unwrap().value = "wrongpass".into();
+        t.instant();
+    });
+    rt.frame(0.016);
+    tap(&mut rt, 1120., 720.);
+    assert!(rt.state.osk.is_none() && rt.state.wifi.status.joining);
+    rt.state.wifi.next = Some(Instant::now());
+    rt.frame(0.016);
+    assert!(!rt.state.wifi.status.error.is_empty() && rt.state.wifi.connected(&original));
+    rt.update(|s, t| {
+        s.wifi_password();
+        assert!(s.osk.as_ref().unwrap().secret);
+        s.osk.as_mut().unwrap().value = "test passphrase".into();
+        s.commit_osk();
+        s.wifi.next = Some(Instant::now());
+        t.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.state.modal.is_none());
+    assert_eq!(rt.state.wifi.summary(), target.ssid);
+    rt.update(|s, t| {
+        s.select_network(s.wifi.status.connected.clone().unwrap());
+        s.fire_hold(HoldAction::ForgetWifi);
+        t.instant();
+    });
+    assert!(rt.state.wifi.status.connected.is_none());
+    assert!(rt.state.wifi.status.networks.contains(&original));
+    assert!(rt.state.wifi.status.networks.contains(&target));
 }

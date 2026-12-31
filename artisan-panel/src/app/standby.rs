@@ -10,6 +10,7 @@ impl State {
             && self.error.is_none()
             && self.calibration_page.is_none()
             && self.jogs.is_empty()
+            && !self.wifi.status.joining
             && !self.changing_files
     }
 
@@ -166,7 +167,7 @@ mod tests {
         rt.poll = Some(State::poll);
         rt.update(|s, tx| {
             s.page = 4;
-            s.settings_cat = 2;
+            s.settings_cat = 3;
             tx.instant();
         });
         rt.frame(0.016);

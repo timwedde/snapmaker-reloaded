@@ -67,15 +67,22 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
         osk.value.clone()
     };
 
+    let wifi = osk.field == crate::app::OskField::Wifi;
+    let limit = if wifi { 63 } else { 36 };
     let top_h = 104.;
     let clear_w = 166.;
-    let input_oled = oled(t, inner_w - clear_w - 12., top_h)
+    let input_w = inner_w - (clear_w + 12.) * if wifi { 2. } else { 1. };
+    let input_oled = oled(t, input_w, top_h)
         .padding(16.)
         .gap(4.)
         .child(
             row()
                 .w_full()
-                .child(mono(osk.label.to_ascii_uppercase(), 14., 600., t.oled_dim))
+                .child(
+                    mono(osk.label.to_ascii_uppercase(), 14., 600., t.oled_dim)
+                        .w(input_w - 254.)
+                        .elide_middle(),
+                )
                 .child(spacer())
                 .child(mono("TAP OUTSIDE TO CANCEL", 13., 600., t.oled_dim)),
         )
@@ -84,10 +91,37 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
                 .w_full()
                 .center_y()
                 .gap(4.)
-                .child(mono(shown, 32., 700., t.oled_ink).elide_middle())
+                .child(
+                    mono(shown, 32., 700., t.oled_ink)
+                        .max_w(input_w - 50.)
+                        .elide_middle(),
+                )
                 .child(el().size(3., 34.).radius(1.5).fill(c(ORANGE))),
         );
 
+    let mut top = row().w_full().gap(12.).child(input_oled);
+    if wifi {
+        let face = col()
+            .w_full()
+            .h_full()
+            .padding(16.)
+            .child(row().size(28., 28.).center().child(dot(if osk.secret {
+                0x66676b
+            } else {
+                ORANGE
+            })))
+            .child(spacer())
+            .child(label("Show", 23., 750., t.dark_ink));
+        top = top.child(tap(
+            key_box(t, clear_w, top_h, KeyStyle::Dark, true, face),
+            "osk-show",
+            |s| {
+                if let Some(o) = &mut s.osk {
+                    o.secret = !o.secret;
+                }
+            },
+        ));
+    }
     let clear_btn = hold_key(
         s,
         t,
@@ -123,7 +157,7 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
                 true,
                 move |s| {
                     if let Some(o) = &mut s.osk
-                        && o.value.len() < 36
+                        && o.value.len() < limit
                     {
                         o.value.push_str(&insert);
                         if o.shift && o.symbols == 0 {
@@ -157,7 +191,17 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
             .child(icon("M12 4L4 13H9V20H15V13H20Z", 26., lm_ink)),
     };
     let left_mod = tap(
-        key_box_with(t, mod_w, key_h, 13., 5., left_mod_style, true, true, left_mod_face),
+        key_box_with(
+            t,
+            mod_w,
+            key_h,
+            13.,
+            5.,
+            left_mod_style,
+            true,
+            true,
+            left_mod_face,
+        ),
         "osk-shift",
         |s| {
             if let Some(o) = &mut s.osk {
@@ -184,7 +228,7 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
             true,
             move |s| {
                 if let Some(o) = &mut s.osk
-                    && o.value.len() < 36
+                    && o.value.len() < limit
                 {
                     o.value.push_str(&insert);
                     if o.shift && o.symbols == 0 {
@@ -246,9 +290,9 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
             key_h,
             KeyStyle::Normal,
             true,
-            |s| {
+            move |s| {
                 if let Some(o) = &mut s.osk
-                    && o.value.len() < 36
+                    && o.value.len() < limit
                 {
                     o.value.push(' ');
                 }
@@ -257,12 +301,16 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
         .child(osk_key(
             t,
             "osk-done",
-            "Done",
+            if wifi { "Connect" } else { "Done" },
             23.,
             done_w,
             key_h,
             KeyStyle::Orange,
-            !osk.value.trim().is_empty(),
+            if wifi {
+                (8..=63).contains(&osk.value.len())
+            } else {
+                !osk.value.trim().is_empty()
+            },
             State::commit_osk,
         ));
 
@@ -276,7 +324,7 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
             .border(2., c(t.oled_bezel))
             .shadow(20., 60., c(0x000000).alpha(0.60))
             .on_press(|_: &mut State, _: &mut Tx| {})
-            .child(row().w_full().gap(12.).child(input_oled).child(clear_btn))
+            .child(top.child(clear_btn))
             .child(row0)
             .child(row1)
             .child(row2)

@@ -210,6 +210,10 @@ fn run(app: &AndroidApp) -> Result<(), String> {
         let waker = app.create_waker();
         runtime(State::with_wake(move || waker.wake()))
     };
+    #[cfg(feature = "machine")]
+    {
+        rt.state.wifi.app = Some(app.clone());
+    }
     rt.poll = Some(State::poll);
     let mut focused = false;
     let mut touching = false;
@@ -340,4 +344,48 @@ fn run(app: &AndroidApp) -> Result<(), String> {
             wait = None;
         }
     }
+}
+
+#[cfg(feature = "machine")]
+pub(crate) fn wifi_exchange(
+    app: &AndroidApp,
+    request: Option<crate::wifi::Request<'_>>,
+) -> Result<Option<crate::wifi::Snapshot>, ()> {
+    use jni::{
+        JValue, JavaVM, jni_sig, jni_str,
+        objects::{JObject, JString},
+        refs::Global,
+    };
+    let json = request
+        .map(|r| serde_json::to_string(&r))
+        .transpose()
+        .map_err(|_| ())?;
+    // SAFETY: AndroidApp owns both references for the lifetime of this call.
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    let reply = vm
+        .attach_current_thread(|env| -> jni::errors::Result<Option<String>> {
+            let raw: jni::sys::jobject = app.activity_as_ptr().cast();
+            let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+            let arg = match json {
+                Some(data) => env.new_string(data)?,
+                None => JString::null(),
+            };
+            let result = env
+                .call_method(
+                    activity,
+                    jni_str!("wifi"),
+                    jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+                    &[JValue::Object(&arg)],
+                )?
+                .l()?;
+            if result.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(env.cast_local::<JString>(result)?.try_to_string(env)?))
+        })
+        .map_err(|_| ())?;
+    reply
+        .map(|data| serde_json::from_str(&data))
+        .transpose()
+        .map_err(|_| ())
 }

@@ -6,6 +6,7 @@ mod printing;
 mod selector;
 use selector::selector;
 mod settings;
+mod wifi;
 #[cfg(feature = "machine")]
 mod update;
 

@@ -23,6 +23,7 @@ mod simulator;
 #[cfg(any(target_os = "android", all(test, not(feature = "machine"))))]
 mod trees;
 mod view;
+mod wifi;
 
 pub use app::start;
 #[cfg(target_os = "android")]

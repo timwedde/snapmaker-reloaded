@@ -4,7 +4,7 @@ use crate::{
     machine::{Command, Phase},
 };
 
-fn dialog_shell(t: Theme, w: f32) -> El {
+pub(super) fn dialog_shell(t: Theme, w: f32) -> El {
     col()
         .w(w)
         .padding(24.)
@@ -76,6 +76,7 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
     let inner = w - 48.;
 
     Some(match s.modal? {
+        Modal::Wifi => return wifi::dialog(s, t),
         Modal::Offset(tool) => {
             let value = st.offsets[tool];
             let mut d = dialog_shell(t, w);
