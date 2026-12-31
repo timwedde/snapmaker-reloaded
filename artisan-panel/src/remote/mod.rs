@@ -17,6 +17,7 @@ use axum::{
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
+    net::{Ipv4Addr, SocketAddr, UdpSocket},
     sync::{Arc, atomic::AtomicUsize},
     time::{Duration, Instant},
 };
@@ -65,18 +66,37 @@ impl IntoResponse for ApiError {
     }
 }
 
-pub async fn serve(printer: Printer, key: String) -> Result<(), String> {
-    let host = if cfg!(feature = "machine") {
-        "0.0.0.0"
-    } else {
-        "127.0.0.1"
-    };
+// Ask the local routing table which address it would use. UDP connect to
+// this documentation-only destination sends no packets and needs no DNS.
+pub fn lan_ip() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    match socket.local_addr().ok()? {
+        SocketAddr::V4(addr) if addr.ip().is_private() => Some(*addr.ip()),
+        _ => None,
+    }
+}
+
+async fn listen(host: Ipv4Addr, app: Router) -> Result<(), String> {
     let listener = TcpListener::bind((host, 7125))
         .await
-        .map_err(|e| e.to_string())?;
-    axum::serve(listener, routes(printer, key))
-        .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| format!("{host}:7125: {e}"))?;
+    axum::serve(listener, app).await.map_err(|e| e.to_string())
+}
+
+pub async fn serve(printer: Printer, key: String) -> Result<(), String> {
+    let lan_ip = printer.lan_ip;
+    let app = routes(printer, key);
+    if cfg!(feature = "machine") {
+        listen(Ipv4Addr::UNSPECIFIED, app).await
+    } else if let Some(ip) = lan_ip {
+        tokio::select! {
+            result = listen(ip, app.clone()) => result,
+            result = listen(Ipv4Addr::LOCALHOST, app) => result,
+        }
+    } else {
+        listen(Ipv4Addr::LOCALHOST, app).await
+    }
 }
 
 fn routes(printer: Printer, key: String) -> Router {

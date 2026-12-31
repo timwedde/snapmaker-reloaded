@@ -108,6 +108,19 @@ impl State {
         if !self.remote_enabled || self.waiting_for_storage {
             return dirty;
         }
+        if !cfg!(feature = "machine") {
+            let now = Instant::now();
+            if self.service.endpoint.is_none() || now >= self.next_ip_check {
+                self.next_ip_check = now + Duration::from_secs(5);
+                let ip = crate::remote::lan_ip();
+                if self.remote_ip != ip {
+                    self.service.disable();
+                    self.remote_ip = ip;
+                    dirty = true;
+                }
+            }
+            tx.wake_after(self.next_ip_check.saturating_duration_since(now));
+        }
         let error = if let Some(endpoint) = &self.service.endpoint {
             match endpoint.failure.try_recv() {
                 Ok(error) => Some(error),
@@ -116,7 +129,12 @@ impl State {
             }
         } else {
             self.service
-                .enable(library(false), self.remote_key.clone(), self.snapshot())
+                .enable(
+                    library(false),
+                    self.remote_key.clone(),
+                    self.snapshot(),
+                    self.remote_ip,
+                )
                 .err()
         };
         if let Some(error) = error {

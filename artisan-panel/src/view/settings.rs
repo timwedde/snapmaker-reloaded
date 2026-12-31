@@ -249,7 +249,8 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             ));
             if s.remote_enabled {
                 let host = if !cfg!(feature = "machine") {
-                    "127.0.0.1:7125".into()
+                    s.remote_ip
+                        .map_or_else(|| "No LAN connection".into(), |ip| format!("{ip}:7125"))
                 } else if s.wifi.status.ip.is_empty() {
                     "Wi-Fi disconnected".into()
                 } else {

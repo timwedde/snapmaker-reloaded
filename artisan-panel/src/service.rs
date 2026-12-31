@@ -1,6 +1,7 @@
 //! Single admission point between remote clients and the panel's printer loop.
 //! The network sees immutable snapshots. Only the owner can issue UART commands.
 use crate::{gcode::Info, machine::Status};
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, mpsc};
 use tokio::sync::{oneshot, watch};
@@ -40,6 +41,7 @@ type Wake = Arc<Mutex<dyn Fn() + Send>>;
 #[derive(Clone)]
 pub struct Printer {
     pub root: PathBuf,
+    pub lan_ip: Option<Ipv4Addr>,
     pub status: watch::Receiver<Snapshot>,
     commands: mpsc::SyncSender<Request>,
     wake: Wake,
@@ -102,6 +104,7 @@ pub fn test_printer(root: PathBuf, snapshot: Snapshot) -> (Printer, mpsc::Receiv
     (
         Printer {
             root,
+            lan_ip: None,
             status,
             commands,
             wake: Arc::new(Mutex::new(|| {})),
@@ -141,7 +144,13 @@ impl Service {
         }
     }
 
-    pub fn enable(&mut self, root: PathBuf, key: String, snapshot: Snapshot) -> Result<(), String> {
+    pub fn enable(
+        &mut self,
+        root: PathBuf,
+        key: String,
+        snapshot: Snapshot,
+        lan_ip: Option<Ipv4Addr>,
+    ) -> Result<(), String> {
         if self.worker.is_none() {
             let (worker, changes) = watch::channel(None);
             std::thread::Builder::new()
@@ -155,6 +164,7 @@ impl Service {
         let (failed, failure) = mpsc::sync_channel(1);
         let printer = Printer {
             root,
+            lan_ip,
             status: rx,
             commands,
             wake: self.wake.clone(),
