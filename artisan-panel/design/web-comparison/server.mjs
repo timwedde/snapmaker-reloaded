@@ -38,7 +38,7 @@ async function upload(req, res) {
     bytes += chunk.length;
     if (bytes > limit) return res.writeHead(413).end();
   }
-  res.writeHead(bytes ? 200 : 400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ bytes }));
+  res.writeHead(bytes ? 200 : 400, { 'Content-Type': 'application/json', 'X-Uploaded-Bytes': bytes }).end(JSON.stringify({ bytes }));
 }
 
 export function start(port = 0) {

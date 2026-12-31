@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import helix from '../../../assets/helix.png';
   import { send } from './upload';
 
@@ -36,8 +36,9 @@
     return () => clearInterval(timer);
   });
 
-  function openEditor() {
+  async function openEditor() {
     draft = target;
+    await tick();
     editor.showModal();
     input.focus();
     input.select();
