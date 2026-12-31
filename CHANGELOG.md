@@ -56,6 +56,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Align the Artisan Panel web dashboard’s design system, typography (`IBM Plex Mono`), keycap controls, animations, and bed mesh heatmap with the Rune touchscreen UI.
 - Artisan Panel builds now use Node.js and npm to bundle the dashboard into the simulator and APK.
 - Generate 32-character hexadecimal API keys for Home Assistant’s Moonraker integration. Existing keys stay valid until regenerated.
 - Shortened the Standby now button’s prompt to “Hold”.

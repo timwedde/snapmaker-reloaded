@@ -57,6 +57,7 @@
   <strong class="name">{entry.filename}</strong>
   {#if mode==='details'}
     {#if meta}
+      <div class="oled-rule" aria-hidden="true"></div>
       <dl>
         <div><dt>Duration</dt><dd>{duration(meta.estimated_time)}</dd></div>
         <div><dt>Filament</dt><dd>{meta.filament_type || '—'}{meta.filament_weight_total ? ' · '+Math.round(meta.filament_weight_total)+' g' : ''}</dd></div>
@@ -96,6 +97,6 @@
   .name{font-size:20px;letter-spacing:-.03em;overflow-wrap:anywhere}
   .accent{flex:1}
   dl{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  dt{font-size:14px;color:#56585d}
+  dt{font-size:13px;color:var(--dim)}
   dd{font:700 16px var(--mono);letter-spacing:-.03em;margin:2px 0 0;overflow-wrap:anywhere}
 </style>

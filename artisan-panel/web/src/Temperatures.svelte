@@ -4,9 +4,9 @@
   import Icon from './Icon.svelte'
   let { status, connected }: {status: Status; connected: boolean} = $props()
   const sensors = [
-    {key:'extruder', label:'Left nozzle', color:'#ff6429'},
-    {key:'extruder1', label:'Right nozzle', color:'#30a0ff'},
-    {key:'heater_bed', label:'Bed', color:'#31c993'},
+    {key:'extruder', label:'Left nozzle', color:'var(--orange)'},
+    {key:'extruder1', label:'Right nozzle', color:'var(--blue)'},
+    {key:'heater_bed', label:'Bed', color:'var(--green)'},
   ] as const
   const windowMs = 5 * 60 * 1000
   let history = $state.raw<{time:number; values:number[]}[]>([])
@@ -26,6 +26,7 @@
 </script>
 <section class="screen thermals" aria-label="Temperatures">
   <div class="row spread"><h2>Temperature</h2><span class="label muted">Last 5 min · °C</span></div>
+  <div class="oled-rule" aria-hidden="true"></div>
   <div class="readings">
     {#each sensors as sensor}
       <div>
@@ -41,8 +42,8 @@
       <span class="label muted" style:top={((300-temperature)/3)+'%'}>{temperature}</span>
     {/each}
     <svg viewBox="0 0 450 120" preserveAspectRatio="none" aria-hidden="true">
-      <path d="M0 0H450 M0 40H450 M0 80H450 M0 120H450" stroke="#31343b" vector-effect="non-scaling-stroke"/>
-      <path d="M90 0V120 M180 0V120 M270 0V120 M360 0V120" stroke="#27292f" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
+      <path d="M0 0H450 M0 40H450 M0 80H450 M0 120H450" stroke="var(--oled-line)" vector-effect="non-scaling-stroke"/>
+      <path d="M90 0V120 M180 0V120 M270 0V120 M360 0V120" stroke="var(--oled-line)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
       {#each sensors as sensor, i}
         <polyline points={history.map(point => x(point.time)+','+y(point.values[i])).join(' ')}
           stroke={sensor.color} stroke-width="2.5" vector-effect="non-scaling-stroke" fill="none"/>
@@ -58,7 +59,7 @@
   h2{font-size:21px}
   .readings{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .value{font:700 clamp(21px,2.4vw,32px) var(--mono);letter-spacing:-.07em;margin-top:8px}
-  .value span{font-size:14px;letter-spacing:0}
+  .value span{font:600 14px var(--mono);color:var(--oled-dim);letter-spacing:0}
   .sensor{font-size:14px;font-weight:650;gap:6px;white-space:nowrap}
   .chart{position:relative;margin:10px 6px 10px 38px;flex:1;min-height:130px}
   .chart svg{position:absolute;height:100%;width:100%;overflow:visible}

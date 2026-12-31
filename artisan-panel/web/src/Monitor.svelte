@@ -40,11 +40,12 @@
   <section class="monitor" aria-label="Print monitor">
     <div class="screen job">
       <div class="row spread">
-        <span class="label row"><i class={{live:connected && !unavailable}}></i>
+        <span class="label row"><i class={{live:connected && !unavailable && !paused && job.state!=='error' && job.state!=='cancelled', paused:connected && !unavailable && paused, error:unavailable || job.state==='error' || job.state==='cancelled'}}></i>
           {unavailable ? status.webhooks.state : phase[job.state] || (status.artisan.busy ? 'Busy' : 'Ready')}
         </span>
         <span class="label muted">{job.filename ? (status.artisan.usb?'USB':'Local') : 'FDM'} · {job.filename ? (status.artisan.whole_bed?'Whole bed':'Inner bed') : 'Dual nozzle'}</span>
       </div>
+      <div class="oled-rule" aria-hidden="true"></div>
       <div class="job-info">
         <div class="model">
           {#if job.filename}<Thumbnail {panel} path={status.artisan.usb?'':job.filename} size={66}/>
@@ -67,7 +68,8 @@
         </div>
       </div>
       {#if job.filename}
-        <progress value={progress} max="1" aria-label="Print progress"></progress>
+        <div class="oled-rule" aria-hidden="true"></div>
+        <progress class={{paused}} value={progress} max="1" aria-label="Print progress"></progress>
         {#if active && !paused && finish}
           <div class="label muted spread row">
             <span>Estimated finish</span>
@@ -112,8 +114,8 @@
   .job-info .stack{gap:12px}
   h2{overflow:hidden;display:-webkit-box;line-clamp:2;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
   h2.idle{font-size:clamp(28px,3vw,42px);line-height:1.05;letter-spacing:-.05em;line-clamp:3;-webkit-line-clamp:3}
-  .job p{color:#afb1ba;font-size:16px;max-width:22ch}
-  .percent{font:700 clamp(38px,5vw,66px)/1 var(--mono);letter-spacing:-.08em}
+  .job p{color:var(--oled-dim);font-size:16px;max-width:22ch}
+  .percent{font:700 clamp(38px,5vw,66px)/1 var(--mono);letter-spacing:-.05em}
   small{font-size:.55em;margin-left:.15em}
   .times{display:flex;gap:24px}
   .times strong{display:block;font:700 16px var(--mono);margin-top:5px}

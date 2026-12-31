@@ -78,6 +78,10 @@ pub(super) fn routes() -> Router<Api> {
             "/assets/app.css",
             get(async || ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], CSS)),
         )
+        .route(
+            "/assets/IBMPlexMono-Bold.ttf",
+            get(async || ([(header::CONTENT_TYPE, "font/ttf")], crate::app::MONO_BOLD)),
+        )
 }
 
 // Restrict the explicit WebSocket CSP source to the same host as the page.
@@ -197,6 +201,7 @@ mod tests {
                 ("/licenses.txt", "text/plain"),
                 ("/assets/app.js", "text/javascript"),
                 ("/assets/app.css", "text/css"),
+                ("/assets/IBMPlexMono-Bold.ttf", "font/ttf"),
             ] {
                 let resource = get(path, host, &origin).await.unwrap();
                 assert_eq!(resource.status(), StatusCode::OK);

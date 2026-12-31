@@ -9,9 +9,14 @@
   import History from './History.svelte'
   import Machine from './Machine.svelte'
 
-  const tabs = ['Dashboard', 'Machine', 'History'] as const
-  let tab = $state<typeof tabs[number]>('Dashboard')
-  function openTab(next: typeof tab) {
+  const tabs = [
+    { name: 'Dashboard', dot: 'var(--orange)' },
+    { name: 'Machine', dot: 'var(--blue)' },
+    { name: 'History', dot: 'var(--green)' },
+  ] as const
+  type Tab = typeof tabs[number]['name']
+  let tab = $state<Tab>('Dashboard')
+  function openTab(next: Tab) {
     tab = next
     window.scrollTo({top:0})
   }
@@ -137,7 +142,10 @@
     </div>
     <nav aria-label="Printer">
       {#each tabs as page}
-        <button aria-current={page===tab ? 'page' : undefined} onclick={() => openTab(page)}>{page}</button>
+        <button aria-current={page.name===tab ? 'page' : undefined} style:--dock-dot={page.dot} onclick={() => openTab(page.name)}>
+          <span>{page.name}</span>
+          <span class="dot" aria-hidden="true"></span>
+        </button>
       {/each}
     </nav>
     <div class="row">
@@ -200,15 +208,22 @@
 {/if}
 
 <style>
-  header{display:grid;grid-template-columns:1fr auto 1fr}
+  header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
   header>div:last-child{justify-self:end}
-  nav{display:grid;grid-template-columns:repeat(3,1fr);background:#c9c8c0;padding:4px;border-radius:14px;box-shadow:inset 0 1px 3px #0002}
-  nav button{border:0;box-shadow:none;background:none;min-height:40px;padding:8px 18px;font-size:15px}
-  nav [aria-current]{background:#25262a;color:white;box-shadow:inset 0 1px #49494e,0 2px #121316}
+  nav{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  nav button{min-height:48px;padding:0 16px;justify-content:space-between;font-size:15px}
+  nav [aria-current]{
+    background:var(--pressed-bg);
+    color:var(--pressed-ink);
+    border-color:var(--pressed-border);
+    transform:translateY(2px);
+    box-shadow:0 2px 0 var(--pressed-edge),inset 0 2px 4px rgba(0,0,0,0.22);
+  }
+  nav [aria-current] .dot{background:var(--dock-dot)}
   @media(max-width:850px){
     header{grid-template-columns:1fr auto;row-gap:14px}
-    nav{grid-row:2;grid-column:span 2}
-    nav button{padding:8px 3px}
+    nav{grid-row:2;grid-column:span 2;gap:8px}
+    nav button{padding:0 12px}
   }
   /* Fast restores go straight from the chassis background to the dashboard. */
   .restoring { animation: show 0s 800ms backwards }

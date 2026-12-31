@@ -129,6 +129,7 @@
     <section class="stack">
       <div class="screen stack">
         <div class="row spread label muted"><span>Live Z offset</span><span>{labels[tool]}</span></div>
+        <div class="oled-rule" aria-hidden="true"></div>
         <strong class="offset">{offset>=0?'+':''}{offset.toFixed(2)} mm</strong>
       </div>
       <div class="choices" aria-label="Z offset step" role="group">
@@ -159,6 +160,7 @@
             {machine.busy || pending==='home' ? 'Busy' : homed ? 'Homed' : 'Not homed'}
           </span>
         </div>
+        <div class="oled-rule" aria-hidden="true"></div>
         <div class="axes">
           {#each ['X','Y','Z'] as axis,index}
             <div><span class="label">{axis}</span>
@@ -172,14 +174,16 @@
           <button aria-pressed={step===mm} onclick={() => step=mm}>{mm} mm</button>
         {/each}
       </div>
-      <div class="arrows" role="group" aria-label="Jog axes">
-        {#each points as point}
-          <button class={{blue:point.axis==='z'}} style:grid-area={point.cell}
-            disabled={!canJog(point.axis,point.direction*step)} onclick={() => jog(point.axis,point.direction*step)}>
-            {point.axis.toUpperCase()}{point.direction>0?'+':'−'}
-          </button>
-        {/each}
-        <span class="label" aria-hidden="true">XY</span>
+      <div class="well jog-well">
+        <div class="arrows" role="group" aria-label="Jog axes">
+          {#each points as point}
+            <button class={{blue:point.axis==='z'}} style:grid-area={point.cell}
+              disabled={!canJog(point.axis,point.direction*step)} onclick={() => jog(point.axis,point.direction*step)}>
+              {point.axis.toUpperCase()}{point.direction>0?'+':'−'}
+            </button>
+          {/each}
+          <span class="label xy-badge" aria-hidden="true">XY</span>
+        </div>
       </div>
       <button class="dark" disabled={!ready || !idle}
         onclick={() => ask({action:'home'},'Home all axes?', 'The bed and toolhead will move. Make sure the machine is clear.')}>
@@ -191,6 +195,7 @@
   <section class="stack">
     <div class="screen stack">
       <div class="row spread label muted"><span>Temperature · °C</span><span>Actual / target</span></div>
+      <div class="oled-rule" aria-hidden="true"></div>
       {#each heaters as reading,index}
         <button class="sensor spread" disabled={!canHeat} aria-label={'Set '+labels[index].toLowerCase()+' target'} onclick={() => edit(index)}>
           <span class="row"><Icon name={index===2?'bed':'nozzle'}/>{labels[index]}</span>
@@ -228,7 +233,9 @@
       <div class="row spread"><h2>Enclosure light</h2><span class="label">{machine.brightness ?? '—'}%</span></div>
       <div role="group" aria-label="Brightness" class="choices light">
         {#each [0,20,40,60,80,100] as level}
-          <button aria-pressed={machine.brightness===level} disabled={!canAdjust}
+          <button class={['compact', {accent: level > 0 && (machine.brightness ?? 0) >= level}]}
+            aria-pressed={level === 0 ? machine.brightness === 0 : (machine.brightness ?? 0) >= level}
+            disabled={!canAdjust}
             onclick={() => send({action:'light',brightness:level})}>{level ? level+'%' : 'Off'}</button>
         {/each}
       </div>
@@ -279,30 +286,31 @@
   .axes,.choices{display:flex;gap:10px}
   .axes>div,.choices button{flex:1}
   .axes strong,.offset{display:block;font:700 clamp(24px,3.8vw,42px)/1.2 var(--mono);letter-spacing:-.06em}
-  .axes .label,.offset{color:#4a9bff}
+  .axes .label,.offset{color:var(--blue)}
   .offset{text-align:center;padding:18px 0}
   .choices button{padding-inline:6px}
-  button[aria-pressed=true]{background:#26282d;color:white;box-shadow:inset 0 2px 6px #0006;border-color:#191b1e;opacity:1}
-  .choices.light button[aria-pressed=true]{background:var(--orange);color:var(--ink);border-color:#e45720;box-shadow:inset 0 2px 4px #aa320844}
-  .arrows{display:grid;grid-template-areas:". up . raise" "left xy right raise" "left xy right lower" ". down . lower";grid-template-rows:1fr .5fr .5fr 1fr;grid-template-columns:repeat(4,1fr);gap:10px;flex:1;min-height:184px}
+  .jog-well{padding:16px;border-radius:20px;display:flex;flex:1}
+  .arrows{display:grid;grid-template-areas:". up . raise" "left xy right raise" "left xy right lower" ". down . lower";grid-template-rows:1fr .5fr .5fr 1fr;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px;flex:1;min-height:184px}
   .arrows button{padding:10px;font-size:21px}
-  .arrows span{grid-area:xy;place-self:center;color:#64666a}
-  button.blue{background:#176bd4;color:white;border-color:#1255ae;box-shadow:inset 0 1px #4497fa,0 3px #103e75}
+  .arrows .blue{margin-left:6px}
+  .xy-badge{grid-area:xy;place-self:center;border:2px solid var(--seam);border-radius:50%;width:52px;height:52px;display:grid;place-items:center;color:var(--dim)}
   .screen{gap:13px}
-  .sensor{background:#1b1d21;color:#f5f4ef;border:1px solid #2b2e35;box-shadow:none;padding:12px;min-height:52px}
-  .sensor:disabled{opacity:1;background:transparent}
+  .sensor{background:var(--oled-card);color:var(--oled-ink);border:1px solid var(--oled-line);border-radius:12px;box-shadow:none;padding:12px;min-height:52px;transition:background-color 140ms var(--ease)}
+  .sensor:hover:not(:disabled){background:#1b1f27}
+  .sensor:active:not(:disabled){transform:none;box-shadow:none}
+  .sensor:disabled{opacity:1;background:transparent;color:var(--oled-ink);border-color:var(--oled-line);box-shadow:none}
   .sensor:disabled>span:last-child :global(svg){visibility:hidden}
   .sensor>span:last-child{font-family:var(--mono)}
-  .sensor:nth-child(2)>span:first-child{color:#ff672e}
-  .sensor:nth-child(3)>span:first-child{color:#47a3ff}
-  .sensor:nth-child(4)>span:first-child{color:#36cd99}
-  .extras{margin-top:24px;padding-top:20px;border-top:1px solid #bcbbb3;align-items:end}
+  .sensor:nth-of-type(1)>span:first-child{color:var(--orange)}
+  .sensor:nth-of-type(2)>span:first-child{color:var(--blue)}
+  .sensor:nth-of-type(3)>span:first-child{color:var(--green)}
+  .extras{margin-top:24px;padding-top:20px;border-top:1.5px solid var(--seam);align-items:end}
   .extras .stack{gap:12px}
   h2{font-size:21px}
   .standby{min-height:62px;padding:14px 18px;font-size:18px}
-  .slider{display:block;border-radius:20px;padding:4px;width:52px;background:#b8b8b1}
-  .slider::after{content:'';display:block;width:23px;height:23px;background:white;border-radius:50%;box-shadow:0 2px 3px #0003;transition:transform 150ms}
-  [aria-checked=true] .slider{background:var(--orange)}
+  .slider{display:block;border-radius:20px;padding:3px;width:54px;border:2px solid var(--seam);background:var(--well);transition:background-color 210ms var(--ease),border-color 210ms var(--ease)}
+  .slider::after{content:'';display:block;width:23px;height:23px;background:#fff;border-radius:50%;box-shadow:0 2px 3px rgba(0,0,0,.22);transition:transform 210ms var(--ease-snap)}
+  [aria-checked=true] .slider{background:var(--green);border-color:var(--green-border)}
   [aria-checked=true] .slider::after{transform:translateX(21px)}
   @media(max-width:950px){.light{gap:6px}.light button{font-size:14px}}
   @media(max-width:800px){.machine,.extras{grid-template-columns:1fr}.machine section{gap:14px}.arrows{min-height:170px}.axes strong{font-size:29px}}

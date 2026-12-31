@@ -9,11 +9,20 @@
     const { nx, ny, heights } = mesh
     const low = Math.min(...heights)
     const high = Math.max(...heights)
+    // Rune diverging 3-stop RGB heatmap (Heights::shade in src/view/calibrate.rs).
+    function shade(t: number) {
+      const end = t < 0 ? [38, 132, 255] : [255, 85, 25]
+      const k = Math.abs(t) * 2
+      const [r, g, b] = [20, 184, 118].map((a, i) =>
+        Math.max(0, Math.min(255, Math.round(a + (end[i] - a) * k)))
+      )
+      return `rgb(${r}, ${g}, ${b})`
+    }
+    const span = Math.max(high - low, 0.001)
+    const mid = (low + high) * 0.5
     // Controller rows begin at the front. Reverse rows, preserving X within each row.
     const cells = heights.map((value, index) => {
-      const fraction = high > low ? (value-low)/(high-low) : .5
-      const alpha = Math.abs(fraction-.5)*1.25+.12
-      const color = fraction < .5 ? 'rgba(42,123,238,'+alpha+')' : 'rgba(234,84,21,'+alpha+')'
+      const color = shade((value - mid) / span)
       const point = 'X'+(index%nx+1)+' · Y'+(Math.floor(index/nx)+1)
       return {color, point, value, index}
     })
@@ -41,6 +50,7 @@
           <span>{mesh.nx} × {mesh.ny}</span>
           <span>Range {(mesh.high-mesh.low).toFixed(3)} mm</span>
         </div>
+        <div class="oled-rule" aria-hidden="true"></div>
         <div class="grid" role="group" aria-label="Measured heights, front edge at bottom">
           {#each mesh.rows as row}
             <div class="samples">
@@ -71,11 +81,12 @@
 </Modal>
 <style>
   .screen{padding:12px}
-  .grid{display:flex;flex-direction:column;gap:2px}
-  .samples{display:flex;gap:2px}
-  button{flex:1;display:grid;place-items:center;aspect-ratio:1.04;min-height:0;padding:0;border:0;border-radius:4px;box-shadow:none;
-    color:#fff;font:700 13px var(--mono);letter-spacing:-.05em;container-type:inline-size}
-  [aria-pressed=true]{outline:2px solid white;outline-offset:-2px}
+  .grid{display:flex;flex-direction:column;gap:4px;background:var(--oled-card);border:1px solid #2a2e38;border-radius:12px;padding:8px}
+  .samples{display:flex;gap:4px}
+  button{flex:1;display:grid;place-items:center;aspect-ratio:1.04;min-height:0;padding:0;border:0;border-radius:6px;box-shadow:none;
+    color:var(--oled);font:700 13px var(--mono);letter-spacing:-.05em;container-type:inline-size}
+  button:active:not(:disabled){transform:none;box-shadow:none;filter:brightness(.94)}
+  button[aria-pressed=true]{color:var(--oled);outline:2.5px solid #fff;outline-offset:-2.5px;transform:none;box-shadow:none}
   @container (width < 44px){button span{display:none}}
-  .low{color:#61a7ff}.high{color:#ff7745}
+  .low{color:var(--blue)}.high{color:var(--orange)}
 </style>
