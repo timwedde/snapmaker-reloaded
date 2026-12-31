@@ -101,6 +101,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Correct the web dashboard printer illustration with a square bed and matching tower mounts.
 - Skip the dashboard login form while restoring a browser or Orca session.
 - Sign in automatically with Orca’s saved printer key and prevent duplicate API headers from rejecting dashboard sign-in and uploads.
 - Keep the Standby now button’s Done state visible for the same duration as Print and Stop before blanking the screen.
