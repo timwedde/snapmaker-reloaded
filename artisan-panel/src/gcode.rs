@@ -5,6 +5,8 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
 mod metadata;
+mod plate;
+pub use plate::review;
 
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -33,7 +35,7 @@ pub struct Info {
     pub thumbnail: Option<Vec<u8>>,
 }
 
-fn fdm(path: &Path) -> bool {
+pub(crate) fn fdm(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("gcode") || ext.eq_ignore_ascii_case("gco"))
 }
@@ -136,6 +138,18 @@ fn scan(
     meta: &mut metadata::Parser,
     mut emit: impl FnMut(&str),
 ) -> Result<(), String> {
+    scan_rows(block, meta, |_, command, active| {
+        if active {
+            emit(command);
+        }
+    })
+}
+
+fn scan_rows(
+    block: &[u8],
+    meta: &mut metadata::Parser,
+    mut visit: impl FnMut(&str, &str, bool),
+) -> Result<(), String> {
     if block.contains(&0) {
         return Err("NUL in G-code".into());
     }
@@ -161,12 +175,11 @@ fn scan(
         } else {
             line
         };
-        if meta.line(line, command)? {
-            if command.len() + 1 >= LIMIT {
-                return Err("G-code line exceeds controller capacity".into());
-            }
-            emit(command);
+        let active = meta.line(line, command)?;
+        if active && command.len() + 1 >= LIMIT {
+            return Err("G-code line exceeds controller capacity".into());
         }
+        visit(line, command, active);
         start = next;
         comment = usize::MAX;
     }
