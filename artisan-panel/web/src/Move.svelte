@@ -75,7 +75,7 @@
       if (current >= 399.95) return null
       d = Math.min(distance, 400 - current)
     }
-    const rounded = Math.round(d * 100) / 100
+    const rounded = Math.trunc(d * 100) / 100
     return Math.abs(rounded) >= 0.05 ? rounded : null
   }
 

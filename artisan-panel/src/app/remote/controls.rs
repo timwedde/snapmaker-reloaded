@@ -38,9 +38,9 @@ impl State {
                 let index = axis as usize;
                 let current = xyz[index];
                 let next = current + mm;
-                let in_range = (0. ..=400.).contains(&next)
-                    || (current < 0. && mm > 0. && next <= 400.)
-                    || (current > 400. && mm < 0. && next >= 0.);
+                let in_range = (-0.06..=400.06).contains(&next)
+                    || (current < 0. && mm > 0. && next <= 400.06)
+                    || (current > 400. && mm < 0. && next >= -0.06);
                 let valid_step = machine::JOG_STEPS.contains(&mm.abs())
                     || (mm.abs() >= 0.05
                         && mm.abs() <= 100.
@@ -48,8 +48,15 @@ impl State {
                 if !in_range || !valid_step {
                     return Err("Invalid step or outside travel range");
                 }
+                let clamped = if current > 0. && next < 0. {
+                    -current
+                } else if current < 400. && next > 400. {
+                    400. - current
+                } else {
+                    mm
+                };
                 let mut delta = [0.; 3];
-                delta[index] = mm;
+                delta[index] = clamped;
                 Command::Jog {
                     delta,
                     expires,
