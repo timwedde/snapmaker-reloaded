@@ -265,16 +265,18 @@ fn choices(s: &State, t: Theme, w: f32, h: f32) -> El {
                         )),
                 ),
         )
-        .child(choice_action(
+        .child(hold_key(
+            s,
             t,
             "auto-z",
-            "Start automatic calibration",
-            "Left & right nozzles",
+            HoldAction::CalibrateZ,
+            "HOLD",
+            "Hold to calibrate both nozzles",
+            None,
             col_w,
             112.,
             KeyStyle::Blue,
             ready,
-            |s| s.send(Command::CalibrateZ),
         ));
 
     row().size(w, h).gap(14.).child(bed).child(z)
@@ -389,7 +391,7 @@ fn save_actions(s: &State, t: Theme, width: f32, bed: bool) -> El {
 pub(super) fn screen(s: &State) -> Phase {
     let st = &s.status;
     // Keep the result visible until the controller has verified the save.
-    match st.phase {
+    match s.feedback_phase().unwrap_or(st.phase) {
         Phase::Idle if s.calibration_page == Some(CalibrationPage::Mesh) => Phase::MeshReady,
         Phase::Saving if st.pending_mesh.is_some() => Phase::MeshReady,
         Phase::Saving => Phase::ZReady,

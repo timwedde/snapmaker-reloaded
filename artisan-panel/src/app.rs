@@ -37,6 +37,7 @@ pub enum HoldAction {
     StartPrint,
     PrintAgain,
     StopPrint,
+    CalibrateZ,
     Home,
     DeleteSelected,
     ClearOsk,
@@ -1006,7 +1007,8 @@ impl State {
     pub fn feedback_phase(&self) -> Option<Phase> {
         match self.completed_hold {
             Some((
-                HoldAction::StartPrint | HoldAction::PrintAgain | HoldAction::StopPrint,
+                HoldAction::StartPrint | HoldAction::PrintAgain | HoldAction::StopPrint
+                | HoldAction::CalibrateZ,
                 _,
                 phase,
             )) => Some(phase),
@@ -1059,6 +1061,11 @@ impl State {
             HoldAction::StopPrint => {
                 self.modal = None;
                 self.send(Command::Stop);
+            }
+            HoldAction::CalibrateZ => {
+                if self.status.ready() && self.status.phase == Phase::Idle {
+                    self.send(Command::CalibrateZ);
+                }
             }
             HoldAction::Home => {
                 if self.status.ready() {
@@ -1937,6 +1944,32 @@ mod tests {
             tx.instant();
         });
         rt.frame(0.016);
+
+        // A tap must not move the printer. A full hold starts the live probe
+        // while the outgoing calibration page still shows completion feedback.
+        rt.update(|s, tx| {
+            s.status.phase = Phase::Idle;
+            s.page = 3;
+            tx.instant();
+        });
+        rt.frame(0.016);
+        rt.touch(1, rune::TouchPhase::Started, 960., 620., 0.06);
+        rt.frame(0.016);
+        rt.touch(1, rune::TouchPhase::Ended, 960., 620., 0.07);
+        rt.frame(0.016);
+        assert_eq!(rt.state.status.phase, Phase::Idle);
+        rt.touch(1, rune::TouchPhase::Started, 960., 620., 0.08);
+        rt.frame(0.016);
+        rt.state.hold.as_mut().unwrap().1 -= HOLD_DURATION;
+        rt.frame(0.016);
+        assert_eq!(rt.state.status.phase, Phase::MeasuringLeft);
+        assert_eq!(rt.state.feedback_phase(), Some(Phase::Idle));
+        assert_eq!(unsupported(&rt.instances), 0);
+        rt.touch(1, rune::TouchPhase::Ended, 960., 620., 0.09);
+        rt.state.completed_hold.as_mut().unwrap().1 -= HOLD_FEEDBACK;
+        rt.frame(0.016);
+        assert_eq!(rt.state.feedback_phase(), None);
+        assert_eq!(rt.state.status.phase, Phase::MeasuringLeft);
 
         // Verify hold-to-act registers press ownership on pointer down.
         rt.update(|s, tx| {

@@ -40,6 +40,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Hold to start standalone Z offset calibration and release early to cancel the gesture.
 - Calibration Save buttons expand into the progress strip. Both Z calibration workflows omit the cancel button during measurement and show Save and Discard once both nozzles are measured.
 - Artisan Panel opens the saved mesh from memory, keeps results visible while saving and removes repeated temperatures from the probing grid.
 - Offer 20, 30 and 40 mm/s for Z jogging, default to 40 mm/s and start Hold at 50%. The matching controller supports Hold down to 2 mm/s.
