@@ -4,22 +4,26 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-machine = ["dep:md-5", "dep:tempfile", "dep:ed25519-dalek", "dep:serde", "dep:serde_json", "dep:sha2", "dep:hex"]
+machine = ["dep:md-5", "dep:ed25519-dalek", "dep:sha2"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-hex = { version = "0.4", optional = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "multipart", "query", "tokio", "ws"] }
+getrandom = "0.4"
+hex = "0.4"
+subtle = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 ed25519-dalek = { version = "3", features = ["pem"], optional = true }
-serde = { version = "1", features = ["derive"], optional = true }
-serde_json = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = { version = "0.11", optional = true }
 libc = "0.2"
 md-5 = { version = "0.10", optional = true }
 base64 = "0.22"
 memchr = "2"
-tempfile = { version = "3", optional = true }
+tempfile = "3"
 rune-codecs = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694" }
 rune = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694", default-features = false, features = [
     "virtual-list", "embedded-fonts", "retained-paint", "cpu-boot"
@@ -32,7 +36,6 @@ rune = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a
 
 [dev-dependencies]
 md-5 = "0.10"
-tempfile = "3"
 
 [profile.dev]
 debug = 0
