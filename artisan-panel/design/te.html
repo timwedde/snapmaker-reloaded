@@ -702,6 +702,8 @@
       height: calc(100% - 5px);
       margin-bottom: 5px;
     }
+    .osk-action .dot { margin:8px; background:#66676b; }
+    .osk-action[aria-pressed="true"] .dot { background:var(--orange); }
     .osk-row {
       display: flex;
       gap: 9px;
@@ -1686,7 +1688,10 @@
               </div>
               <div class="mono" style="font-size:32px;white-space:nowrap;overflow:hidden;font-weight:750;min-height:42px;color:#f4f4f0">${shown}<span class="osk-cursor"></span></div>
             </section>
-            ${o.field === "wifi" ? key("reveal", '<span class="k-title">' + (o.secret ? "Show" : "Hide") + '</span>', "center-key dark osk-action") : ""}
+            ${o.field === "wifi" ? `
+              <button data-a="reveal" class="key dark osk-action" aria-pressed="${!o.secret}">
+                <i class="dot"></i><span class="k-title">Show</span>
+              </button>` : ""}
             ${holdKey("oskclear", "HOLD", "Clear", "dark compact-hold osk-action")}
           </div>
 
