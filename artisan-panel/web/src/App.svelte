@@ -34,13 +34,16 @@
     try { localStorage.removeItem(storage) } catch { storageWarning = true }
   }
 
-  async function pair(savedKey = '') {
+  let automatic = $state(false)
+
+  async function pair(savedKey = '', token = '') {
     const credential = savedKey || key.trim()
-    if (!credential || pending) return
+    if ((!credential && !token) || pending) return
+    automatic = !!token
     message = ''
     pending = true
-    const client = new Panel(credential, () => {
-      if (panel === client) forget('Invalid API key. Check Remote access on your printer.')
+    const client = new Panel(token ? {access_token: token} : {api_key: credential}, () => {
+      if (panel === client) forget(token ? 'Session expired. Reload to reconnect.' : 'Invalid API key. Check Remote access on your printer.')
     })
     panel = client
     const timer = setTimeout(failed, 12000)
@@ -60,7 +63,7 @@
         if (panel !== client) return
         if (pending) {
           clearTimeout(timer)
-          try {
+          if (!token) try {
             if (remember || savedKey) localStorage.setItem(storage, credential)
             else localStorage.removeItem(storage)
           } catch { storageWarning = true }
@@ -81,11 +84,30 @@
     }
   }
   onMount(() => {
-    try {
-      const saved = localStorage.getItem(storage)
-      if (saved) void pair(saved)
-    } catch { storageWarning=true }
-    return () => panel?.close()
+    // Snapmaker installs its fetch hook just after the page load event.
+    const probe = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    const load = () => {
+      timer = setTimeout(async () => {
+        if (key || panel) return
+        try {
+          const res = await fetch('/access/session', {method:'POST', redirect:'error', signal:probe.signal})
+          const session = res.ok && await res.json()
+          if (session?.token && !key && !panel) void pair('', session.token)
+        } catch { /* Manual sign-in remains available. */ }
+      }, 350)
+    }
+    let saved = ''
+    try { saved = localStorage.getItem(storage) || '' } catch { storageWarning=true }
+    if (saved) void pair(saved)
+    else if (document.readyState === 'complete') load()
+    else window.addEventListener('load', load, {once:true})
+    return () => {
+      window.removeEventListener('load', load)
+      clearTimeout(timer)
+      probe.abort()
+      panel?.close()
+    }
   })
 </script>
 
@@ -108,7 +130,7 @@
   <Library {panel} {status} {connected} {revision}/>
   {#if confirmForget}
     <Modal title="Forget printer?" close={() => confirmForget=false}>
-      <p>Remove the API key from this browser. The printer will keep running.</p>
+      <p>{automatic ? 'Disconnect this session. Orca will reconnect on reload using its saved key.' : 'Remove the API key from this browser. The printer will keep running.'}</p>
       <button class="dark" onclick={() => forget()}>Forget printer</button>
     </Modal>
   {/if}

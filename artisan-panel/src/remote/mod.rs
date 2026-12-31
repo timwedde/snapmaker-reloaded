@@ -33,6 +33,7 @@ const REQUEST_LIMIT: usize = 64 * 1024;
 struct Api {
     printer: Printer,
     key: Arc<str>,
+    sessions: Arc<std::sync::Mutex<dashboard::Sessions>>,
     start: Instant,
     upload: Arc<Semaphore>,
     previews: Arc<std::sync::Mutex<files::Previews>>,
@@ -106,6 +107,7 @@ fn routes(printer: Printer, key: String) -> Router {
     let api = Api {
         printer,
         key: key.into(),
+        sessions: Default::default(),
         start: Instant::now(),
         upload: Arc::new(Semaphore::new(1)),
         previews: Default::default(),
@@ -234,6 +236,16 @@ async fn query_json(
 
 impl Api {
     fn authenticated(&self, headers: &HeaderMap) -> bool {
+        // Orca may inject its saved key alongside an explicit dashboard login.
+        // Never fall through to that key if the supplied credential is wrong.
+        if let Some(auth) = headers.get(header::AUTHORIZATION) {
+            return auth
+                .as_bytes()
+                .strip_prefix(b"Bearer ")
+                .is_some_and(|token| {
+                    self.valid_key(token) || self.sessions.lock().unwrap().accept(token)
+                });
+        }
         headers
             .get("x-api-key")
             .is_some_and(|v| self.valid_key(v.as_bytes()))

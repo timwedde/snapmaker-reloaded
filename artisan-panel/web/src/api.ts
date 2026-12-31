@@ -45,9 +45,11 @@ export function bytes(n: number) {
 
 export class Panel {
   private lifetime = new AbortController()
-  private headers: Record<string, string>
-  constructor(key: string, private unauthorized: () => void) {
-    this.headers = { 'X-Api-Key': key }
+  // Slicer webviews add X-API-Key independently to fetch and sometimes XHR.
+  // Keep the dashboard credential separate, including for manual sign-in.
+  private authorization: string
+  constructor(private credential: {api_key:string} | {access_token:string}, private unauthorized: () => void) {
+    this.authorization = 'Bearer ' + ('api_key' in credential ? credential.api_key : credential.access_token)
   }
 
   close() {
@@ -58,7 +60,7 @@ export class Panel {
     const response = await fetch(path, {
       method,
       signal: this.lifetime.signal,
-      headers: data ? { ...this.headers, 'Content-Type': 'application/json' } : this.headers,
+      headers: { Authorization: this.authorization, ...(data ? {'Content-Type': 'application/json'} : {}) },
       body: JSON.stringify(data),
       redirect: 'error',
     })
@@ -74,7 +76,7 @@ export class Panel {
     const pending = this.nextThumbnail.then(async () => {
       if (signal.aborted || this.lifetime.signal.aborted) return
       const response = await fetch('/server/files/thumbnail?filename=' + encodeURIComponent(path), {
-        signal, headers: this.headers, redirect: 'error',
+        signal, headers: { Authorization: this.authorization }, redirect: 'error',
       })
       if (response.status === 401) this.unauthorized()
       if (response.ok) return response.blob()
@@ -95,7 +97,7 @@ export class Panel {
       this.lifetime.signal.addEventListener('abort', abort, { once: true })
       xhr.onloadend = () => this.lifetime.signal.removeEventListener('abort', abort)
       xhr.open('POST', '/server/files/upload')
-      xhr.setRequestHeader('X-Api-Key', this.headers['X-Api-Key'])
+      xhr.setRequestHeader('Authorization', this.authorization)
       xhr.responseType = 'json'
       xhr.upload.onprogress = e => { if (e.lengthComputable) progress(Math.round(e.loaded / e.total * 100)) }
       xhr.onload = () => {
@@ -125,7 +127,7 @@ export class Panel {
         if (Date.now() - last > 35000) close()
         else if (ws.readyState === WebSocket.OPEN) call(3, 'server.info')
       }, 15000)
-      ws.onopen = () => call(1, 'server.connection.identify', {api_key: this.headers['X-Api-Key']})
+      ws.onopen = () => call(1, 'server.connection.identify', this.credential)
       ws.onmessage = event => {
         if (signal.aborted) return
         last = Date.now()

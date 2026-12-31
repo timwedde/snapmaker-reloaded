@@ -2,11 +2,58 @@
 //! against the same protected routes as slicers and other Moonraker clients.
 use super::{Api, ApiError};
 use axum::{
-    Router,
-    http::{HeaderMap, HeaderValue, header},
+    Json, Router,
+    extract::State,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
+
+use std::time::{Duration, Instant};
+use subtle::ConstantTimeEq;
+
+pub(super) const SESSION_IDLE: Duration = Duration::from_secs(90);
+
+// Orca supplies its key on fetch, but not WebSocket messages or every upload.
+// Sessions belong to this listener and disappear on disable or key rotation.
+#[derive(Default)]
+pub(super) struct Sessions(Vec<(String, Instant)>);
+
+impl Sessions {
+    pub(super) fn accept(&mut self, token: &[u8]) -> bool {
+        self.0.retain(|(_, last)| last.elapsed() < SESSION_IDLE);
+        for (value, last) in &mut self.0 {
+            if bool::from(value.as_bytes().ct_eq(token)) {
+                *last = Instant::now();
+                return true;
+            }
+        }
+        false
+    }
+}
+
+async fn session(
+    State(api): State<Api>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let Some(key) = headers.get("x-api-key") else {
+        return Ok(Json(serde_json::Value::Null));
+    };
+    if !api.valid_key(key.as_bytes()) {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "API key required"));
+    }
+    let mut random = [0; 24];
+    getrandom::fill(&mut random)
+        .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "Session unavailable"))?;
+    let token = hex::encode(random);
+    let mut sessions = api.sessions.lock().unwrap();
+    if sessions.0.len() >= 2 * super::SOCKET_LIMIT {
+        sessions.0.sort_by_key(|(_, last)| *last);
+        sessions.0.remove(0);
+    }
+    sessions.0.push((token.clone(), Instant::now()));
+    Ok(Json(serde_json::json!({"token":token})))
+}
 
 const LICENSES: &str = include_str!(concat!(env!("OUT_DIR"), "/web/dist/licenses.txt"));
 const HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/web/dist/index.html"));
@@ -16,6 +63,7 @@ const CSS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/web/dist/assets/app
 pub(super) fn routes() -> Router<Api> {
     Router::new()
         .route("/", get(index))
+        .route("/access/session", post(session))
         .route("/licenses.txt", get(async || LICENSES))
         .route(
             "/assets/app.js",
@@ -79,6 +127,44 @@ mod tests {
         http::{Request, StatusCode, header},
     };
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn dashboard_credential_takes_precedence_over_slicer_injection() {
+        let dir = tempfile::tempdir().unwrap();
+        let (printer, _) = test_printer(dir.path().to_owned(), Snapshot::default());
+        let app = routes(printer, "slicer-key".into());
+        let open = |key: &str| {
+            app.clone().oneshot(
+                Request::post("/access/session")
+                    .header("X-API-Key", key)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        };
+        assert_eq!(
+            open("stale").await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let response = open("slicer-key").await.unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let session: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let token = session["token"].as_str().unwrap();
+        for (injected, explicit, expected) in [
+            ("slicer-key", "wrong", StatusCode::UNAUTHORIZED),
+            ("stale", "slicer-key", StatusCode::OK),
+            ("slicer-key", token, StatusCode::OK),
+            ("", token, StatusCode::OK),
+        ] {
+            let req = Request::get("/printer/info")
+                .header("X-API-Key", injected)
+                .header(header::AUTHORIZATION, format!("Bearer {explicit}"))
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(app.clone().oneshot(req).await.unwrap().status(), expected);
+        }
+    }
 
     #[tokio::test]
     async fn only_compiled_assets_are_public_and_browser_requests_are_same_origin() {

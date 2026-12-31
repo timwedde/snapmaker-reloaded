@@ -16,7 +16,10 @@ pub async fn upgrade(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
-    let authenticated = api.authenticated(&headers);
+    // Browser sessions identify in-band so their idle timeout also applies to the socket.
+    let authenticated = headers
+        .get("x-api-key")
+        .is_some_and(|key| api.valid_key(key.as_bytes()));
     if !authenticated && headers.contains_key("x-api-key") {
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Invalid API key"));
     }
@@ -28,6 +31,7 @@ pub async fn upgrade(
     let session = Session {
         id: api.next_id.fetch_add(1, Ordering::Relaxed),
         authenticated,
+        dashboard_token: None,
         selection: objects::Selection::new(),
         previous: Value::Null,
     };
@@ -43,6 +47,7 @@ pub async fn upgrade(
 struct Session {
     id: usize,
     authenticated: bool,
+    dashboard_token: Option<String>,
     selection: objects::Selection,
     previous: Value,
 }
@@ -50,13 +55,19 @@ struct Session {
 impl Session {
     async fn run(mut self, mut socket: WebSocket, api: Api) {
         let mut status = api.printer.status.clone();
-        let identify_deadline = sleep(Duration::from_secs(10));
-        tokio::pin!(identify_deadline);
+        let deadline = sleep(Duration::from_secs(10));
+        tokio::pin!(deadline);
         loop {
             let response = tokio::select! {
-                _ = &mut identify_deadline, if !self.authenticated => break,
+                _ = &mut deadline, if !self.authenticated || self.dashboard_token.is_some() => break,
                 frame = socket.recv() => match frame {
-                    Some(Ok(Message::Text(text))) => self.handle(&api,&text).await,
+                    Some(Ok(Message::Text(text))) => {
+                        let response = self.handle(&api,&text).await;
+                        if self.dashboard_token.is_some() {
+                            deadline.as_mut().reset(tokio::time::Instant::now() + super::dashboard::SESSION_IDLE);
+                        }
+                        response
+                    },
                     Some(Ok(Message::Ping(_)|Message::Pong(_))) => continue,
                     _ => break,
                 },
@@ -121,11 +132,17 @@ impl Session {
         method: &str,
         params: &Value,
     ) -> Result<Value, ApiError> {
-        if !self.authenticated
-            && method == "server.connection.identify"
-            && let Some(key) = params["api_key"].as_str()
-        {
-            self.authenticated = api.valid_key(key.as_bytes());
+        if let Some(token) = &self.dashboard_token {
+            self.authenticated = api.sessions.lock().unwrap().accept(token.as_bytes());
+        } else if !self.authenticated && method == "server.connection.identify" {
+            if let Some(token) = params["access_token"].as_str() {
+                if api.sessions.lock().unwrap().accept(token.as_bytes()) {
+                    self.dashboard_token = Some(token.into());
+                    self.authenticated = true;
+                }
+            } else if let Some(key) = params["api_key"].as_str() {
+                self.authenticated = api.valid_key(key.as_bytes());
+            }
         }
         if !self.authenticated {
             return Err(ApiError::new(StatusCode::UNAUTHORIZED, "API key required"));
