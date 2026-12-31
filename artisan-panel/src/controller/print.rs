@@ -35,6 +35,7 @@ impl Session<'_> {
         }
         self.status.elapsed = self.elapsed.as_secs() as u32;
         self.status.phase = phase;
+        self.status.cool_and_idle = false;
         if matches!(phase, Complete | Stopped | Failed) {
             self.job = None;
             self.pending = None;

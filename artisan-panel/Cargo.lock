@@ -40,6 +40,7 @@ dependencies = [
  "ed25519-dalek",
  "glow",
  "hex",
+ "jni",
  "khronos-egl",
  "libc",
  "md-5",

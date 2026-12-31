@@ -1,6 +1,7 @@
 //! One UART owner. Every blocking exchange pumps controller requests, including
 //! indexed G-code pulls. Never retry a write with an uncertain outcome.
 mod print;
+mod standby;
 mod telemetry;
 mod update;
 
@@ -41,6 +42,7 @@ pub(crate) struct Session<'a> {
 }
 
 enum SessionEnd {
+    Wake,
     Shutdown,
     Restart(Result<(), String>),
 }
@@ -60,12 +62,18 @@ pub fn run(
     } else {
         None
     };
+    let mut waking = None;
     loop {
         let failure = match connect(&path, &commands, updates) {
             Ok(mut session) => {
+                waking = None;
                 session.status.update = report.take();
                 session.publish();
                 match serve(&mut session) {
+                    Ok(SessionEnd::Wake) => {
+                        waking = Some(Instant::now());
+                        continue;
+                    }
                     Ok(SessionEnd::Shutdown) => return Ok(()),
                     Ok(SessionEnd::Restart(result)) => {
                         drop(session);
@@ -85,10 +93,12 @@ pub fn run(
             Err(e) => e,
         };
         // Never carry a command across a disconnect.
-        updates(&Status {
-            error: Some(format!("{failure}. Retrying connection…")),
-            ..Status::default()
-        });
+        if waking.is_none_or(|start| start.elapsed() > Duration::from_secs(30)) {
+            updates(&Status {
+                error: Some(format!("{failure}. Retrying connection…")),
+                ..Status::default()
+            });
+        }
         loop {
             match commands.recv_timeout(Duration::from_secs(2)) {
                 Ok(_) => continue,
@@ -149,6 +159,9 @@ fn connect<'a>(
 
 fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
     loop {
+        if s.status.phase == Standby {
+            return s.wait_for_wake();
+        }
         // Pump UART events first, but don't sleep on a queued command.
         let queued = if std::mem::take(&mut s.stop_requested) {
             Ok(Command::Stop)
@@ -168,7 +181,7 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
             Duration::from_millis(20)
         })?;
         s.check_action();
-        if s.status.phase == Idle
+        if matches!(s.status.phase, Idle | Complete)
             && s.job.is_none()
             && !s.uncertain
             && s.state
@@ -220,6 +233,11 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
             _ => s.execute(command),
         };
         if let Err(e) = result {
+            if s.status.phase == Standby {
+                return Err(format!(
+                    "Standby entry unconfirmed. Check printer and power cycle. {e}"
+                ));
+            }
             if matches!(s.status.phase, Saving | Cancelling) {
                 // A failed exit is not safe to repeat automatically.
                 s.uncertain = true;
@@ -245,7 +263,9 @@ impl Session<'_> {
         (self.updates)(&self.status);
     }
     fn refresh_if_due(&mut self) {
-        if Instant::now() >= self.next_poll {
+        // The reboot announcement is still received via wait(), but the
+        // peripheral rails are off until the next controller session.
+        if self.status.phase != Waking && Instant::now() >= self.next_poll {
             if let Err(e) = self.poll() {
                 self.status.error = Some(e);
             } else if self.refresh_mesh && self.status.phase == Idle {
@@ -299,7 +319,7 @@ impl Session<'_> {
                 self.publish();
             }
             (false, 0xac, 1 | 0x14..=0x18)
-            | (false, 1, 0x33 | 0x36)
+            | (false, 1, 4 | 0x33 | 0x36)
             | (false, 0x10, 0x0b | 0x0c)
             | (false, 0xa0, 0x0b..=0x0e | 0x17..=0x19) => {
                 self.link.ack(&f, &[0])?;
@@ -635,6 +655,7 @@ impl Session<'_> {
                 self.status.saved_mesh = None;
                 self.refresh_mesh = true;
             }
+            EnterStandby => self.enter_standby()?,
             Level { .. } | CalibrateZ => self.start_calibration(command)?,
             Save if self.status.phase == MeshReady && self.job.is_none() => {
                 // Exit leveling and verify the saved grid before entering nozzle calibration.

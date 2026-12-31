@@ -15,6 +15,7 @@ use std::{
 };
 
 mod hold_jog;
+mod standby;
 
 pub const MESH_ANGLES: [f32; 2] = [-0.62, 0.56];
 
@@ -389,6 +390,10 @@ pub struct State {
     pub homing: bool,
     active_jog: Option<Jog>,
     jogs: VecDeque<Jog>,
+    pub print_options: bool,
+    pub auto_standby: bool,
+    standby_deadline: Option<Instant>,
+    pub standby_seconds: Option<u64>,
     pub calibration_page: Option<CalibrationPage>,
     pub calibration_save_pending: bool,
     pub grid: usize,
@@ -574,6 +579,10 @@ impl State {
             homing: false,
             active_jog: None,
             jogs: VecDeque::new(),
+            print_options: false,
+            auto_standby: false,
+            standby_deadline: None,
+            standby_seconds: None,
             calibration_page: None,
             calibration_save_pending: false,
             grid: saved.grid,
@@ -1109,6 +1118,10 @@ impl State {
         }
     }
     pub fn dismiss(&mut self) {
+        if self.print_options && self.status.error.is_none() && self.error.is_none() && self.modal.is_none() {
+            self.print_options = false;
+            return;
+        }
         if self.osk.take().is_some() {
             self.hold = None;
             return;
@@ -1249,6 +1262,10 @@ impl State {
     }
 
     pub fn send(&mut self, cmd: Command) {
+        if matches!(cmd, Command::Stop | Command::Start { .. } | Command::Finish) {
+            self.cancel_standby();
+            self.print_options = false;
+        }
         if self.listing_files() && matches!(cmd, Command::Start { .. }) {
             return;
         }
@@ -1433,6 +1450,7 @@ impl State {
                 && self.modal.is_none()
             {
                 self.status.actual = next.actual;
+                self.status.outer_bed = next.outer_bed;
             }
             if self.status != *next {
                 if (self.status.busy && !next.busy) || !next.connected || next.error.is_some() {
@@ -1461,6 +1479,7 @@ impl State {
                 telemetry_changed = true;
             }
         }
+        dirty |= self.poll_standby(tx);
         // Bridge the tap and the controller's acknowledgement of the save.
         if !self.status.busy || !matches!(self.status.phase, Phase::MeshReady | Phase::ZReady) {
             self.calibration_save_pending = false;

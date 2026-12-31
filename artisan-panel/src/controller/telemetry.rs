@@ -21,7 +21,7 @@ pub(super) fn coordinates(d: &[u8]) -> Result<Option<[f32; 3]>, String> {
     Ok((d[1] == 0).then(|| [fixed(&d[6..]), fixed(&d[11..]), fixed(&d[16..])]))
 }
 
-pub(super) fn hardware(d: &[u8], updating: bool) -> Result<(u8, u8, Vec<u8>), String> {
+pub(super) fn hardware(d: &[u8], strict: bool) -> Result<(u8, u8, Vec<u8>), String> {
     let Some(([0, count], mut tail)) = d.split_first_chunk() else {
         return Err("Missing module list".into());
     };
@@ -32,8 +32,8 @@ pub(super) fn hardware(d: &[u8], updating: bool) -> Result<(u8, u8, Vec<u8>), St
             return Err("Truncated module".into());
         }
         let id = u16::from_le_bytes([tail[1], tail[2]]);
-        if updating && (tail[4] != 2 || !matches!(id, 5 | 13 | 16 | 515..=517)) {
-            return Err("Offline or unsupported module during update".into());
+        if strict && (tail[4] != 2 || !matches!(id, 5 | 13 | 16 | 515..=517)) {
+            return Err("Offline or unsupported module".into());
         }
         if tail[4] == 2 {
             match id {
@@ -76,6 +76,7 @@ impl Session<'_> {
             return Err("Invalid dual extruder telemetry".into());
         }
         let mut active = None;
+        let mut nozzles_off = true;
         for (i, e) in d[5..39].as_chunks::<17>().0.iter().enumerate() {
             if e[0] as usize != i
                 || e[3] > 1
@@ -86,7 +87,9 @@ impl Session<'_> {
                 return Err("Check installed nozzles".into());
             }
             self.status.actual[i] = fixed(&e[9..]);
-            self.status.targets[i] = fixed(&e[13..]).round() as u16;
+            let target = fixed(&e[13..]);
+            nozzles_off &= target == 0.;
+            self.status.targets[i] = target.round() as u16;
         }
         self.status.tool = active.ok_or("No active nozzle")?;
         let b = self.request(0x14, 1, &[self.bed])?;
@@ -96,6 +99,7 @@ impl Session<'_> {
         self.status.actual[2] = fixed(&b[4..]);
         self.status.targets[2] = u16::from_le_bytes([b[8], b[9]]);
         self.status.whole = b[17] != 0;
+        self.status.outer_bed = fixed(&b[11..]);
         let outer = u16::from_le_bytes([b[15], b[16]]);
         if outer
             != if self.status.whole {
@@ -106,6 +110,17 @@ impl Session<'_> {
         {
             return Err("Bed zone targets disagree".into());
         }
+        self.status.cool_and_idle = self.status.phase == Complete
+            && nozzles_off
+            && self.status.targets[2] == 0
+            && self
+                .status
+                .actual
+                .iter()
+                .copied()
+                .chain([self.status.outer_bed])
+                .all(|t| t > 0. && t <= 45.)
+            && matches!(self.state, Some((0,false,t)) if t.elapsed() < Duration::from_secs(1));
         Ok(())
     }
 

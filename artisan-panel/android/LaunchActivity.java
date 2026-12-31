@@ -19,6 +19,40 @@ public final class LaunchActivity extends Activity {
     // Both activities run on the main thread in the same process.
     public static final class Panel extends NativeActivity {
         private static Panel current;
+        private boolean dark;
+
+        // Android sleep also suspends the Goodix touch sensor. Only blank the LCD
+        // backlight, leaving the foreground activity able to consume the wake tap.
+        public synchronized boolean setStandbyLight(boolean blank) {
+            if (blank == dark) return true;
+            try {
+                var loader = new dalvik.system.PathClassLoader(
+                    "/system/framework/android.hardware.light-V2.0-java.jar", getClassLoader());
+                Class<?> lights = loader.loadClass("android.hardware.light.V2_0.ILight");
+                Class<?> state = loader.loadClass("android.hardware.light.V2_0.LightState");
+                Object service = lights.getMethod("getService").invoke(null);
+                Object value = state.getConstructor().newInstance();
+                int brightness = blank ? 0 : android.provider.Settings.System.getInt(
+                    getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS, 60);
+                if (!blank) brightness = Math.max(10, Math.min(255, brightness));
+                state.getField("color").setInt(value, 0xff000000 | brightness * 0x010101);
+                int result = (Integer) lights.getMethod("setLight", int.class, state)
+                    .invoke(service, 0, value);
+                if (result != 0) throw new IllegalStateException("Light service returned " + result);
+                dark = blank;
+                android.util.Log.i("ArtisanPanel", "Standby backlight " + brightness);
+                return true;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                android.util.Log.e("ArtisanPanel", "Backlight control failed", e);
+                return false;
+            }
+        }
+
+        @Override protected void onPause() {
+            setStandbyLight(false);
+            super.onPause();
+        }
+
 
         @Override protected void onCreate(Bundle state) {
             super.onCreate(state);

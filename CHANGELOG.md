@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Enable Auto standby for a single print from the preview. After cooldown and a cancellable countdown, the printer turns off peripherals and the backlight. Tap to wake.
 - Drag the 3D bed mesh to rotate and tilt it, with a front-edge marker and a reset button.
 - Slide across the Move screen’s step distances or hold speeds to preview a value and release to select it.
 - Switch between Step and Hold below the coordinates in Move. Hold supports continuous multi-axis jogging at four speed levels with a controller watchdog.

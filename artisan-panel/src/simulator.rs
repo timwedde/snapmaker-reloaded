@@ -154,6 +154,15 @@ impl Simulation {
                 s.phase = Heating;
                 self.schedule(1200)
             }
+            EnterStandby if s.phase == Complete && s.cool_and_idle => {
+                s.phase = Standby;
+                self.next = None;
+            }
+            Wake if s.phase == Standby => {
+                s.phase = Waking;
+                self.schedule(1000);
+            }
+            EnterStandby | Wake => {}
             Pause => {
                 s.phase = Paused;
                 self.next = None
@@ -217,10 +226,26 @@ impl Simulation {
                 s.progress = s.elapsed as f32 / self.duration as f32;
                 if s.elapsed >= self.duration {
                     s.phase = Complete;
-                    s.targets = [0; 3]
+                    s.targets = [0; 3];
+                    s.cool_and_idle = false;
+                    self.schedule(500);
                 } else {
                     self.schedule(500)
                 }
+            }
+            Complete => {
+                for temp in &mut s.actual {
+                    *temp = (*temp - 15.).max(24.);
+                }
+                s.cool_and_idle = s.actual.iter().all(|t| *t <= 45.);
+                if !s.cool_and_idle {
+                    self.schedule(500);
+                }
+            }
+            Waking => {
+                s.phase = Idle;
+                s.xyz = None;
+                s.cool_and_idle = false;
             }
             Probing => {
                 let n = s.grid;

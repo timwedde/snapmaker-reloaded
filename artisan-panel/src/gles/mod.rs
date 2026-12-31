@@ -56,7 +56,8 @@ fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>, sliding: bool) -> Inpu
         if key.action() == android_activity::input::KeyAction::Up {
             rt.update(|s, t| {
                 t.instant();
-                if s.osk.is_some()
+                if s.print_options
+                    || s.osk.is_some()
                     || s.modal.is_some()
                     || s.status.error.is_some()
                     || s.error.is_some()
@@ -171,6 +172,28 @@ fn can_warm(s: &State) -> bool {
         && s.status.error.is_none()
 }
 
+#[cfg(feature = "machine")]
+fn standby_light(app: &AndroidApp, blank: bool) -> bool {
+    use jni::{JValue, JavaVM, jni_sig, jni_str, objects::JObject, refs::Global};
+    // SAFETY: AndroidApp owns both references for the lifetime of this call.
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| -> jni::errors::Result<bool> {
+        let raw: jni::sys::jobject = app.activity_as_ptr().cast();
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+        env.call_method(
+            activity,
+            jni_str!("setStandbyLight"),
+            jni_sig!("(Z)Z"),
+            &[JValue::Bool(blank)],
+        )?
+        .z()
+    })
+    .unwrap_or_else(|e| {
+        log(format!("Standby light: {e}"));
+        false
+    })
+}
+
 fn run(app: &AndroidApp) -> Result<(), String> {
     app.set_window_flags(
         android_activity::WindowManagerFlags::KEEP_SCREEN_ON,
@@ -185,6 +208,8 @@ fn run(app: &AndroidApp) -> Result<(), String> {
     let mut focused = false;
     let mut touching = false;
     let mut warm_at = Instant::now() + Duration::from_secs(2);
+    #[cfg(feature = "machine")]
+    let mut blanked = false;
     let mut resumed = false;
     let mut quit = false;
     let mut wait = None;
@@ -255,6 +280,11 @@ fn run(app: &AndroidApp) -> Result<(), String> {
             _ => {}
         });
         result?;
+        #[cfg(feature = "machine")]
+        if blanked && (!resumed || !focused || quit) {
+            standby_light(app, false);
+            blanked = false;
+        }
         if quit {
             rt.window_focus(false);
             return Ok(());
@@ -264,6 +294,24 @@ fn run(app: &AndroidApp) -> Result<(), String> {
         {
             if !redrawn {
                 wait = frame(surface, &mut rt, &mut last, force_present)?;
+            }
+            #[cfg(feature = "machine")]
+            {
+                let dark = focused
+                    && rt.state.status.connected
+                    && rt.state.status.phase == crate::machine::Phase::Standby
+                    && !rt.state.status.busy
+                    && rt.state.status.error.is_none()
+                    && rt.state.error.is_none();
+                if dark != blanked {
+                    if standby_light(app, dark) || dark {
+                        // A failed blank leaves the visible tap-to-wake screen.
+                        blanked = dark;
+                    } else {
+                        // Retry a failed restore even if the UI is otherwise idle.
+                        wait = Some(wait.unwrap_or(Duration::MAX).min(Duration::from_secs(1)));
+                    }
+                }
             }
             if focused
                 && !touching

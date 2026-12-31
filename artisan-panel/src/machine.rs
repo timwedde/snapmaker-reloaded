@@ -28,6 +28,8 @@ pub enum Phase {
     Resuming,
     Stopping,
     Complete,
+    Standby,
+    Waking,
     Stopped,
     Failed,
     BedHeating,
@@ -73,6 +75,8 @@ pub struct Status {
     pub xyz: Option<[f32; 3]>,
     pub tool: usize,
     pub actual: [f32; 3],
+    pub outer_bed: f32,
+    pub cool_and_idle: bool,
     pub targets: [u16; 3],
     pub offsets: [f32; 2],
     pub whole: bool,
@@ -134,6 +138,8 @@ pub enum Command {
     Pause,
     Resume,
     Stop,
+    EnterStandby,
+    Wake,
     Finish, // Finish dismisses terminal
     Level {
         grid: usize,

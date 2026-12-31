@@ -1,4 +1,5 @@
 use super::*;
+pub(super) mod options;
 use crate::{
     app::{HoldAction, Modal, OskField},
     machine::{Command, Phase},
@@ -693,6 +694,9 @@ pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
 
     let pct = (st.progress * 100.).clamp(0., 100.);
 
+    if phase == Complete && (s.auto_standby || s.standby_seconds == Some(0)) {
+        return options::cooldown(s, t);
+    }
     if done {
         let ok = phase == Complete;
         let accent = if ok { GREEN } else { ORANGE };
@@ -918,7 +922,7 @@ pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
                 )),
         );
 
-    let top = oled(t, FULL_W, oled_h)
+    let mut top = oled(t, FULL_W, oled_h)
         .gap(14.)
         .child(
             row()
@@ -951,10 +955,13 @@ pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
                 .grow(1.)
                 .center_y()
                 .gap(28.)
-                .child(preview_box(s, t, 456., oled_h - 86.))
+                .child(options::preview(s, t, oled_h - 86.))
                 .child(telemetry),
         );
 
+    if s.auto_standby && !s.print_options {
+        top = top.child(options::badge().absolute(FULL_W - 404., oled_h - 90.));
+    }
     let stop_w = 196.;
     let key_w = (FULL_W - stop_w - 14. * 4.) / 4.;
 

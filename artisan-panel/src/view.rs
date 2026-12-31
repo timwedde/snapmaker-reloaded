@@ -582,7 +582,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     let feedback = s.feedback_phase();
     let phase = feedback.unwrap_or(s.status.phase);
-    let body = if phase == Phase::Idle && s.calibration_page.is_none() {
+    let body = if matches!(phase, Phase::Standby | Phase::Waking) && s.status.connected {
+        printing::options::sleeping(s)
+    } else if phase == Phase::Idle && s.calibration_page.is_none() {
         let page_view = match s.page {
             0 => printing::files(s, t),
             1 => controls::filament(s, t, FULL_W, BODY_H),
