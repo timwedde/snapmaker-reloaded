@@ -157,9 +157,9 @@ fn button(id: &str, title: &str, w: f32, h: f32, bg: u32, light: Option<u32>) ->
         .group_press()
         .press_offset(0., 3.)
         .press_brightness(0.97);
-    let font = if w < 117. { 13. } else { 17. };
+    let font = ((w - 16.) / 6.5).clamp(11., 17.);
     face = if let Some(rgb) = light {
-        face.padding(if w < 117. { 8. } else { 14. })
+        face.padding(if w < 145. { 8. } else { 14. })
             .child(dot(rgb))
             .child(spacer())
             .child(label(title, font, 750., fg))
