@@ -307,11 +307,9 @@ fn saving_strip(w: f32, bed: bool) -> El {
     } else {
         ("Saving Z offsets…", "Returning to Calibrate")
     };
-    row()
+    let content = row()
         .size(w, 120.)
         .padding(22.)
-        .radius(18.)
-        .fill(c(0x18191c))
         .center_y()
         .gap(18.)
         .child(el().size(36., 36.).dot_cycle(DotCycle {
@@ -326,33 +324,69 @@ fn saving_strip(w: f32, bed: bool) -> El {
                 .gap(6.)
                 .child(label(title, 26., 750., 0xf6f5f0))
                 .child(label(next, 18., 550., 0xa7abb4)),
-        )
+        );
+    el().grow(1.)
+        .h(120.)
+        .radius(18.)
+        .fill(c(0x18191c))
+        .clip_x()
+        .child(content.absolute(0., 0.))
 }
 
-fn save_actions(t: Theme, width: f32, text: &str, enabled: bool) -> El {
-    row()
-        .size(width, 120.)
-        .gap(12.)
-        .child(key_button(
+fn save_actions(s: &State, t: Theme, width: f32, bed: bool) -> El {
+    let saving = s.status.phase == Phase::Saving || s.saving_from == Some(s.status.phase);
+    let enabled = s.status.ready() && !saving;
+    let discard = key_button(
+        t,
+        "discard",
+        "Discard",
+        160.,
+        120.,
+        KeyStyle::Normal,
+        enabled,
+        |s| s.send(Command::Cancel),
+    );
+    let save = if saving {
+        saving_strip(width, bed)
+    } else {
+        let title = if bed { "Save mesh" } else { "Save calibration" };
+        let ink = KeyStyle::Green.colors(t, enabled).3;
+        let button = key_box(
             t,
-            "discard",
-            "Discard",
-            160.,
-            120.,
-            KeyStyle::Normal,
-            enabled,
-            |s| s.send(Command::Cancel),
-        ))
-        .child(key_button(
-            t,
-            "save-cal",
-            text,
             width - 172.,
             120.,
             KeyStyle::Green,
             enabled,
-            |s| s.send(Command::Save),
-        ))
+            row().center().child(label(title, 26., 750., ink)),
+        );
+        if enabled {
+            button
+                .role("button")
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    tx.motion_curve(Curve::tween(0.16, TE_EASE));
+                    let phase = s.status.phase;
+                    s.send(Command::Save);
+                    if s.status.busy {
+                        s.saving_from = Some(phase);
+                    }
+                })
+        } else {
+            button
+        }
+    };
+    // Collapse the space on the left while the strip grows toward it.
+    row()
+        .size(width, 120.)
+        .child(
+            el().key("discard-slot")
+                .h(120.)
+                .clip_x()
+                .animated_width(if saving { 0. } else { 172. }, Curve::tween(0.24, TE_EASE))
+                .child(discard.absolute(0., 0.)),
+        )
+        .child_exit(Transition::opacity())
+        .child_exit_motion(Curve::tween(0.10, TE_EASE))
+        .child(save.key(if saving { "saving-strip" } else { "save-cal" }))
 }
 
 pub(super) fn screen(s: &State) -> Phase {
@@ -373,7 +407,6 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
     let left_w = w - right_w - 14.;
 
     let saved = st.phase == Phase::Idle && s.calibration_page == Some(CalibrationPage::Mesh);
-    let saving = st.phase == Phase::Saving;
     let screen = screen(s);
     match screen {
         Phase::Idle if s.calibration_page.is_none() => choices(s, t, w, h),
@@ -621,17 +654,22 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                         .child(mono("DUAL FDM", 14., 600., t.oled_dim)),
                 )
                 .child(centered(nozzles(screen, 360.)))
-                .child(status_dot(
-                    if done { GREEN } else { ORANGE },
-                    [
-                        "MEASURING LEFT NOZZLE…",
-                        "MEASURING RIGHT NOZZLE…",
-                        "BOTH NOZZLES MEASURED",
-                    ][current],
-                    16.,
-                ));
+                .child(if done {
+                    el().h(20.)
+                } else {
+                    status_dot(
+                        ORANGE,
+                        if current == 0 {
+                            "MEASURING LEFT NOZZLE…"
+                        } else {
+                            "MEASURING RIGHT NOZZLE…"
+                        },
+                        16.,
+                    )
+                });
 
-            let mut status_oled = oled(t, right_w, h - 120. - 14.)
+            let follow_up = s.saving_from == Some(Phase::MeshReady);
+            let mut status_oled = oled(t, right_w, if follow_up && !done { h } else { h - 134. })
                 .gap(16.)
                 .child(
                     row()
@@ -667,26 +705,21 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                         .child(label(state_txt, 17., 700., ink)),
                 );
             }
-            let right = col()
-                .size(right_w, h)
-                .gap(14.)
-                .child(status_oled)
-                .child(if saving {
-                    saving_strip(right_w, false)
-                } else if done {
-                    save_actions(t, right_w, "Save calibration", ready)
-                } else {
-                    key_button(
-                        t,
-                        "stop-z",
-                        "Cancel after step",
-                        right_w,
-                        120.,
-                        KeyStyle::Danger,
-                        st.connected,
-                        |s| s.send(Command::Cancel),
-                    )
-                });
+            let mut right = col().size(right_w, h).gap(14.).child(status_oled);
+            if done {
+                right = right.child(save_actions(s, t, right_w, false));
+            } else if !follow_up {
+                right = right.child(key_button(
+                    t,
+                    "stop-z",
+                    "Cancel after step",
+                    right_w,
+                    120.,
+                    KeyStyle::Danger,
+                    st.connected,
+                    |s| s.send(Command::Cancel),
+                ));
+            }
             row().size(w, h).gap(14.).child(left).child(right)
         }
         Phase::MeshReady => {
@@ -852,10 +885,8 @@ pub(super) fn calibrate(s: &State, t: Theme, w: f32, h: f32) -> El {
                     ready,
                     |s| s.calibration_page = None,
                 )
-            } else if saving {
-                saving_strip(right_w, true)
             } else if mesh.is_some() {
-                save_actions(t, right_w, "Save mesh", ready)
+                save_actions(s, t, right_w, true)
             } else {
                 key_button(
                     t,

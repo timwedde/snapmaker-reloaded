@@ -389,6 +389,7 @@ pub struct State {
     active_jog: Option<Jog>,
     jogs: VecDeque<Jog>,
     pub calibration_page: Option<CalibrationPage>,
+    pub saving_from: Option<Phase>,
     pub grid: usize,
     pub bed_temp: u16,
     pub surface: bool,
@@ -573,6 +574,7 @@ impl State {
             active_jog: None,
             jogs: VecDeque::new(),
             calibration_page: None,
+            saving_from: None,
             grid: saved.grid,
             bed_temp: saved.bed_temp,
             surface: false,
@@ -1452,6 +1454,13 @@ impl State {
                 telemetry_changed = true;
             }
         }
+        // Keep the initiating step through the automatic Z measurements.
+        if !self.status.connected
+            || matches!(self.status.phase, Phase::Idle | Phase::Unconfirmed)
+            || (!self.status.busy && matches!(self.status.phase, Phase::MeshReady | Phase::ZReady))
+        {
+            self.saving_from = None;
+        }
         if !self.status.busy || !self.status.connected {
             self.homing = false;
         }
@@ -1494,7 +1503,7 @@ impl State {
         if dirty {
             if telemetry_changed
                 && !jog_changed
-                && previous == self.status.phase
+                && (previous == self.status.phase || self.status.phase == Phase::Saving)
                 && self.hold.is_none()
             {
                 tx.animated();
