@@ -57,7 +57,7 @@ fn light_level(s: &State) -> Option<u8> {
 pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
     let cat_w = SETTINGS_RAIL;
     let right_w = w - cat_w - 14.;
-    let cats: [(&str, u32, String); 5] = [
+    let cats: [(&str, u32, String); 6] = [
         ("General", ORANGE, s.machine_name.clone()),
         ("Wi-Fi", BLUE, s.wifi.summary().into()),
         (
@@ -75,6 +75,16 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             },
         ),
         ("System", 0xf4f4f0, "Boot & firmware".into()),
+        (
+            "Remote access",
+            BLUE,
+            if s.remote_enabled {
+                "Moonraker enabled"
+            } else {
+                "Off"
+            }
+            .into(),
+        ),
     ];
 
     let mut cat_list = col()
@@ -223,6 +233,77 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     KeyStyle::Dark,
                     ready,
                 ));
+        }
+        5 => {
+            rows = rows.child(tap(
+                setting_row(
+                    t,
+                    right_w,
+                    "Moonraker",
+                    "Allow printing over HTTP on trusted networks only",
+                    true,
+                    switch_pill(t, "moonraker", s.remote_enabled),
+                ),
+                "moonraker",
+                State::toggle_remote,
+            ));
+            if s.remote_enabled {
+                let host = if !cfg!(feature = "machine") {
+                    "127.0.0.1:7125".into()
+                } else if s.wifi.status.ip.is_empty() {
+                    "Wi-Fi disconnected".into()
+                } else {
+                    format!("{}:7125", s.wifi.status.ip)
+                };
+                rows = rows
+                    .child(setting_row(
+                        t,
+                        right_w,
+                        "Printer address",
+                        "Select Klipper in your slicer",
+                        false,
+                        mono(host, 20., 700., t.ink),
+                    ))
+                    .child(tap(
+                        setting_row(
+                            t,
+                            right_w,
+                            "API key",
+                            if s.reveal_key_until.is_some() {
+                                "Tap to hide"
+                            } else {
+                                "Tap to show"
+                            },
+                            true,
+                            mono(
+                                if s.reveal_key_until.is_some() {
+                                    &s.remote_key
+                                } else {
+                                    "••••••••••••••••"
+                                },
+                                20.,
+                                700.,
+                                t.ink,
+                            ),
+                        ),
+                        "show-key",
+                        State::toggle_key_visibility,
+                    ))
+                    .child(spacer())
+                    .child(hold_key(
+                        s,
+                        t,
+                        "regenerate-key",
+                        HoldAction::RotateKey,
+                        "HOLD",
+                        "Regenerate API key",
+                        Some("Disconnects clients and invalidates the previous key".into()),
+                        right_w,
+                        132.,
+                        KeyStyle::Dark,
+                        true,
+                    ));
+            }
         }
         _ => {
             #[cfg(all(target_os = "android", feature = "machine"))]

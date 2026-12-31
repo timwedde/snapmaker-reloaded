@@ -100,6 +100,8 @@ impl Status {
 #[derive(Debug)]
 pub enum Command {
     #[cfg(feature = "machine")]
+    Confirm(Box<Command>, crate::service::Reply),
+    #[cfg(feature = "machine")]
     ReviewUpdate,
     #[cfg(feature = "machine")]
     InstallUpdate,

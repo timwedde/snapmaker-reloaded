@@ -15,6 +15,7 @@ use std::{
 };
 
 mod hold_jog;
+mod remote;
 mod standby;
 
 pub const MESH_ANGLES: [f32; 2] = [-0.62, 0.56];
@@ -45,6 +46,7 @@ pub enum HoldAction {
     DeleteSelected,
     ClearOsk,
     ForgetWifi,
+    RotateKey,
 }
 
 const HOLD_DURATION: Duration = Duration::from_millis(550);
@@ -67,13 +69,13 @@ pub struct OskState {
     pub symbols: u8,
 }
 
-struct Preview {
-    info: Info,
-    image: Option<rune_codecs::png::DecodedPng>,
+pub(crate) struct Preview {
+    pub info: Info,
+    pub image: Option<rune_codecs::png::DecodedPng>,
 }
 
 impl Preview {
-    fn decode(mut info: Info) -> Self {
+    pub fn decode(mut info: Info) -> Self {
         let image = info.thumbnail.take().and_then(|png| {
             rune_codecs::png::decode_rgba8(
                 &png,
@@ -86,6 +88,17 @@ impl Preview {
             .ok()
         });
         Self { info, image }
+    }
+
+    // Keep full-size PNGs off the UI thread and out of the image atlases.
+    pub fn fit(mut self) -> Self {
+        if let Some(img) = &mut self.image
+            && img.info.width.max(img.info.height) > 640
+        {
+            (img.info.width, img.info.height, img.pixels) =
+                downscale_rgba(img.info.width, img.info.height, &img.pixels, 640, 640);
+        }
+        self
     }
 }
 
@@ -287,6 +300,7 @@ fn check_file(entry: &Entry) -> Result<(), String> {
 }
 
 fn rename(entry: Entry, path: PathBuf) -> Result<Option<PathBuf>, String> {
+    let _guard = gcode::LIBRARY_WRITE.lock().unwrap();
     check_file(&entry)?;
     if path != entry.path {
         match path.symlink_metadata() {
@@ -300,6 +314,7 @@ fn rename(entry: Entry, path: PathBuf) -> Result<Option<PathBuf>, String> {
 }
 
 fn delete(entries: Vec<Entry>) -> Result<Option<PathBuf>, String> {
+    let _guard = gcode::LIBRARY_WRITE.lock().unwrap();
     let mut result = Ok(None);
     for entry in entries {
         if let Err(e) = check_file(&entry).and_then(|_| {
@@ -382,6 +397,11 @@ pub struct State {
     pub settings_cat: usize,
     pub wifi: crate::wifi::Wifi,
     pub machine_name: String,
+    pub remote_enabled: bool,
+    pub remote_key: String,
+    pub reveal_key_until: Option<Instant>,
+    service: crate::service::Service,
+    uploaded: Option<(PathBuf, PathBuf)>,
     pub tool: usize,
     pub step: usize,
     pub hold_mode: bool,
@@ -546,15 +566,7 @@ impl State {
         #[cfg(feature = "machine")] updates: Arc<Mutex<Status>>,
     ) -> Self {
         let previews = Reader::new(wake.clone(), |input| {
-            let mut preview = read_preview(input)?;
-            // The largest preview pane is 640 px. Keep full-size PNGs off
-            // the UI thread and out of Rune's CPU and GPU image atlases.
-            if let Some(img) = &mut preview.image
-                && img.info.width.max(img.info.height) > 640
-            {
-                (img.info.width, img.info.height, img.pixels) =
-                    downscale_rgba(img.info.width, img.info.height, &img.pixels, 640, 640);
-            }
+            let preview = read_preview(input)?.fit();
             let tile = preview.tile();
             Ok((preview, tile))
         });
@@ -567,6 +579,7 @@ impl State {
             )
         });
         let (writes, written) = writer(wake.clone());
+        let service = crate::service::Service::new(wake.clone());
         let (tile_req, tile_rx) = tile_worker(wake);
         let saved = settings::load();
         let mut s = Self {
@@ -578,6 +591,11 @@ impl State {
             settings_cat: 0,
             wifi: Default::default(),
             machine_name: saved.machine_name,
+            service,
+            uploaded: None,
+            remote_enabled: saved.remote_enabled && !cfg!(test),
+            remote_key: saved.remote_key,
+            reveal_key_until: None,
             tool: 0,
             step: 2,
             hold_mode: false,
@@ -823,6 +841,7 @@ impl State {
         self.cancel_jogs();
         self.exit_batch();
         self.page = page;
+        self.reveal_key_until = None;
         self.tool = self.status.tool;
     }
 
@@ -876,6 +895,8 @@ impl State {
             .send(Write::Settings(Saved {
                 dark: self.dark,
                 machine_name: self.machine_name.clone(),
+                remote_enabled: self.remote_enabled,
+                remote_key: self.remote_key.clone(),
                 grid: self.grid,
                 bed_temp: self.bed_temp,
                 jog_speed: self.jog_speed,
@@ -1125,6 +1146,11 @@ impl State {
             }
             HoldAction::DeleteSelected => self.delete_selected_files(),
             HoldAction::ForgetWifi => self.forget_wifi(),
+            HoldAction::RotateKey => {
+                if self.remote_enabled && self.page == 4 && self.settings_cat == 5 {
+                    self.rotate_key();
+                }
+            }
             HoldAction::ClearOsk => {
                 if let Some(osk) = &mut self.osk {
                     osk.value.clear();
@@ -1305,6 +1331,10 @@ impl State {
     }
 
     pub fn send(&mut self, cmd: Command) {
+        self.dispatch(cmd, None);
+    }
+
+    fn dispatch(&mut self, cmd: Command, reply: Option<crate::service::Reply>) {
         if matches!(cmd, Command::Stop | Command::Start { .. } | Command::Finish) {
             self.cancel_standby();
             self.print_options = false;
@@ -1325,6 +1355,10 @@ impl State {
             {
                 return;
             }
+            let cmd = match reply {
+                Some(reply) => Command::Confirm(Box::new(cmd), reply),
+                None => cmd,
+            };
             if self.commands.send(cmd).is_err() {
                 self.error = Some("Connection closed. Restart the panel to reconnect.".into())
             } else {
@@ -1333,7 +1367,12 @@ impl State {
             }
         }
         #[cfg(not(feature = "machine"))]
-        self.sim.execute(&mut self.status, cmd, self.info.as_ref());
+        {
+            self.sim.execute(&mut self.status, cmd, self.info.as_ref());
+            if let Some(reply) = reply {
+                let _ = reply.send(self.status.error.clone().map_or(Ok(()), Err));
+            }
+        }
     }
     pub(crate) fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
         let mut dirty = false;
@@ -1522,6 +1561,13 @@ impl State {
                 telemetry_changed = true;
             }
         }
+        #[cfg(target_os = "android")]
+        if self.status.phase == Phase::Idle
+            && matches!(previous, Phase::Complete | Phase::Stopped | Phase::Failed)
+        {
+            self.navigate(0, tx);
+        }
+        dirty |= self.poll_remote(tx);
         dirty |= self.poll_wifi(tx);
         dirty |= self.poll_standby(tx);
         // Bridge the tap and the controller's acknowledgement of the save.
@@ -1567,6 +1613,7 @@ impl State {
         {
             dirty |= self.completed_hold.take().is_some();
         }
+        self.publish_status();
         if dirty {
             if telemetry_changed
                 && !jog_changed
@@ -1583,14 +1630,15 @@ impl State {
     }
 }
 pub fn start() {
-    App::new(AppSpec {
+    let app = App::new(AppSpec {
         fonts: &[MONO_BOLD],
         families: ("Inter", "IBM Plex Mono"),
         poll: Some(State::poll),
         min_size: Some((1280., 800.)),
         ..AppSpec::new("Artisan Panel", (1280., 800.), State::new, view::view)
-    })
-    .run();
+    });
+    let wake = app.handle();
+    app.init(move || State::with_wake(move || wake.wake())).run();
 }
 
 #[cfg(all(test, not(feature = "machine")))]

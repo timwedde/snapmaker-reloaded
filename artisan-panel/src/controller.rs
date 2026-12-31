@@ -199,15 +199,25 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
                 return s.ok(1, 7, &[2]).map(|_| SessionEnd::Shutdown);
             }
         };
+        let (command, reply) = match command {
+            Command::Confirm(command, reply) => (*command, Some(reply)),
+            command => (command, None),
+        };
+        if reply.as_ref().is_some_and(|reply| reply.is_closed()) {
+            s.publish();
+            continue;
+        }
+        // Keep the command reserved while a due telemetry refresh publishes.
+        s.status.busy = true;
         if !matches!(
             command,
             Command::Stop | Command::Pause | Command::Jog { .. } | Command::HoldJog(_)
         ) {
             s.refresh_if_due();
         }
-        s.status.busy = true;
         s.publish();
         s.events.clear();
+        let prior_error = reply.as_ref().and_then(|_| s.status.error.clone());
         let result = match command {
             Command::InstallUpdate
                 if matches!(
@@ -228,11 +238,14 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
                 Ok(())
             }
             Command::ClearError => s.execute(command),
+            _ if reply.is_some() && s.status.error.is_some() && !matches!(command, Command::Stop) => {
+                Err(s.status.error.clone().unwrap())
+            }
             _ if s.status.update.is_some() => Err("Close the firmware review first".into()),
             Command::ReviewUpdate => update::review(s),
             _ => s.execute(command),
         };
-        if let Err(e) = result {
+        if let Err(e) = &result {
             if s.status.phase == Standby {
                 return Err(format!(
                     "Standby entry unconfirmed. Check printer and power cycle. {e}"
@@ -243,10 +256,18 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
                 s.uncertain = true;
                 s.status.phase = Phase::Unconfirmed;
             }
-            s.status.error = Some(e);
+            s.status.error = Some(e.clone());
         }
         s.status.busy = false;
         s.publish();
+        if let Some(reply) = reply {
+            // Early completion can report failure before the acceptance reply.
+            let result = match &s.status.error {
+                Some(e) if prior_error.as_ref() != Some(e) => Err(e.clone()),
+                _ => result,
+            };
+            let _ = reply.send(result);
+        }
     }
 }
 

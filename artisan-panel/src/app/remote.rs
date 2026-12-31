@@ -1,0 +1,308 @@
+use super::*;
+use crate::service::{Action, Request, Snapshot};
+
+impl State {
+    pub fn toggle_remote(&mut self) {
+        if self.remote_enabled {
+            self.remote_enabled = false;
+            self.reveal_key_until = None;
+            self.service.disable();
+        } else if self.remote_key.is_empty() {
+            return self.rotate_key();
+        } else {
+            self.remote_enabled = true;
+        }
+        self.save_settings();
+    }
+
+    pub fn toggle_key_visibility(&mut self) {
+        self.reveal_key_until = self
+            .reveal_key_until
+            .is_none()
+            .then(|| Instant::now() + Duration::from_secs(60));
+    }
+
+    pub(super) fn rotate_key(&mut self) {
+        let mut bytes = [0; 16];
+        if getrandom::fill(&mut bytes).is_err() {
+            self.error = Some("Unable to generate a secure API key".into());
+            return;
+        }
+        self.service.disable();
+        self.remote_key = hex::encode(bytes);
+        self.remote_enabled = true;
+        self.reveal_key_until = None;
+        self.save_settings();
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        use Phase::*;
+        let filename = if matches!(
+            self.status.phase,
+            Starting
+                | Heating
+                | Printing
+                | Pausing
+                | Paused
+                | Resuming
+                | Stopping
+                | Complete
+                | Stopped
+                | Failed
+        ) {
+            self.info
+                .as_ref()
+                .map(|info| self.dir.join(&info.name).to_string_lossy().into_owned())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        Snapshot {
+            status: self.status.clone(),
+            filename,
+            name: self.machine_name.clone(),
+            auto_standby: self.auto_standby,
+        }
+    }
+
+    pub(super) fn publish_status(&self) {
+        if let Some(endpoint) = &self.service.endpoint {
+            let previous = endpoint.status.borrow();
+            if previous.status == self.status
+                && previous.name == self.machine_name
+                && previous.auto_standby == self.auto_standby
+            {
+                return;
+            }
+            drop(previous);
+            endpoint.status.send_replace(self.snapshot());
+        }
+    }
+
+    pub(super) fn poll_remote(&mut self, tx: &mut Tx) -> bool {
+        let mut dirty = false;
+        if let Some(deadline) = self.reveal_key_until {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero()
+                || self.page != 4
+                || self.settings_cat != 5
+                || self.status.phase != Phase::Idle
+                || self.standby_seconds.is_some()
+            {
+                self.reveal_key_until = None;
+                dirty = true;
+            } else {
+                tx.wake_after(remaining);
+            }
+        }
+        // Never replace a live job's metadata or invalidate a local interaction.
+        if self.uploaded.is_some()
+            && self.idle_for_start()
+            && !tx.input_waiting()
+            && let Some((dir, path)) = self.uploaded.take()
+        {
+            self.browse(false, dir);
+            self.renamed = Some(path);
+            dirty = true;
+        }
+        if !self.remote_enabled || self.waiting_for_storage {
+            return dirty;
+        }
+        let error = if let Some(endpoint) = &self.service.endpoint {
+            match endpoint.failure.try_recv() {
+                Ok(error) => Some(error),
+                Err(mpsc::TryRecvError::Disconnected) => Some("Network worker stopped".into()),
+                Err(mpsc::TryRecvError::Empty) => None,
+            }
+        } else {
+            self.service
+                .enable(library(false), self.remote_key.clone(), self.snapshot())
+                .err()
+        };
+        if let Some(error) = error {
+            self.toggle_remote();
+            self.error = Some(format!("Remote access unavailable: {error}"));
+            return true;
+        }
+        // Rune polls before delivering queued touches. Let local input reserve
+        // the printer or revoke the key before admitting another request.
+        if tx.input_waiting() {
+            tx.wake_after(Duration::ZERO);
+            return dirty;
+        }
+        if let Some(endpoint) = &self.service.endpoint
+            && let Ok(request) = endpoint.requests.try_recv()
+        {
+            // At most one command per turn, so local gestures stay responsive.
+            tx.wake_after(Duration::ZERO);
+            if request.reply.is_closed() {
+                return dirty;
+            }
+            self.handle_remote(request);
+            return true;
+        }
+        dirty
+    }
+
+    fn idle_for_start(&self) -> bool {
+        self.status.phase == Phase::Idle
+            && !self.status.busy
+            && !self.changing_files
+            && self.status.error.is_none()
+            && self.error.is_none()
+            && self.hold.is_none()
+            && self.completed_hold.is_none()
+            && self.modal.is_none()
+            && self.osk.is_none()
+            && !self.batch_mode
+            && self.calibration_page.is_none()
+            && self.standby_seconds.is_none()
+            && self.jogs.is_empty()
+            && self.active_jog.is_none()
+            && self.continuous.is_none()
+            && !self.wifi.status.joining
+            && !self.waiting_for_storage
+    }
+
+    fn handle_remote(&mut self, request: Request) {
+        use Phase::*;
+        let Request {
+            action,
+            dir,
+            reply,
+            image,
+        } = request;
+        if let Action::Uploaded { path } = action {
+            self.uploaded = Some((dir, path));
+            let _ = reply.send(Ok(()));
+            return;
+        }
+        if !self.status.ready()
+            || self.calibration_page.is_some()
+            || ((self.status.error.is_some() || self.error.is_some())
+                && !matches!(action, Action::Cancel))
+        {
+            let _ = reply.send(Err("Printer unavailable or busy".into()));
+            return;
+        }
+        let phase = self.status.phase;
+        let command = match action {
+            Action::Start { path, info, whole } if self.idle_for_start() => {
+                self.reset_files();
+                self.usb = false;
+                self.dir = dir;
+                self.whole_bed = whole;
+                #[cfg(not(target_os = "android"))]
+                self.enter_page(0);
+                let revision = info.revision;
+                self.files.push(Entry {
+                    path: path.clone(),
+                    name: info.name.clone(),
+                    folder: false,
+                    size: revision.0,
+                    modified: revision.1,
+                    children: None,
+                });
+                self.selected = Some(0);
+                self.set_info(Preview { info, image });
+                // Reload the full directory when the user returns to Files.
+                self.uploaded = Some((self.dir.clone(), path.clone()));
+                Command::Start {
+                    path,
+                    whole,
+                    revision,
+                    repeat: false,
+                }
+            }
+            Action::Pause if phase == Printing => Command::Pause,
+            Action::Resume if phase == Paused => Command::Resume,
+            Action::Cancel
+                if matches!(
+                    phase,
+                    Starting | Heating | Printing | Pausing | Paused | Resuming
+                ) =>
+            {
+                Command::Stop
+            }
+            _ => {
+                let _ = reply.send(Err("Command not allowed in current printer state".into()));
+                return;
+            }
+        };
+        self.dispatch(command, Some(reply));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::oneshot;
+
+    fn start(state: &mut State) -> oneshot::Receiver<Result<(), String>> {
+        let (reply, result) = oneshot::channel();
+        state.handle_remote(Request {
+            action: Action::Start {
+                path: "part.gcode".into(),
+                info: Info {
+                    name: "part.gcode".into(),
+                    ..Info::default()
+                },
+                whole: true,
+            },
+            dir: "plate".into(),
+            image: None,
+            reply,
+        });
+        result
+    }
+
+    #[cfg(not(feature = "machine"))]
+    #[test]
+    fn immediate_start_supersedes_background_listing_and_preserves_job() {
+        let mut panel = State::new();
+        panel.standby_default = true;
+        panel.calibration_page = Some(CalibrationPage::Setup);
+        assert!(start(&mut panel).try_recv().unwrap().is_err());
+        panel.calibration_page = None;
+        panel.status.read_only = true;
+        assert!(start(&mut panel).try_recv().unwrap().is_err());
+        panel.status.read_only = false;
+        start(&mut panel).try_recv().unwrap().unwrap();
+        panel.poll(0., &mut Tx::default());
+        let job = panel.snapshot();
+        assert_eq!(job.filename, "plate/part.gcode");
+        assert!(job.auto_standby && job.status.whole);
+        assert_eq!(job.status.phase, Phase::Heating);
+        assert!(start(&mut panel).try_recv().unwrap().is_err());
+        assert!(panel.snapshot() == job);
+    }
+
+    #[cfg(feature = "machine")]
+    #[test]
+    fn remote_start_requires_controller_acknowledgement() {
+        let (commands, rx) = mpsc::channel();
+        let mut panel = State::init(|| {}, commands, Arc::new(Mutex::new(Status::default())));
+        panel.status.connected = true;
+        *panel.updates.lock().unwrap() = panel.status.clone();
+        let mut response = start(&mut panel);
+        let Command::Confirm(command, reply) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        assert!(matches!(
+            *command,
+            Command::Start {
+                whole: true,
+                repeat: false,
+                ..
+            }
+        ));
+        assert_eq!(
+            response.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        );
+        assert!(start(&mut panel).try_recv().unwrap().is_err());
+        assert!(rx.try_recv().is_err());
+        reply.send(Err("controller rejected print".into())).unwrap();
+        assert!(response.try_recv().unwrap().is_err());
+    }
+}

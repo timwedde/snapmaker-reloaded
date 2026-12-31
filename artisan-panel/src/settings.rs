@@ -8,7 +8,7 @@ use std::{
 pub const IDLE_MINUTES: [u64; 5] = [0, 5, 15, 30, 60];
 pub const STANDBY_DELAYS: [u64; 5] = [15, 30, 60, 120, 300];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Saved {
     pub dark: bool,
     pub machine_name: String,
@@ -19,6 +19,8 @@ pub struct Saved {
     pub standby_default: bool,
     pub standby_delay: u64,
     pub brightness: u8,
+    pub remote_enabled: bool,
+    pub remote_key: String,
 }
 
 impl Default for Saved {
@@ -30,6 +32,8 @@ impl Default for Saved {
             bed_temp: 70,
             jog_speed: [120, 40],
             brightness: 100,
+            remote_enabled: false,
+            remote_key: String::new(),
             idle_minutes: 0,
             standby_default: false,
             standby_delay: 30,
@@ -129,6 +133,10 @@ pub fn load_from(path: &Path) -> Saved {
                     out.standby_delay = seconds;
                 }
             }
+            "remote_enabled" => out.remote_enabled = v == "true",
+            "remote_key" if v.len() == 32 && v.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                out.remote_key = v.into();
+            }
             "brightness" => {
                 if let Ok(b @ 0..=100) = v.parse() {
                     out.brightness = b;
@@ -137,6 +145,7 @@ pub fn load_from(path: &Path) -> Saved {
             _ => {}
         }
     }
+    out.remote_enabled &= !out.remote_key.is_empty();
     out
 }
 
@@ -153,7 +162,7 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
         .take(36)
         .collect();
     let body = format!(
-        "dark={}\nmachine_name={}\ngrid={}\nbed_temp={}\njog_speed_xy={}\njog_speed_z={}\nbrightness={}\nstandby_default={}\nstandby_delay={}\nidle_minutes={}\n",
+        "dark={}\nmachine_name={}\ngrid={}\nbed_temp={}\njog_speed_xy={}\njog_speed_z={}\nbrightness={}\nstandby_default={}\nstandby_delay={}\nidle_minutes={}\nremote_enabled={}\nremote_key={}\n",
         saved.dark,
         clean_name.trim(),
         saved.grid,
@@ -164,11 +173,13 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
         saved.standby_default,
         saved.standby_delay,
         saved.idle_minutes,
+        saved.remote_enabled,
+        saved.remote_key,
     );
-    let tmp = path.with_extension("conf.tmp");
-    let mut file = fs::File::create(&tmp)?;
+    // The configuration now contains a bearer key. tempfile creates a private file.
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(body.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(tmp, path)?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
     fs::File::open(parent)?.sync_all()
 }
