@@ -1,4 +1,5 @@
 //! Moonraker subset. All printer mutations enter through the panel's command queue.
+mod dashboard;
 mod files;
 mod objects;
 mod socket;
@@ -9,7 +10,7 @@ use crate::service::{Action, Printer};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Query, Request, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -147,6 +148,7 @@ fn routes(printer: Printer, key: String) -> Router {
         .merge(files::routes())
         .route_layer(middleware::from_fn_with_state(api.clone(), authenticate))
         .route("/websocket", get(socket::upgrade))
+        .merge(dashboard::routes())
         .layer(middleware::from_fn(check_origin))
         .with_state(api)
 }
@@ -164,7 +166,11 @@ async fn check_origin(req: Request, next: Next) -> Result<Response, ApiError> {
     let headers = req.headers();
     if let Some(origin) = headers.get(header::ORIGIN) {
         let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
-        if host.is_none_or(|host| *origin != format!("http://{host}"))
+        if host.is_none_or(|host| {
+            !origin
+                .as_bytes()
+                .eq_ignore_ascii_case(format!("http://{host}").as_bytes())
+        }) || headers.get_all(header::HOST).iter().count() != 1
             || headers.get_all(header::ORIGIN).iter().count() != 1
         {
             return Err(ApiError::new(
@@ -173,7 +179,20 @@ async fn check_origin(req: Request, next: Next) -> Result<Response, ApiError> {
             ));
         }
     }
-    Ok(next.run(req).await)
+    let mut response = next.run(req).await;
+    // The dashboard has stable resource names across APK updates. Printer
+    // metadata and pictures also must not persist in shared browser caches.
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        "cross-origin-resource-policy",
+        HeaderValue::from_static("same-origin"),
+    );
+    Ok(response)
 }
 
 async fn authenticate(

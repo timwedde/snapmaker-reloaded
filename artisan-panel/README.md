@@ -2,6 +2,8 @@
 
 A 1280 × 800 FDM touchscreen prototype for the Snapmaker Artisan A400, built with Rust, [Rune](https://github.com/timwedde/rune/tree/artisan-panel) and GLES 3 on Android. Start in Files, inspect a G-code thumbnail, choose an inner or whole bed and manage the print. Move, Filament and Calibrate provide step jogging, nozzle controls, heated leveling, mesh inspection and automatic per-nozzle Z calibration. Saving a new mesh starts Z calibration. You can also calibrate Z separately using the saved mesh.
 
+Install Rust, Node.js 24 and npm on the build machine. Cargo runs `npm ci` from the web lockfile on first build and after dependency changes, then embeds the Svelte dashboard in the simulator or APK. The printer needs no Node.js runtime or separate web server.
+
 ## Desktop simulator
 
 Run `cargo run --locked` from this directory. The simulator uses sample jobs when the default Gcode folder is empty or missing. Point it at real files with `ARTISAN_FILES=/path/to/files ARTISAN_USB=/path/to/usb cargo run --locked`. The simulator never sends commands to hardware.
@@ -14,7 +16,13 @@ ARTISAN_GCODE=/path/to/file.gcode cargo test --release --locked --lib benchmark_
 
 ## Slicer and remote access
 
-Enable **Moonraker** under **Settings → Remote access**. Choose **Octo/Klipper** in Snapmaker Orca or OrcaSlicer. OrcaSlicer also supports the dedicated **Moonraker** host type. Use **Browse** on the same LAN or enter `http://<printer-ip>:7125` manually. Enter the API key shown on the panel, then test the connection. While remote access is enabled, the Android panel advertises its machine name over mDNS for Snapmaker, OctoPrint and Moonraker discovery. Android assigns the underlying `.local` hostname. The desktop simulator shows and listens on the active private IPv4 address, checks for network changes every five seconds and also accepts local connections at `http://127.0.0.1:7125`. Without a private LAN address, it accepts local connections only. Access is off by default. Use a trusted LAN only. HTTP carries both the key and jobs unencrypted, and anyone with the key can start a print.
+Enable **Moonraker** under **Settings → Remote access**. Access is off by default. Use a trusted LAN only. HTTP carries both the key and jobs unencrypted, and anyone with the key can start a print.
+
+- **Browser** — Open `http://<printer-ip>:7125/` or use the printer’s DNS or `.local` hostname on the same port. Enter the panel’s API key to manage local G-code files, inspect previews, upload jobs, monitor progress, pause, resume or cancel.
+- **Slicer** — Choose **Octo/Klipper** in Snapmaker Orca or OrcaSlicer. OrcaSlicer also supports **Moonraker**. Use **Browse** on the same LAN or enter the same URL manually. Add the API key and test the connection. For Orca’s **Device** tab, use the same `http://<printer-ip>:7125/` as the **Device UI** URL.
+- **Discovery** — Android advertises the machine name over mDNS for Snapmaker, OctoPrint and Moonraker, and assigns the underlying `.local` hostname. The desktop simulator listens on the active private IPv4 address and `http://127.0.0.1:7125`, checks for network changes every five seconds and accepts local connections only when no private LAN address is available.
+
+The dashboard keeps the key in memory by default. **Remember on this browser** saves it in local storage for that address. Leave it unchecked on shared devices. **Forget printer** clears the saved key from this browser. Orca’s embedded browser may require its own sign-in.
 
 Tap **API key** to reveal it for one minute. New keys use four short lowercase words followed by three digits, with hyphens between all five parts. To replace an existing key, hold **Regenerate API key** and update your slicer. Disabling access or regenerating the key disconnects clients and leaves active prints running.
 
@@ -22,7 +30,7 @@ Upload FDM `.gcode` or `.gco` files up to 512 MiB to the local G-code library. D
 
 The **Octo/Klipper** host type uses the OctoPrint connection test (`GET /api/version`) and local upload (`POST /api/files/local`). Both use the same address, API key and print checks as Moonraker.
 
-The [Moonraker API](https://moonraker.readthedocs.io/en/latest/external_api/introduction/) subset supports server and printer info, file lists and metadata, uploads, start, pause, resume, cancel and object queries. Use `X-Api-Key` for HTTP. JSON-RPC on `/websocket` also supports `server.connection.identify` with `api_key` and `printer.objects.subscribe` for live updates. There is no web dashboard or interactive G-code console.
+The [Moonraker API](https://moonraker.readthedocs.io/en/latest/external_api/introduction/) subset supports server and printer info, file lists, metadata, thumbnails, uploads, rename, delete, start, pause, resume, cancel and object queries. Use `X-Api-Key` for HTTP. JSON-RPC on `/websocket` also supports `server.connection.identify` with `api_key` and `printer.objects.subscribe` for live updates. There is no interactive G-code console.
 
 ## Android
 
