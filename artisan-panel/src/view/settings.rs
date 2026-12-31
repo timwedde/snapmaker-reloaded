@@ -175,10 +175,8 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             }
         }
         2 => {
-            let heading = |title| mono(title, 16., 700., t.dim);
             let ready = s.can_standby_now();
             rows = rows
-                .child(heading("WHEN IDLE"))
                 .child(setting_row(
                     t,
                     right_w,
@@ -187,25 +185,23 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     false,
                     selector(s, t, Selector::IdleTimeout),
                 ))
-                .child(heading("AFTER PRINTING"))
                 .child(tap(
                     setting_row(
                         t,
                         right_w,
-                        "Enable by default",
-                        "Override for each print in Print options",
+                        "Standby after printing",
+                        "Default for new prints · Change in Print options",
                         true,
                         switch_pill(t, "standby-default", s.standby_default),
                     ),
                     "standby-default",
                     State::toggle_standby_default,
                 ))
-                .child(heading("AUTOMATIC STANDBY"))
                 .child(setting_row(
                     t,
                     right_w,
                     "Countdown",
-                    "For idle and after printing",
+                    "Before automatic standby",
                     false,
                     selector(s, t, Selector::StandbyDelay),
                 ))
