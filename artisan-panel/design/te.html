@@ -594,10 +594,8 @@
     #panel .dark .hold-fill { background:rgba(255,255,255,.24); }
     .signal { display:flex; align-items:flex-end; gap:4px; }
     .signal i { width:6px; background:currentColor; border-radius:2px; }
-    .wifi-current { flex:none; height:112px; flex-direction:row; gap:22px; align-items:center; text-align:left; }
-    .wifi-current > div { margin-right:auto; }
-    .wifi-current .mono { margin-top:5px; font-size:18px; }
-    .wifi-current > span { color:var(--green); }
+    .set-row[data-a="details"] .signal { color:var(--green); }
+    .set-row[data-a="details"] .k-title::after { content:" ✓"; color:var(--green); }
     .blank { position:absolute; inset:0; background:#08090b; color:#f4f4f0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; font-size:26px; }
     .print-preview { width:456px; position:relative; height:100%; }
     .model { width:100%; height:100%; }
@@ -699,7 +697,7 @@
       height: 104px;
       align-items: stretch;
     }
-    .osk-top .osk-clear {
+    .osk-top .osk-action {
       width: 166px;
       height: calc(100% - 5px);
       margin-bottom: 5px;
@@ -1612,11 +1610,9 @@
         switchPill(s.wifiEnabled), "radio");
       if (!s.wifiEnabled) return html;
       const connected = WIFIS.find(([name]) => name === s.wifi);
-      if (connected) html += `<button data-a="details" class="oled wifi-current">
-        <div><div class="k-title">${s.wifi}</div><div class="mono">192.168.0.56</div></div>
-        <span class="mono">● CONNECTED</span>${signal(connected[1])}</button>`;
-      html += `<div class="spread"><b class="mono" style="font-size:16px;color:var(--dim)">AVAILABLE NETWORKS</b>
+      html += `<div class="spread"><b class="mono" style="font-size:16px;color:var(--dim)">NETWORKS</b>
         ${key("scan", s.scanning ? "Scanning…" : "Refresh", "center-key", s.scanning, "width:160px;height:54px;font-size:19px")}</div>`;
+      if (connected) html += setting(s.wifi, "Connected · 192.168.0.56", signal(connected[1]), "details");
       return html + WIFIS.map(([name, strength, locked], i) => name === s.wifi ? "" :
         setting(name, (s.known.includes(name) ? "Saved · " : "") + (locked ? "WPA2" : "Open"),
           signal(strength), "network:" + i)).join("");
@@ -1648,6 +1644,7 @@
         if (fail) { s.modal = "failed"; return; }
         if (!s.known.includes(name)) s.known.push(name);
         s.wifi = name;
+        panel.querySelector(".settings-scroll").scrollTop = 0;
         s.modal = "";
       }, 1100);
     }
@@ -1689,8 +1686,8 @@
               </div>
               <div class="mono" style="font-size:32px;white-space:nowrap;overflow:hidden;font-weight:750;min-height:42px;color:#f4f4f0">${shown}<span class="osk-cursor"></span></div>
             </section>
-            ${o.field === "wifi" ? key("reveal",o.secret ? "Show" : "Hide","center-key") : ""}
-            ${holdKey("oskclear", "HOLD", "Clear", "dark compact-hold osk-clear")}
+            ${o.field === "wifi" ? key("reveal", '<span class="k-title">' + (o.secret ? "Show" : "Hide") + '</span>', "center-key dark osk-action") : ""}
+            ${holdKey("oskclear", "HOLD", "Clear", "dark compact-hold osk-action")}
           </div>
 
           <div class="osk-row">
