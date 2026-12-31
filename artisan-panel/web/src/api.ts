@@ -56,6 +56,7 @@ export function bytes(n: number) {
 }
 
 export class Panel {
+  private ws?: WebSocket
   private lifetime = new AbortController()
   // Slicer webviews add X-API-Key independently to fetch and sometimes XHR.
   // Keep the dashboard credential separate, including for manual sign-in.
@@ -66,6 +67,16 @@ export class Panel {
 
   close() {
     this.lifetime.abort()
+  }
+
+  holdJog(mask: number, percent: number): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false
+    this.ws.send(JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'artisan.hold_jog',
+      params: { mask, percent },
+    }))
+    return true
   }
 
   async request<T = unknown>(path: string, method = 'GET', data?: unknown): Promise<T> {
@@ -128,6 +139,7 @@ export class Panel {
     const connect = () => {
       if (signal.aborted) return
       const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/websocket')
+      this.ws = ws
       const close = () => ws.close()
       signal.addEventListener('abort', close, { once: true })
       function call(id: number, method: string, params = {}) {
@@ -161,6 +173,7 @@ export class Panel {
         }
       }
       ws.onclose = () => {
+        if (this.ws === ws) this.ws = undefined
         clearInterval(heartbeat)
         signal.removeEventListener('abort', close)
         if (signal.aborted) return

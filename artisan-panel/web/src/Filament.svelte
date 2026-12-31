@@ -46,9 +46,13 @@
   const selectedHeater = $derived(heaters[selectedTool])
   const selectedLabel = $derived(selectedTool === 0 ? 'T0 · Left' : 'T1 · Right')
 
+  const switching = $derived(
+    pending === 'switch' || machine.busy || (homed && idle && selectedTool !== tool)
+  )
   const oledStatus = $derived.by(() => {
     if (!connected) return { text: 'OFFLINE', tone: 'warn' }
-    if (machine.busy || pending) return { text: 'MACHINE BUSY', tone: 'warn' }
+    if (switching) return { text: 'SWITCHING NOZZLE…', tone: 'warn' }
+    if (pending) return { text: 'MACHINE BUSY', tone: 'warn' }
     if (canFeed && selectedTool === tool) return { text: 'READY TO FEED', tone: 'ready' }
     if (!homed && idle && selectedTool !== tool) return { text: 'HOME AXES IN MOVE TO SWITCH', tone: 'warn' }
     if (heaters[tool].temperature <= 180) return { text: 'HEAT > 180 °C TO FEED', tone: 'warn' }
@@ -71,6 +75,7 @@
   })
 
   function selectCard(index: number) {
+    if (switching) return
     selectedTool = index
     if (ready && idle && homed && tool !== index) {
       void send({ action: 'switch', tool: index })
@@ -92,6 +97,7 @@
       await panel.request('/printer/controls', 'POST', command)
       heater = undefined
     } catch (e) {
+      if (command.action === 'switch') selectedTool = tool
       issue = e instanceof Error ? e.message : 'Command failed. Check the printer before retrying.'
     } finally {
       pending = ''
@@ -141,6 +147,7 @@
           type="button"
           class={['nozzle-card', { selected: selectedTool === i }]}
           aria-pressed={selectedTool === i}
+          disabled={switching && selectedTool !== i}
           onclick={() => selectCard(i)}
         >
           <span class="card-top row spread">

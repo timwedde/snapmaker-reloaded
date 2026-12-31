@@ -220,10 +220,11 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
         "WAITING FOR TARGET"
     };
 
+    let switching = st.busy || (st.xyz.is_some() && tool != st.tool);
     let deck_h = 204.;
     let oled_h = h - deck_h - 14.;
     let card_w = (w - 44. - 14.) / 2.;
-    let card_h = oled_h - 80.;
+    let card_h = oled_h - 80. - 14. - 1. - 14. - 54.;
 
     let mut cards = row().w_full().gap(14.);
     for i in 0..2 {
@@ -297,13 +298,78 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
                     ),
             );
 
-        cards = cards.child(tap(card_el, format!("fil-nozzle-{i}"), move |s| {
-            s.tool = i;
-            if s.status.tool != i && s.status.ready() && s.status.xyz.is_some() {
-                s.send(Command::Switch(i));
-            }
-        }));
+        if !switching && ready {
+            cards = cards.child(tap(card_el, format!("fil-nozzle-{i}"), move |s| {
+                if s.status.busy
+                    || !s.status.ready()
+                    || (s.status.xyz.is_some() && s.tool != s.status.tool)
+                {
+                    return;
+                }
+                s.tool = i;
+                if s.status.tool != i && s.status.xyz.is_some() {
+                    s.send(Command::Switch(i));
+                }
+            }));
+        } else {
+            cards = cards.child(card_el);
+        }
     }
+
+    let bed_actual = st.actual[2];
+    let bed_target = st.targets[2];
+    let bed_reading = if st.connected {
+        format!("{bed_actual:.0}°")
+    } else {
+        "—".into()
+    };
+    let bed_goal = if bed_target == 0 {
+        "/ Off".into()
+    } else {
+        format!("/ {bed_target}°C")
+    };
+    let bed_strip = row()
+        .w_full()
+        .h(54.)
+        .padding(14.)
+        .radius(12.)
+        .fill(c(t.oled_card))
+        .border(1., c(t.oled_line))
+        .center_y()
+        .gap(12.)
+        .child(icon(
+            "M4 18h16M6 14h12M8 9c0-1.5 1-2 1-3.5M12 9c0-1.5 1-2 1-3.5M16 9c0-1.5 1-2 1-3.5",
+            20.,
+            GREEN,
+        ))
+        .child(mono(
+            if st.whole {
+                "HEATED BED · WHOLE"
+            } else {
+                "HEATED BED · INNER"
+            },
+            14.,
+            600.,
+            GREEN,
+        ))
+        .child(spacer())
+        .child(
+            row()
+                .items_baseline()
+                .gap(8.)
+                .child(mono(bed_reading, 20., 700., GREEN))
+                .child(mono(bed_goal, 16., 600., t.oled_dim)),
+        )
+        .child(icon(
+            "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",
+            16.,
+            GREEN,
+        ));
+    let bed_el = if ready {
+        tap(bed_strip, "fil-bed", |s| s.edit_target(2))
+    } else {
+        bed_strip
+    };
 
     let top = oled(t, w, oled_h)
         .gap(14.)
@@ -319,7 +385,9 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
                     if can_feed { GREEN } else { ORANGE },
                 )),
         )
-        .child(cards);
+        .child(cards)
+        .child(oled_rule(t))
+        .child(bed_el);
 
     // Aligned 50/50 split directly matching T0 / T1 cards above
     let half_w = (w - 14.) / 2.;

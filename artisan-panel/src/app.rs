@@ -575,6 +575,24 @@ fn usb_available() -> bool {
         })
 }
 
+pub(crate) fn clamp_jog_step(current: f32, sign: f32, step: f32) -> Option<f32> {
+    let d = if sign < 0. {
+        if current <= 0.05 {
+            return None;
+        }
+        -step.min(current)
+    } else if sign > 0. {
+        if current >= 399.95 {
+            return None;
+        }
+        step.min(400. - current)
+    } else {
+        return None;
+    };
+    let rounded = (d * 100.).round() / 100.;
+    (rounded.abs() >= 0.05).then_some(rounded)
+}
+
 impl State {
     pub fn new() -> Self {
         Self::with_wake(|| {})
@@ -1272,9 +1290,9 @@ impl State {
             self.modal = None
         }
     }
-    fn jog_ready(&self) -> bool {
+    fn jog_ready_for(&self, remote: bool) -> bool {
         let st = &self.status;
-        self.page == 2
+        (remote || self.page == 2)
             && st.connected
             && !st.read_only
             && st.phase == Phase::Idle
@@ -1283,6 +1301,10 @@ impl State {
             && self.error.is_none()
             && self.hold.is_none()
             && (!st.busy || self.active_jog.is_some() || self.continuous.is_some())
+    }
+
+    fn jog_ready(&self) -> bool {
+        self.jog_ready_for(false)
     }
 
     pub fn jog_button(&self, axis: usize, sign: f32) -> (bool, bool) {
@@ -1295,9 +1317,15 @@ impl State {
             .iter()
             .find(|j| j.delta[axis] != 0.)
             .map_or(0., |j| j.delta[axis] * sign);
+        let can_step = self.status.xyz.is_some_and(|xyz| {
+            clamp_jog_step(xyz[axis], sign, crate::machine::JOG_STEPS[self.step]).is_some()
+        });
         // Lock the opposing direction from the first tap through completion.
-        let enabled =
-            self.jog_ready() && active >= 0. && queued >= 0. && !(active > 0. && queued > 0.);
+        let enabled = self.jog_ready()
+            && can_step
+            && active >= 0.
+            && queued >= 0.
+            && !(active > 0. && queued > 0.);
         (enabled, active > 0. || queued > 0.)
     }
 
@@ -1308,7 +1336,13 @@ impl State {
         {
             return;
         }
-        let mm = sign * crate::machine::JOG_STEPS[self.step];
+        let Some(mm) = self
+            .status
+            .xyz
+            .and_then(|xyz| clamp_jog_step(xyz[axis], sign, crate::machine::JOG_STEPS[self.step]))
+        else {
+            return;
+        };
         if let Some(last) = self.jogs.back_mut()
             && last.at.elapsed() < JOG_WINDOW
             && last.delta[axis] == 0.

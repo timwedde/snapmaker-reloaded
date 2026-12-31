@@ -6,6 +6,9 @@ const RENEW: Duration = Duration::from_millis(32);
 pub(super) struct Continuous {
     fingers: [Option<u64>; 6],
     last: Instant,
+    remote: bool,
+    remote_percent: Option<u16>,
+    remote_seen: Instant,
     #[cfg(feature = "machine")]
     updates: mpsc::Sender<(Instant, u8, u16)>,
 }
@@ -76,6 +79,9 @@ impl State {
                 self.continuous = Some(Continuous {
                     fingers: [None; 6],
                     last: Instant::now(),
+                    remote: false,
+                    remote_percent: None,
+                    remote_seen: Instant::now(),
                     #[cfg(feature = "machine")]
                     updates,
                 });
@@ -96,6 +102,72 @@ impl State {
         tx.instant();
     }
 
+    pub(super) fn remote_hold_jog(
+        &mut self,
+        mask: u8,
+        percent: u16,
+        tx: &mut Tx,
+    ) -> Result<(), &'static str> {
+        if mask > 0b111111
+            || (mask & 0b000011) == 0b000011
+            || (mask & 0b001100) == 0b001100
+            || (mask & 0b110000) == 0b110000
+        {
+            return Err("Invalid jog direction");
+        }
+        if mask == 0 {
+            if self.continuous.as_ref().is_some_and(|c| c.remote) {
+                self.release_continuous();
+                tx.instant();
+            }
+            return Ok(());
+        }
+        if !HOLD_PERCENT.contains(&u32::from(percent)) {
+            return Err("Invalid jog speed");
+        }
+        let fingers: [Option<u64>; 6] =
+            std::array::from_fn(|i| ((mask & (1 << i)) != 0).then_some(u64::MAX - 1));
+        if let Some(c) = &mut self.continuous {
+            if !c.remote {
+                return Err("Local jog in progress");
+            }
+            let changed = c.fingers != fingers || c.remote_percent != Some(percent);
+            c.fingers = fingers;
+            c.remote_percent = Some(percent);
+            c.remote_seen = Instant::now();
+            self.renew_jog(tx, changed);
+            self.idle_input();
+            return Ok(());
+        }
+        if !self.controls_ready() || self.status.phase != Phase::Idle || !self.jog_ready_for(true) {
+            return Err("Jog unavailable");
+        }
+        #[cfg(feature = "machine")]
+        let (updates, rx) = mpsc::channel();
+        #[cfg(feature = "machine")]
+        self.send(Command::HoldJog(rx));
+        #[cfg(not(feature = "machine"))]
+        {
+            self.status.busy = true;
+        }
+        if !self.status.busy {
+            return Err("Jog unavailable");
+        }
+        let now = Instant::now();
+        self.continuous = Some(Continuous {
+            fingers,
+            last: now,
+            remote: true,
+            remote_percent: Some(percent),
+            remote_seen: now,
+            #[cfg(feature = "machine")]
+            updates,
+        });
+        self.renew_jog(tx, true);
+        self.idle_input();
+        Ok(())
+    }
+
     pub(super) fn release_continuous(&mut self) {
         // Dropping the sole sender is a stop, even during UART preflight.
         if self.continuous.take().is_some() {
@@ -107,14 +179,18 @@ impl State {
     }
 
     pub(super) fn renew_jog(&mut self, tx: &mut Tx, changed: bool) -> bool {
-        if self.continuous.is_none() {
+        let Some(remote) = self.continuous.as_ref().map(|c| c.remote) else {
             return false;
-        }
-        if !self.status.busy || !self.jog_ready() {
+        };
+        if !self.status.busy || !self.jog_ready_for(remote) {
             self.release_continuous();
             return true;
         }
         let c = self.continuous.as_mut().unwrap();
+        if c.remote && c.remote_seen.elapsed() >= Duration::from_millis(160) {
+            self.release_continuous();
+            return true;
+        }
         let elapsed = c.last.elapsed();
         if elapsed >= Duration::from_millis(100) {
             self.release_continuous();
@@ -125,10 +201,12 @@ impl State {
             return false;
         }
         let dir = c.direction();
-        let feed = (u32::from(crate::machine::jog_speed(dir, self.jog_speed))
-            * 60
-            * HOLD_PERCENT[self.hold_speed]
-            / 100) as u16;
+        let pct = c
+            .remote_percent
+            .map(u32::from)
+            .unwrap_or(HOLD_PERCENT[self.hold_speed]);
+        let feed =
+            (u32::from(crate::machine::jog_speed(dir, self.jog_speed)) * 60 * pct / 100) as u16;
         c.last = Instant::now();
         tx.wake_after(RENEW);
         #[cfg(feature = "machine")]

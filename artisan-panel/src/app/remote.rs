@@ -176,7 +176,7 @@ impl State {
             if request.reply.is_closed() {
                 return dirty;
             }
-            self.handle_remote(request);
+            self.handle_remote(request, tx);
             return true;
         }
         dirty
@@ -204,7 +204,7 @@ impl State {
             && !self.waiting_for_storage
     }
 
-    fn handle_remote(&mut self, request: Request) {
+    fn handle_remote(&mut self, request: Request, tx: &mut Tx) {
         use Phase::*;
         let Request {
             action,
@@ -212,6 +212,11 @@ impl State {
             reply,
             image,
         } = request;
+        if let Action::HoldJog { mask, percent } = action {
+            let result = self.remote_hold_jog(mask, percent, tx);
+            let _ = reply.send(result.map_err(String::from));
+            return;
+        }
         if let Action::Uploaded { path } = action {
             self.uploaded = Some((dir, path));
             let _ = reply.send(Ok(()));
@@ -341,19 +346,22 @@ mod tests {
 
     fn start(state: &mut State) -> oneshot::Receiver<Result<(), String>> {
         let (reply, result) = oneshot::channel();
-        state.handle_remote(Request {
-            action: Action::Start {
-                path: "part.gcode".into(),
-                info: Info {
-                    name: "part.gcode".into(),
-                    ..Info::default()
+        state.handle_remote(
+            Request {
+                action: Action::Start {
+                    path: "part.gcode".into(),
+                    info: Info {
+                        name: "part.gcode".into(),
+                        ..Info::default()
+                    },
+                    whole: true,
                 },
-                whole: true,
+                dir: "plate".into(),
+                image: None,
+                reply,
             },
-            dir: "plate".into(),
-            image: None,
-            reply,
-        });
+            &mut Tx::default(),
+        );
         result
     }
 
@@ -395,15 +403,18 @@ mod tests {
             s.selected = Some(1);
             s.files = entries.clone();
             let (reply, result) = oneshot::channel();
-            s.handle_remote(Request {
-                action: Action::Edit {
-                    entry: entries[index].clone(),
-                    destination: None,
+            s.handle_remote(
+                Request {
+                    action: Action::Edit {
+                        entry: entries[index].clone(),
+                        destination: None,
+                    },
+                    dir: PathBuf::new(),
+                    reply,
+                    image: None,
                 },
-                dir: PathBuf::new(),
-                reply,
-                image: None,
-            });
+                &mut Tx::default(),
+            );
             assert_eq!(s.files[s.selected.unwrap()].path, job);
             assert!(s.uploaded.is_some() && s.changing_files);
             (s, result)

@@ -32,6 +32,7 @@ pub async fn upgrade(
         id: api.next_id.fetch_add(1, Ordering::Relaxed),
         authenticated,
         dashboard_token: None,
+        holding: false,
         selection: objects::Selection::new(),
         previous: Value::Null,
     };
@@ -48,6 +49,7 @@ struct Session {
     id: usize,
     authenticated: bool,
     dashboard_token: Option<String>,
+    holding: bool,
     selection: objects::Selection,
     previous: Value,
 }
@@ -97,6 +99,15 @@ impl Session {
                     break;
                 }
             }
+        }
+        if self.holding {
+            let _ = api
+                .printer
+                .request(crate::service::Action::HoldJog {
+                    mask: 0,
+                    percent: 0,
+                })
+                .await;
         }
     }
 
@@ -169,6 +180,22 @@ impl Session {
             }
             "printer.print.pause" | "printer.print.resume" | "printer.print.cancel" => {
                 api.control(method).await?
+            }
+            "artisan.hold_jog" => {
+                let mask = params["mask"]
+                    .as_u64()
+                    .and_then(|v| u8::try_from(v).ok())
+                    .ok_or_else(|| ApiError::bad_request("Invalid mask"))?;
+                let percent = params["percent"]
+                    .as_u64()
+                    .and_then(|v| u16::try_from(v).ok())
+                    .unwrap_or(0);
+                self.holding = mask != 0;
+                api.printer
+                    .request(crate::service::Action::HoldJog { mask, percent })
+                    .await
+                    .map_err(|message| ApiError::new(StatusCode::CONFLICT, message))?;
+                json!("ok")
             }
             "server.history.totals" => super::history::totals(api).await?,
             "machine.system_info" => super::system::info(),

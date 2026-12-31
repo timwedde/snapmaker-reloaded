@@ -63,6 +63,10 @@ pub enum Action {
     Pause,
     Resume,
     Cancel,
+    HoldJog {
+        mask: u8,
+        percent: u16,
+    },
 }
 
 pub type Reply = oneshot::Sender<Result<(), String>>;

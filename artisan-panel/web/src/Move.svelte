@@ -15,12 +15,21 @@
   let mode = $state<'step' | 'hold'>('step')
   let holdPercent = $state(50)
   let activeHold = $state('')
-  let holdToken = 0
+  let activeMask = 0
+  let holdTimer: ReturnType<typeof setInterval> | undefined
   let zStep = $state(0.02)
   let confirm = $state<{ title: string; hint: string; command: MoveCmd }>()
   let pending = $state('')
   let issue = $state('')
 
+  const holdBits: Record<string, number> = {
+    'x+': 1 << 0,
+    'x-': 1 << 1,
+    'y+': 1 << 2,
+    'y-': 1 << 3,
+    'z+': 1 << 4,
+    'z-': 1 << 5,
+  }
   const holdOptions = [10, 25, 50, 100]
   const machine = $derived(status.artisan)
   const tool = $derived(status.toolhead.extruder === 'extruder1' ? 1 : 0)
@@ -43,86 +52,82 @@
   })
 
   $effect(() => {
+    if (!activeHold) return
+    const axis = activeHold[0] as MoveCmd['axis']
+    const direction = activeHold[1] === '+' ? 1 : -1
+    if (clampedDelta(axis, direction, 0.1) === null) stopHold()
+  })
+
+  $effect(() => {
     return () => stopHold()
   })
 
-  function inRange(current: number | undefined, mm: number) {
-    if (current == null) return false
-    const next = current + mm
-    return (next >= 0 && next <= 400) || (current < 0 && mm > 0 && next <= 400) || (current > 400 && mm < 0 && next >= 0)
+  function clampedDelta(axis: MoveCmd['axis'], direction: -1 | 1, distance: number): number | null {
+    const current = status.toolhead.position?.['xyz'.indexOf(axis)]
+    if (current == null) return null
+    let d: number
+    if (direction < 0) {
+      if (current <= 0.05) return null
+      d = -Math.min(distance, current)
+    } else {
+      if (current >= 399.95) return null
+      d = Math.min(distance, 400 - current)
+    }
+    const rounded = Math.round(d * 100) / 100
+    return Math.abs(rounded) >= 0.05 ? rounded : null
   }
 
-  function canJog(axis: MoveCmd['axis'], mm: number) {
-    const current = status.toolhead.position?.['xyz'.indexOf(axis)]
-    return ready && idle && homed && inRange(current, mm)
-  }
-
-  function holdStep(axis: MoveCmd['axis'], direction: -1 | 1): number | null {
-    const current = status.toolhead.position?.['xyz'.indexOf(axis)]
-    const preferred = holdPercent >= 50 ? 10 : 1
-    if (inRange(current, direction * preferred)) return preferred
-    if (preferred !== 1 && inRange(current, direction * 1)) return 1
-    return null
+  function canJogStep(axis: MoveCmd['axis'], direction: -1 | 1) {
+    return ready && idle && homed && clampedDelta(axis, direction, step) !== null
   }
 
   function holdKey(axis: MoveCmd['axis'], direction: -1 | 1) {
     return `${axis}${direction > 0 ? '+' : '-'}`
   }
 
-  function canHoldJog(axis: MoveCmd['axis'], direction: -1 | 1) {
+  function canJogHold(axis: MoveCmd['axis'], direction: -1 | 1) {
     const key = holdKey(axis, direction)
-    return (activeHold === key || ready) && baseReady && idle && homed && holdStep(axis, direction) !== null
-  }
-
-  function holdDelay() {
-    if (holdPercent === 100) return 0
-    if (holdPercent === 50) return 60
-    if (holdPercent === 25) return 40
-    return 140
+    if (clampedDelta(axis, direction, 0.1) === null) return false
+    if (activeHold === key) {
+      return connected && idle && homed
+    }
+    return connected && !pending && idle && homed && machine.controls_ready && !machine.busy
   }
 
   function stopHold() {
-    holdToken++
-    activeHold = ''
+    if (holdTimer !== undefined) {
+      clearInterval(holdTimer)
+      holdTimer = undefined
+    }
+    if (activeHold) {
+      panel.holdJog(0, 0)
+      activeHold = ''
+      activeMask = 0
+    }
   }
 
-  function sleep(ms: number) {
-    return new Promise<void>(resolve => setTimeout(resolve, ms))
-  }
-
-  async function startHold(event: PointerEvent, axis: MoveCmd['axis'], direction: -1 | 1) {
+  function startHold(event: PointerEvent, axis: MoveCmd['axis'], direction: -1 | 1) {
     if (mode !== 'hold') return
     if (event.pointerType === 'mouse' && event.button !== 0) return
-    if (!canHoldJog(axis, direction)) return
+    if (!canJogHold(axis, direction)) return
     event.preventDefault()
     stopHold()
     const key = holdKey(axis, direction)
-    const token = ++holdToken
+    const bit = holdBits[key]
     activeHold = key
+    activeMask = bit
     issue = ''
-    try {
-      while (token === holdToken && activeHold === key) {
-        if (!connected || !idle || !homed || !machine.controls_ready) break
-        const mm = holdStep(axis, direction)
-        if (mm == null) break
-        pending = 'jog'
-        try {
-          await panel.request('/printer/controls', 'POST', { action: 'jog', axis, mm: direction * mm })
-        } catch (e) {
-          if (token === holdToken) {
-            issue = e instanceof Error ? e.message : 'Command failed. Check the printer before retrying.'
-          }
-          break
-        } finally {
-          pending = ''
-        }
-        if (token !== holdToken || activeHold !== key) break
-        const delay = holdDelay()
-        if (delay > 0) await sleep(delay)
-      }
-    } finally {
-      if (token === holdToken) activeHold = ''
+    if (!panel.holdJog(bit, holdPercent)) {
+      stopHold()
+      return
     }
+    holdTimer = setInterval(() => {
+      if (!activeHold || !connected || !idle || !homed || clampedDelta(axis, direction, 0.1) === null) {
+        stopHold()
+        return
+      }
+      if (!panel.holdJog(activeMask, holdPercent)) stopHold()
+    }, 45)
   }
 
   function setMode(next: 'step' | 'hold') {
@@ -131,9 +136,10 @@
     mode = next
   }
 
-  function jog(axis: MoveCmd['axis'], mm: number) {
+  function jog(axis: MoveCmd['axis'], direction: -1 | 1) {
+    const mm = clampedDelta(axis, direction, step)
+    if (!ready || !idle || !homed || mm === null) return
     const move: MoveCmd = { action: 'jog', axis, mm }
-    if (!canJog(axis, mm)) return
     if (Math.abs(mm) === 100) {
       issue = ''
       confirm = {
@@ -144,6 +150,10 @@
     } else {
       void send(move)
     }
+  }
+
+  function canConfirmMove(move: MoveCmd) {
+    return ready && idle && homed && clampedDelta(move.axis, move.mm > 0 ? 1 : -1, Math.abs(move.mm)) === move.mm
   }
 
   async function send(command: Command) {
@@ -165,6 +175,8 @@
     issue = ''
   }
 </script>
+
+<svelte:window onblur={stopHold}/>
 
 <div class="move stack">
   {#if active}
@@ -304,8 +316,8 @@
               style:grid-column="2"
               style:grid-row="1"
               aria-pressed={mode === 'hold' ? activeHold === holdKey('y', -1) : undefined}
-              disabled={mode === 'hold' ? !canHoldJog('y', -1) : !canJog('y', -step)}
-              onclick={mode === 'step' ? () => jog('y', -step) : undefined}
+              disabled={mode === 'hold' ? !canJogHold('y', -1) : !canJogStep('y', -1)}
+              onclick={mode === 'step' ? () => jog('y', -1) : undefined}
               onpointerdown={mode === 'hold' ? (e) => startHold(e, 'y', -1) : undefined}
               onpointerup={stopHold}
               onpointerleave={stopHold}
@@ -319,8 +331,8 @@
               style:grid-column="1"
               style:grid-row="2"
               aria-pressed={mode === 'hold' ? activeHold === holdKey('x', -1) : undefined}
-              disabled={mode === 'hold' ? !canHoldJog('x', -1) : !canJog('x', -step)}
-              onclick={mode === 'step' ? () => jog('x', -step) : undefined}
+              disabled={mode === 'hold' ? !canJogHold('x', -1) : !canJogStep('x', -1)}
+              onclick={mode === 'step' ? () => jog('x', -1) : undefined}
               onpointerdown={mode === 'hold' ? (e) => startHold(e, 'x', -1) : undefined}
               onpointerup={stopHold}
               onpointerleave={stopHold}
@@ -340,8 +352,8 @@
               style:grid-column="3"
               style:grid-row="2"
               aria-pressed={mode === 'hold' ? activeHold === holdKey('x', 1) : undefined}
-              disabled={mode === 'hold' ? !canHoldJog('x', 1) : !canJog('x', step)}
-              onclick={mode === 'step' ? () => jog('x', step) : undefined}
+              disabled={mode === 'hold' ? !canJogHold('x', 1) : !canJogStep('x', 1)}
+              onclick={mode === 'step' ? () => jog('x', 1) : undefined}
               onpointerdown={mode === 'hold' ? (e) => startHold(e, 'x', 1) : undefined}
               onpointerup={stopHold}
               onpointerleave={stopHold}
@@ -355,8 +367,8 @@
               style:grid-column="2"
               style:grid-row="3"
               aria-pressed={mode === 'hold' ? activeHold === holdKey('y', 1) : undefined}
-              disabled={mode === 'hold' ? !canHoldJog('y', 1) : !canJog('y', step)}
-              onclick={mode === 'step' ? () => jog('y', step) : undefined}
+              disabled={mode === 'hold' ? !canJogHold('y', 1) : !canJogStep('y', 1)}
+              onclick={mode === 'step' ? () => jog('y', 1) : undefined}
               onpointerdown={mode === 'hold' ? (e) => startHold(e, 'y', 1) : undefined}
               onpointerup={stopHold}
               onpointerleave={stopHold}
@@ -373,8 +385,8 @@
               class="blue pad"
               style:grid-row="1"
               aria-pressed={mode === 'hold' ? activeHold === holdKey('z', 1) : undefined}
-              disabled={mode === 'hold' ? !canHoldJog('z', 1) : !canJog('z', step)}
-              onclick={mode === 'step' ? () => jog('z', step) : undefined}
+              disabled={mode === 'hold' ? !canJogHold('z', 1) : !canJogStep('z', 1)}
+              onclick={mode === 'step' ? () => jog('z', 1) : undefined}
               onpointerdown={mode === 'hold' ? (e) => startHold(e, 'z', 1) : undefined}
               onpointerup={stopHold}
               onpointerleave={stopHold}
@@ -393,8 +405,8 @@
               class="blue pad"
               style:grid-row="3"
               aria-pressed={mode === 'hold' ? activeHold === holdKey('z', -1) : undefined}
-              disabled={mode === 'hold' ? !canHoldJog('z', -1) : !canJog('z', -step)}
-              onclick={mode === 'step' ? () => jog('z', -step) : undefined}
+              disabled={mode === 'hold' ? !canJogHold('z', -1) : !canJogStep('z', -1)}
+              onclick={mode === 'step' ? () => jog('z', -1) : undefined}
               onpointerdown={mode === 'hold' ? (e) => startHold(e, 'z', -1) : undefined}
               onpointerup={stopHold}
               onpointerleave={stopHold}
@@ -417,11 +429,11 @@
       variant="orange"
       tag="HOLD TO MOVE"
       label="Move {confirm.command.axis.toUpperCase()} {confirm.command.mm > 0 ? '+' : ''}{confirm.command.mm} mm"
-      disabled={!canJog(confirm.command.axis, confirm.command.mm)}
+      disabled={!canConfirmMove(confirm.command)}
       busy={!!pending}
       busyTag="MOVING…"
       onconfirm={() => {
-        if (confirm && canJog(confirm.command.axis, confirm.command.mm)) void send(confirm.command)
+        if (confirm && canConfirmMove(confirm.command)) void send(confirm.command)
       }}
     />
   </Modal>
@@ -519,6 +531,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    touch-action: none;
+    user-select: none;
   }
 
   .center-badge {

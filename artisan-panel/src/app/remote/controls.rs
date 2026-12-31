@@ -2,7 +2,7 @@ use super::*;
 use crate::{machine, service::Control};
 
 impl State {
-    pub(super) fn controls_ready(&self) -> bool {
+    pub(in crate::app) fn controls_ready(&self) -> bool {
         self.status.ready()
             && self.local_available()
             && matches!(
@@ -41,7 +41,11 @@ impl State {
                 let in_range = (0. ..=400.).contains(&next)
                     || (current < 0. && mm > 0. && next <= 400.)
                     || (current > 400. && mm < 0. && next >= 0.);
-                if !machine::JOG_STEPS.contains(&mm.abs()) || !in_range {
+                let valid_step = machine::JOG_STEPS.contains(&mm.abs())
+                    || (mm.abs() >= 0.05
+                        && mm.abs() <= 100.
+                        && (next.abs() < 0.06 || (next - 400.).abs() < 0.06));
+                if !in_range || !valid_step {
                     return Err("Invalid step or outside travel range");
                 }
                 let mut delta = [0.; 3];
@@ -180,6 +184,37 @@ fn controls_recheck_live_interlocks_and_never_replay_motion() {
             Jog {
                 axis: Axis::Y,
                 mm: 10.,
+            }
+        )
+        .is_err()
+    );
+    panel.status.xyz = Some([4.6, 403.4, 395.0]);
+    assert!(
+        send(
+            &mut panel,
+            Jog {
+                axis: Axis::X,
+                mm: -4.6,
+            }
+        )
+        .is_ok()
+    );
+    assert!(
+        send(
+            &mut panel,
+            Jog {
+                axis: Axis::Z,
+                mm: 5.0,
+            }
+        )
+        .is_ok()
+    );
+    assert!(
+        send(
+            &mut panel,
+            Jog {
+                axis: Axis::Z,
+                mm: 10.0,
             }
         )
         .is_err()
