@@ -92,6 +92,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Keep the Standby now button’s Done state visible for the same duration as Print and Stop before blanking the screen.
 - Keep Hold jogs moving smoothly by allowing for input shaping and braking in the controller’s motion queue.
 - Dim Home all axes for the entire homing move without flashing it during jogs.
 - Restore enclosure brightness after the controller update report closes.

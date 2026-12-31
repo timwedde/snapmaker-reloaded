@@ -305,6 +305,7 @@ fn run(app: &AndroidApp) -> Result<(), String> {
             {
                 let dark = focused
                     && rt.state.status.connected
+                    && rt.state.feedback_phase().is_none()
                     && rt.state.status.phase == crate::machine::Phase::Standby
                     && !rt.state.status.busy
                     && rt.state.status.error.is_none()

@@ -1049,7 +1049,7 @@ impl State {
         match self.completed_hold {
             Some((
                 HoldAction::StartPrint | HoldAction::PrintAgain | HoldAction::StopPrint
-                | HoldAction::CalibrateZ,
+                | HoldAction::CalibrateZ | HoldAction::Standby,
                 _,
                 phase,
             )) => Some(phase),

@@ -177,6 +177,14 @@ mod tests {
         *start -= HOLD_DURATION;
         rt.frame(0.016);
         assert_eq!(rt.state.status.phase, Phase::Standby);
+        assert_eq!(rt.state.feedback_phase(), Some(Phase::Idle));
+        rt.touch(2, TouchPhase::Ended, 800., 610., 0.9);
+        rt.frame(0.016);
+        assert!(rt.state.hold_completed(HoldAction::Standby));
+        rt.state.completed_hold.as_mut().unwrap().1 -= HOLD_FEEDBACK;
+        rt.frame(0.016);
+        assert_eq!(rt.state.feedback_phase(), None);
+        assert_eq!(rt.state.status.phase, Phase::Standby);
     }
 
     #[test]
