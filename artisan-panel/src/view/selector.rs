@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
     app::Selector,
+    settings::STANDBY_DELAYS,
     machine::{HOLD_PERCENT, JOG_SPEEDS, JOG_STEPS},
 };
 
@@ -28,6 +29,13 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
             let width = (JOG_W + 12.) / count as f32 - 12.;
             (key, count, width, 12., Some(index))
         }
+        StandbyDelay => (
+            "standby-delay",
+            STANDBY_DELAYS.len(),
+            78.,
+            8.,
+            STANDBY_DELAYS.iter().position(|&v| v == s.standby_delay),
+        ),
         Theme => ("appearance", 2, 118., 8., Some(usize::from(s.dark))),
         Jog(group) => (
             if group == 0 { "xy-speed" } else { "z-speed" },
@@ -72,6 +80,10 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
             JogMode => ["Step", "Hold"][i].to_owned(),
             StepSize => format!("{} mm", JOG_STEPS[i]),
             HoldSpeed => format!("{}%", HOLD_PERCENT[i]),
+            StandbyDelay => match STANDBY_DELAYS[i] {
+                n if n < 60 => format!("{n} s"),
+                n => format!("{} min", n / 60),
+            },
             Theme => ["Bright", "Dark"][i].to_owned(),
             Jog(group) => JOG_SPEEDS[group][i].to_string(),
             Light if i == 0 => "Off".to_owned(),

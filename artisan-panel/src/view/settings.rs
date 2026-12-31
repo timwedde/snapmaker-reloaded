@@ -32,7 +32,6 @@ fn setting_row(
     )
 }
 
-#[cfg(any(not(feature = "machine"), target_os = "android"))]
 fn switch_pill(t: Theme, id: &str, on: bool) -> El {
     el().key(format!("sw-track-{id}"))
         .size(92., 48.)
@@ -58,12 +57,21 @@ fn light_level(s: &State) -> Option<u8> {
 pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
     let cat_w = SETTINGS_RAIL;
     let right_w = w - cat_w - 14.;
-    let cats: [(&str, u32, String); 3] = [
+    let cats: [(&str, u32, String); 4] = [
         ("General", ORANGE, s.machine_name.clone()),
         (
             "Hardware",
             GREEN,
             format!("XY {} · Z {} mm/s", s.jog_speed[0], s.jog_speed[1]),
+        ),
+        (
+            "Auto standby",
+            BLUE,
+            format!(
+                "{} · {} s countdown",
+                if s.standby_default { "On" } else { "Off" },
+                s.standby_delay
+            ),
         ),
         ("System", 0xf4f4f0, "Boot & firmware".into()),
     ];
@@ -164,6 +172,29 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                 let seg = selector(s, t, Selector::Jog(group));
                 rows = rows.child(setting_row(t, right_w, title, sub, false, seg));
             }
+        }
+        2 => {
+            rows = rows
+                .child(tap(
+                    setting_row(
+                        t,
+                        right_w,
+                        "Enable by default",
+                        "Override for each print in Print options",
+                        true,
+                        switch_pill(t, "standby-default", s.standby_default),
+                    ),
+                    "standby-default",
+                    State::toggle_standby_default,
+                ))
+                .child(setting_row(
+                    t,
+                    right_w,
+                    "Countdown",
+                    "Starts after cooldown",
+                    false,
+                    selector(s, t, Selector::StandbyDelay),
+                ));
         }
         _ => {
             #[cfg(all(target_os = "android", feature = "machine"))]

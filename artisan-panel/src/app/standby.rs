@@ -17,6 +17,11 @@ impl State {
             st.phase,
             Starting | Heating | Printing | Pausing | Paused | Resuming
         );
+        // Apply once on entry, so pause/resume never undoes a per-print override.
+        if active && !self.print_active {
+            self.auto_standby = self.standby_default;
+        }
+        self.print_active = active;
         if !active {
             self.print_options = false;
         }
@@ -45,7 +50,7 @@ impl State {
         let now = Instant::now();
         let deadline = self
             .standby_deadline
-            .get_or_insert(now + Duration::from_secs(30));
+            .get_or_insert(now + Duration::from_secs(self.standby_delay));
         let remaining = deadline.saturating_duration_since(now);
         if remaining.is_zero() {
             if tx.input_waiting() {
@@ -73,15 +78,28 @@ mod tests {
     #[test]
     fn standby_requires_continuous_cooldown_and_cancellation_wins() {
         let mut s = State::new();
-        s.status.phase = Phase::Complete;
-        s.auto_standby = true;
+        s.standby_default = true;
+        s.standby_delay = 120;
+        s.status.phase = Phase::Heating;
         let mut rt = Runtime::new(s, view::view, (1280., 800.), Env::new(true, 1.));
         rt.poll = Some(State::poll);
         rt.frame(0.);
+        assert!(rt.state.auto_standby);
+        rt.state.cancel_standby();
+        rt.state.status.phase = Phase::Printing;
+        rt.frame(0.016);
+        assert!(!rt.state.auto_standby);
+        rt.state.status.phase = Phase::Stopped;
+        rt.frame(0.016);
+        rt.state.status.phase = Phase::Heating;
+        rt.frame(0.016);
+        assert!(rt.state.auto_standby);
+        rt.state.status.phase = Phase::Complete;
+        rt.frame(0.016);
         assert!(rt.state.standby_deadline.is_none());
         rt.state.status.cool_and_idle = true;
         rt.frame(0.016);
-        assert_eq!(rt.state.standby_seconds, Some(30));
+        assert_eq!(rt.state.standby_seconds, Some(120));
         rt.state.standby_deadline = Some(Instant::now());
         rt.state.status.cool_and_idle = false;
         rt.frame(0.016);

@@ -357,6 +357,7 @@ pub enum Selector {
     Light,
     Jog(usize),
     Theme,
+    StandbyDelay,
 }
 
 // Group fingers landing together into one coordinated planner line.
@@ -392,6 +393,9 @@ pub struct State {
     jogs: VecDeque<Jog>,
     pub print_options: bool,
     pub standby_preview: Option<bool>,
+    pub standby_default: bool,
+    pub standby_delay: u64,
+    print_active: bool,
     pub auto_standby: bool,
     standby_deadline: Option<Instant>,
     pub standby_seconds: Option<u64>,
@@ -582,6 +586,9 @@ impl State {
             jogs: VecDeque::new(),
             print_options: false,
             standby_preview: None,
+            standby_default: saved.standby_default,
+            standby_delay: saved.standby_delay,
+            print_active: false,
             auto_standby: false,
             standby_deadline: None,
             standby_seconds: None,
@@ -846,6 +853,10 @@ impl State {
             self.select(first);
         }
     }
+    pub fn toggle_standby_default(&mut self) {
+        self.standby_default = !self.standby_default;
+        self.save_settings();
+    }
     fn save_settings(&mut self) {
         if self
             .writes
@@ -856,6 +867,8 @@ impl State {
                 bed_temp: self.bed_temp,
                 jog_speed: self.jog_speed,
                 brightness: self.brightness,
+                standby_default: self.standby_default,
+                standby_delay: self.standby_delay,
             }))
             .is_err()
         {
@@ -878,6 +891,10 @@ impl State {
                 if self.hold_mode && self.jog_configurable() {
                     self.hold_speed = index;
                 }
+            }
+            Selector::StandbyDelay => {
+                self.standby_delay = settings::STANDBY_DELAYS[index];
+                self.save_settings();
             }
             Selector::Theme => self.set_dark(index == 1),
             Selector::Jog(group) => {
@@ -1876,7 +1893,10 @@ mod tests {
                 s.surface = true;
             }),
             ("z-save", |s| s.status.pending_mesh = None),
-            ("print", |s| s.status.phase = Phase::Printing),
+            ("print", |s| {
+                s.standby_default = false;
+                s.status.phase = Phase::Printing;
+            }),
             ("offset-modal", |s| s.modal = Some(Modal::Offset(0))),
             ("temp-modal", |s| s.modal = Some(Modal::Temperature(0))),
             ("settings", |s| {
@@ -1884,6 +1904,7 @@ mod tests {
                 s.status.phase = Phase::Idle;
                 s.page = 4;
             }),
+            ("standby-settings", |s| s.settings_cat = 2),
             ("osk", |s| {
                 s.open_osk(OskField::MachineName, "Machine name", "Artisan A400");
             }),
