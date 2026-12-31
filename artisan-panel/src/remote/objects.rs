@@ -77,6 +77,7 @@ pub fn read(snapshot: &Snapshot, selection: &Selection) -> Value {
             }
             "artisan" => json!({"whole_bed":s.whole,"outer_bed_temperature":s.outer_bed,
                 "auto_standby":snapshot.auto_standby,"z_offsets":s.offsets,
+                "usb":snapshot.usb,"estimated_time":snapshot.estimated_time,
                 "brightness":s.brightness,"busy":s.busy,"read_only":s.read_only}),
             _ => continue,
         };

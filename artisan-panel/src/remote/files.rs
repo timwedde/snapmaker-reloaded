@@ -1,12 +1,14 @@
 //! Moonraker's gcodes root maps to the local, non-USB library only.
+mod previews;
 use super::{Api, ApiError};
 use crate::{gcode, service::Action};
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Multipart, Query, State},
+    extract::{DefaultBodyLimit, Multipart, Path as RoutePath, Query, State},
     http::{StatusCode, Uri},
     routing::{get, post},
 };
+pub(super) use previews::Previews;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -39,6 +41,12 @@ pub(super) fn routes() -> Router<Api> {
     }
     let uploads = post(upload).layer(DefaultBodyLimit::max(FILE_LIMIT + 65536));
     router
+        .route("/server/files/thumbnail", get(previews::image))
+        .route(
+            "/server/files/gcodes/{*path}",
+            get(previews::relative_image).delete(remove),
+        )
+        .route("/server/files/move", post(move_file))
         .route("/printer/print/start", post(start))
         .layer(DefaultBodyLimit::max(super::REQUEST_LIMIT))
         .route("/server/files/upload", uploads.clone())
@@ -211,6 +219,64 @@ fn listing(root: &Path, folder: &str, recursive: bool) -> Result<Value> {
     }
 }
 
+async fn remove(State(api): State<Api>, RoutePath(path): RoutePath<String>) -> Result<Json<Value>> {
+    let result = edit(&api, &path, None).await?;
+    Ok(Json(json!({"result":result})))
+}
+
+async fn move_file(State(api): State<Api>, Json(params): Json<Value>) -> Result<Json<Value>> {
+    let result = rpc(&api, "server.files.move", &params).await?;
+    Ok(Json(json!({"result":result})))
+}
+
+fn relative(value: &Value) -> Result<&str> {
+    value
+        .as_str()
+        .and_then(|path| path.strip_prefix("gcodes/"))
+        .ok_or_else(|| invalid("Expected gcodes root"))
+}
+
+async fn edit(api: &Api, source: &str, dest: Option<&str>) -> Result<Value> {
+    let _guard = permit(api)?;
+    let (parent, name) = file_name(source)?;
+    let destination = if let Some(target) = dest {
+        let (folder, _) = file_name(target)?;
+        if folder != parent {
+            return Err(invalid("Rename within the original folder"));
+        }
+        Some(api.printer.root.join(target))
+    } else {
+        None
+    };
+    let root = api.printer.root.clone();
+    let name = name.to_owned();
+    let filename = source.to_owned();
+    let entry = blocking(move || {
+        let path = existing(&root, &filename)?;
+        let meta = path.symlink_metadata().map_err(storage)?;
+        Ok(gcode::Entry {
+            name,
+            path,
+            folder: false,
+            size: meta.len(),
+            modified: meta.modified().ok(),
+            children: None,
+        })
+    })
+    .await?;
+    let item = |path: &str| {
+        json!({"root":"gcodes","path":path,"size":entry.size,
+        "modified":timestamp(entry.modified),"permissions":"rw"})
+    };
+    let result = if let Some(target) = dest {
+        json!({"action":"move_file","item":item(target),"source_item":item(source)})
+    } else {
+        json!({"action":"delete_file","item":item(source)})
+    };
+    api.request(Action::Edit { entry, destination }).await?;
+    Ok(result)
+}
+
 async fn start(
     State(api): State<Api>,
     Query(query): Query<HashMap<String, String>>,
@@ -241,24 +307,22 @@ pub(super) async fn rpc(api: &Api, method: &str, params: &Value) -> Result<Value
             let dir = dir.to_owned();
             read(move || listing(&root, &dir, false)).await
         }
+        "server.files.move" => {
+            edit(
+                api,
+                relative(&params["source"])?,
+                Some(relative(&params["dest"])?),
+            )
+            .await
+        }
+        "server.files.delete_file" => edit(api, relative(&params["path"])?, None).await,
         "server.files.metadata" | "printer.print.start" => {
             let filename = params["filename"]
                 .as_str()
                 .ok_or_else(|| invalid("Missing filename"))?
                 .to_owned();
             if method == "server.files.metadata" {
-                return read(move || {
-                    let path = existing(&root, &filename)?;
-                    let info = gcode::inspect(&path).map_err(invalid)?;
-                    Ok(json!({
-                        "filename": filename, "size": info.revision.0,
-                        "modified": timestamp(info.revision.1),
-                        "estimated_time": info.seconds, "filament_weight_total": info.grams,
-                        "layer_count": info.layers, "filament_type": info.material,
-                        "thumbnails": []
-                    }))
-                })
-                .await;
+                return Ok(previews::get_preview(api, filename).await?.metadata.clone());
             }
             let guard = permit(api)?;
             let (action, _permit) = blocking(move || {

@@ -139,3 +139,52 @@ async fn octo_klipper_probes_uploads_and_starts_with_the_same_key() {
     }
     worker.await.unwrap();
 }
+
+#[tokio::test]
+async fn authenticated_preview_tracks_nested_gcode_and_its_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (printer, requests) = test_printer(root.clone(), Snapshot::default());
+    let app = routes(printer, "key".into());
+    std::fs::create_dir(root.join("parts")).unwrap();
+    let path = root.join("parts/job.gcode");
+    let file = "; thumbnail begin 1x1 92\n; iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=\n; thumbnail end\nG1 X1\n";
+    std::fs::write(&path, file).unwrap();
+    let get = |url: &str, key: &str| {
+        app.clone().oneshot(
+            Request::get(url)
+                .header("X-Api-Key", key)
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let thumb = "/server/files/thumbnail?filename=parts%2Fjob.gcode";
+    assert_eq!(
+        get(thumb, "bad").await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let response = get("/server/files/metadata?filename=parts%2Fjob.gcode", "key")
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let metadata: Value = serde_json::from_slice(&bytes).unwrap();
+    let name = metadata["result"]["thumbnails"][0]["relative_path"]
+        .as_str()
+        .unwrap();
+    let response = get(&format!("/server/files/gcodes/parts/{name}"), "key")
+        .await
+        .unwrap();
+    assert_eq!(response.headers()["Content-Type"], "image/png");
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    assert!(rune_codecs::png::decode_rgba8(&bytes, Default::default()).is_ok());
+    std::fs::write(path, "G1 X2").unwrap();
+    assert_eq!(
+        get(thumb, "key").await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(requests.try_recv().is_err());
+}

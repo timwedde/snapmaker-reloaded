@@ -67,6 +67,12 @@ impl State {
         };
         Snapshot {
             status: self.status.clone(),
+            usb: !filename.is_empty() && self.usb,
+            estimated_time: if filename.is_empty() {
+                None
+            } else {
+                self.info.as_ref().and_then(|i| i.seconds)
+            },
             filename,
             name: self.machine_name.clone(),
             auto_standby: self.auto_standby,
@@ -203,6 +209,52 @@ impl State {
             let _ = reply.send(Ok(()));
             return;
         }
+        if let Action::Edit { entry, destination } = action {
+            // Reserve the writer on the panel thread. No job can start from stale
+            // rows until the edit completes. Keep a live job's preview intact.
+            let active = match self.status.phase {
+                Idle if self.idle_for_start() => None,
+                Printing | Paused | Heating if !self.changing_files && !self.status.busy => {
+                    let Some(job) = self.selected.and_then(|i| self.files.get(i)) else {
+                        let _ = reply.send(Err("Print file unavailable".into()));
+                        return;
+                    };
+                    Some(job.path.clone())
+                }
+                _ => {
+                    let _ = reply.send(Err("Printer or file browser is busy".into()));
+                    return;
+                }
+            };
+            let refresh = !self.usb && (self.dir == dir || dir.parent() == Some(&self.dir));
+            let focus = self
+                .selected
+                .and_then(|i| self.files.get(i))
+                .filter(|f| f.path != entry.path)
+                .map(|f| f.path.clone())
+                .or_else(|| destination.clone())
+                .unwrap_or_else(|| entry.path.clone());
+            if self
+                .writes
+                .send(Write::RemoteEdit {
+                    entry,
+                    destination,
+                    active,
+                    reply,
+                })
+                .is_err()
+            {
+                return;
+            }
+            self.changing_files = true;
+            if refresh {
+                if self.status.phase == Idle {
+                    self.reset_files();
+                }
+                self.uploaded = Some((self.dir.clone(), focus));
+            }
+            return;
+        }
         if !self.status.ready()
             || self.calibration_page.is_some()
             || ((self.status.error.is_some() || self.error.is_some())
@@ -301,6 +353,45 @@ mod tests {
         assert_eq!(job.status.phase, Phase::Heating);
         assert!(start(&mut panel).try_recv().unwrap().is_err());
         assert!(panel.snapshot() == job);
+    }
+
+    #[cfg(all(unix, not(feature = "machine")))]
+    #[tokio::test]
+    async fn edits_preserve_paused_jobs_and_reject_file_aliases() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let job = root.join("job.gcode");
+        std::fs::write(&job, "G28").unwrap();
+        std::fs::hard_link(&job, root.join("alias.gcode")).unwrap();
+        std::fs::write(root.join("other.gcode"), "G90").unwrap();
+        let entries = gcode::entries(&root, std::path::Path::new("")).unwrap();
+        let edit = |index: usize| {
+            let mut s = State::new();
+            s.reset_files();
+            s.status.phase = Phase::Paused;
+            s.selected = Some(1);
+            s.files = entries.clone();
+            let (reply, result) = oneshot::channel();
+            s.handle_remote(Request {
+                action: Action::Edit {
+                    entry: entries[index].clone(),
+                    destination: None,
+                },
+                dir: PathBuf::new(),
+                reply,
+                image: None,
+            });
+            assert_eq!(s.files[s.selected.unwrap()].path, job);
+            assert!(s.uploaded.is_some() && s.changing_files);
+            (s, result)
+        };
+        let (_panel, alias) = edit(0);
+        assert!(alias.await.unwrap().is_err());
+        let (_panel, other) = edit(2);
+        other.await.unwrap().unwrap();
+        assert!(
+            job.exists() && root.join("alias.gcode").exists() && !root.join("other.gcode").exists()
+        );
     }
 
     #[cfg(feature = "machine")]

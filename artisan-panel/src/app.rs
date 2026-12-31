@@ -279,48 +279,83 @@ enum Write {
     Settings(Saved),
     Delete(Vec<Entry>),
     Rename(Entry, PathBuf),
+    RemoteEdit {
+        entry: Entry,
+        destination: Option<PathBuf>,
+        active: Option<PathBuf>,
+        reply: crate::service::Reply,
+    },
 }
 
 enum Written {
+    RemoteEdit,
     Settings(std::io::Result<()>),
     Files(Result<Option<PathBuf>, String>),
 }
 
-fn check_file(entry: &Entry) -> Result<(), String> {
-    if entry.path.symlink_metadata().is_ok_and(|meta| {
-        meta.is_file() && meta.len() == entry.size && meta.modified().ok() == entry.modified
-    }) {
-        Ok(())
-    } else {
-        Err(format!(
+// Local and network edits share the writer, validity check and no-overwrite
+// rule. Compare file identity as sdcardfs may resolve distinct case aliases.
+fn edit_file(
+    entry: &Entry,
+    destination: Option<&std::path::Path>,
+    active: Option<&std::path::Path>,
+) -> Result<(), String> {
+    let _guard = gcode::LIBRARY_WRITE.lock().unwrap();
+    // Library entries originate under a canonical root. Recheck the parent
+    // after queueing as it may have been replaced by a link in the meantime.
+    let folder = entry.path.parent().ok_or("Missing library directory")?;
+    if folder.canonicalize().as_deref().ok() != Some(folder) {
+        return Err("Library directory changed".into());
+    }
+    let meta = entry.path.symlink_metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.len() != entry.size || meta.modified().ok() != entry.modified {
+        return Err(format!(
             "{} changed or disappeared. Reload the folder.",
             entry.name
-        ))
+        ));
     }
-}
-
-fn rename(entry: Entry, path: PathBuf) -> Result<Option<PathBuf>, String> {
-    let _guard = gcode::LIBRARY_WRITE.lock().unwrap();
-    check_file(&entry)?;
+    if let Some(path) = active {
+        let job = path
+            .metadata()
+            .map_err(|_| "Cannot verify the active print file")?;
+        #[cfg(unix)]
+        let same = {
+            use std::os::unix::fs::MetadataExt;
+            (job.dev(), job.ino()) == (meta.dev(), meta.ino())
+        };
+        #[cfg(not(unix))]
+        let same = path.canonicalize().ok() == entry.path.canonicalize().ok();
+        if same {
+            return Err("The active print file cannot be changed".into());
+        }
+    }
+    let Some(path) = destination else {
+        return std::fs::remove_file(&entry.path)
+            .map_err(|e| format!("Could not delete {}: {e}", entry.name));
+    };
+    if path.parent() != entry.path.parent() {
+        return Err("Expected the same folder".into());
+    }
     if path != entry.path {
         match path.symlink_metadata() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
             Err(e) => return Err(format!("Rename failed: {e}")),
             Ok(_) => return Err("A file with that name already exists.".into()),
         }
-        std::fs::rename(entry.path, &path).map_err(|e| format!("Rename failed: {e}"))?;
+        std::fs::rename(&entry.path, path).map_err(|e| format!("Rename failed: {e}"))?;
     }
+    Ok(())
+}
+
+fn rename(entry: Entry, path: PathBuf) -> Result<Option<PathBuf>, String> {
+    edit_file(&entry, Some(&path), None)?;
     Ok(Some(path))
 }
 
 fn delete(entries: Vec<Entry>) -> Result<Option<PathBuf>, String> {
-    let _guard = gcode::LIBRARY_WRITE.lock().unwrap();
     let mut result = Ok(None);
     for entry in entries {
-        if let Err(e) = check_file(&entry).and_then(|_| {
-            std::fs::remove_file(&entry.path)
-                .map_err(|e| format!("Could not delete {}: {e}", entry.name))
-        }) {
+        if let Err(e) = edit_file(&entry, None, None) {
             result = Err(e);
         }
     }
@@ -334,6 +369,17 @@ fn writer(wake: impl Fn() + Send + 'static) -> (mpsc::Sender<Write>, Receiver<Wr
     std::thread::spawn(move || {
         for request in requests {
             let result = match request {
+                Write::RemoteEdit {
+                    entry,
+                    destination,
+                    active,
+                    reply,
+                } => {
+                    if !reply.is_closed() {
+                        let _ = reply.send(edit_file(&entry, destination.as_deref(), active.as_deref()));
+                    }
+                    Written::RemoteEdit
+                }
                 Write::Settings(saved) => Written::Settings(settings::save(&saved)),
                 Write::Delete(entries) => Written::Files(delete(entries)),
                 Write::Rename(entry, path) => Written::Files(rename(entry, path)),
@@ -1408,6 +1454,7 @@ impl State {
         }
         while let Ok(result) = self.written.try_recv() {
             match result {
+                Written::RemoteEdit => self.changing_files = false,
                 Written::Settings(Ok(())) => continue,
                 Written::Settings(Err(e)) => self.error = Some(format!("Settings not saved: {e}")),
                 Written::Files(result) => {

@@ -1,6 +1,9 @@
 //! Single admission point between remote clients and the panel's printer loop.
 //! The network sees immutable snapshots. Only the owner can issue UART commands.
-use crate::{gcode::Info, machine::Status};
+use crate::{
+    gcode::{Entry, Info},
+    machine::Status,
+};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, mpsc};
@@ -10,6 +13,8 @@ use tokio::sync::{oneshot, watch};
 pub struct Snapshot {
     pub status: Status,
     pub filename: String,
+    pub usb: bool,
+    pub estimated_time: Option<u32>,
     pub name: String,
     pub auto_standby: bool,
 }
@@ -17,6 +22,10 @@ pub struct Snapshot {
 pub enum Action {
     Uploaded {
         path: PathBuf,
+    },
+    Edit {
+        entry: Entry,
+        destination: Option<PathBuf>,
     },
     Start {
         path: PathBuf,
@@ -50,7 +59,12 @@ pub struct Printer {
 impl Printer {
     pub async fn request(&self, action: Action) -> Result<(), String> {
         let dir = match &action {
-            Action::Start { path, .. } | Action::Uploaded { path } => {
+            Action::Start { path, .. }
+            | Action::Uploaded { path }
+            | Action::Edit {
+                entry: Entry { path, .. },
+                ..
+            } => {
                 let relative = path
                     .strip_prefix(&self.root)
                     .map_err(|_| "Outside G-code library")?;

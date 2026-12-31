@@ -147,6 +147,8 @@ impl Session {
                 api.control(method).await?
             }
             "printer.print.start"
+            | "server.files.move"
+            | "server.files.delete_file"
             | "server.files.list"
             | "server.files.get_directory"
             | "server.files.metadata" => files::rpc(api, method, params).await?,

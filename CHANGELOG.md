@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Preview Orca thumbnails and rename or delete local G-code files remotely while keeping the active print file protected.
 - Discover Artisan Panel by machine name in slicers over mDNS while remote access is enabled.
 - Connect Snapmaker Orca or OrcaSlicer using **Octo/Klipper** to upload or start prints with the existing Artisan Panel address and API key.
 - Show the desktop simulator’s active private LAN address in Remote access and accept Moonraker connections there when enabled.
