@@ -116,11 +116,18 @@
           </dl>
           <div class="action">
             {#if job.can_reprint}
-              <button class="compact" disabled={!ready || loading} onclick={() => {error='';selected=job}}><Icon name="refresh" size={16}/>Reprint</button>
-            {:else if job.status==='in_progress'}
-              <button class="compact" onclick={dashboard}>View print</button>
-            {:else}
-              <span class="date">{job.usb ? 'USB on printer' : 'File unavailable'}</span>
+              <button
+                class="compact reprint-btn"
+                aria-label="Reprint"
+                title="Reprint"
+                disabled={!ready || loading}
+                onclick={() => {error='';selected=job}}
+              >
+                <Icon name="refresh" size={16}/>
+                <span class="reprint-lbl">Reprint</span>
+              </button>
+            {:else if job.status !== 'in_progress'}
+              <span class="date unavail">{job.usb ? 'USB on printer' : 'File unavailable'}</span>
             {/if}
           </div>
         </article>
@@ -180,13 +187,15 @@
     dl{padding:0}
   }
   @media(max-width:540px){
-    article{grid-template-columns:1fr auto;gap:9px 10px;padding:11px 12px}
-    .file{grid-column:span 2;gap:10px}
-    dl{grid-column:span 2;order:2;gap:6px}
-    .outcome{order:3;text-align:left;font-size:13px}
-    .action{order:4;text-align:right}
-    .action button{width:auto;min-height:36px;padding:6px 12px;font-size:13px;border-radius:10px}
-    .preview{width:50px;height:42px;border-radius:8px;padding:4px}
+    article{grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;padding:11px 12px;align-items:start}
+    .file{grid-row:1;grid-column:1;gap:10px}
+    .action{grid-row:1;grid-column:2;text-align:right;align-self:start}
+    .reprint-btn{width:38px;height:38px;min-height:38px;padding:0;border-radius:10px}
+    .reprint-lbl{display:none}
+    .unavail{display:block;font-size:11px;line-height:1.2;text-align:right}
+    .outcome{grid-column:span 2;text-align:left;font-size:12.5px}
+    dl{grid-column:span 2;gap:6px}
+    .preview{width:48px;height:40px;border-radius:8px;padding:4px}
     h3{font-size:15px;margin:0 0 2px}
     .date,dt{font-size:12px}
     dd{margin-top:2px;font-size:13px}
