@@ -6,9 +6,9 @@
   let { panel, status, connected }: { panel: Panel; status: Status; connected: boolean } = $props()
 
   const sensors = [
-    { key: 'extruder', label: 'Left nozzle', short: 'L', color: 'var(--orange)' },
-    { key: 'extruder1', label: 'Right nozzle', short: 'R', color: 'var(--blue)' },
-    { key: 'heater_bed', label: 'Bed', short: 'B', color: 'var(--green)' },
+    { key: 'extruder', label: 'Left nozzle', color: 'var(--orange)' },
+    { key: 'extruder1', label: 'Right nozzle', color: 'var(--blue)' },
+    { key: 'heater_bed', label: 'Bed', color: 'var(--green)' },
   ] as const
 
   const windowMs = 5 * 60 * 1000
@@ -20,7 +20,6 @@
   const x = (time: number) => 450 * (1 - (now - time) / windowMs)
   const y = (temperature: number) => 120 - Math.min(300, Math.max(0, temperature)) * 0.4
   const hovered = $derived(hoverIdx !== null ? history[hoverIdx] ?? null : null)
-  const hoverPct = $derived(hovered ? Math.max(12, Math.min(88, (x(hovered.time) / 450) * 100)) : 50)
   const hoverAge = $derived.by(() => {
     if (!hovered) return ''
     const secs = Math.max(0, Math.round((now - hovered.time) / 1000))
@@ -142,14 +141,6 @@
         {/if}
       {/each}
     </svg>
-    {#if hovered}
-      <div class="tooltip" style:left={hoverPct + '%'}>
-        <span class="tt-age">{hoverAge}</span>
-        {#each sensors as sensor, i}
-          <span class="tt-item" style:color={sensor.color}>{sensor.short} {hovered.values[i].toFixed(1)}°</span>
-        {/each}
-      </div>
-    {/if}
   </div>
 </section>
 
@@ -163,15 +154,7 @@
   .chart{position:relative;margin:10px 6px 10px 38px;flex:1;min-height:130px;cursor:crosshair;touch-action:pan-y}
   .chart svg{position:absolute;height:100%;width:100%;overflow:visible;pointer-events:none}
   .axis-tick{position:absolute;right:calc(100% + 10px);transform:translateY(-50%);pointer-events:none}
-  .tooltip{
-    position:absolute;top:6px;transform:translateX(-50%);
-    display:flex;align-items:center;gap:8px;
-    padding:5px 9px;border-radius:8px;
-    background:rgba(11,12,14,.92);border:1px solid var(--oled-line);
-    font:700 11px/1 var(--mono);white-space:nowrap;pointer-events:none;z-index:2
-  }
-  .tt-age{color:var(--oled-dim)}
   @media(max-width:850px){.chart{min-height:92px}.thermals{gap:15px}.value{font-size:25px}}
-  @media(max-width:500px){.sensor{font-size:12px;gap:3px}.value{font-size:20px}.value span{font-size:12px}.tooltip{gap:6px;font-size:10px}}
+  @media(max-width:500px){.sensor{font-size:12px;gap:3px}.value{font-size:20px}.value span{font-size:12px}}
   @media(max-width:375px){.sensor :global(svg){display:none}.value span{display:block}}
 </style>
