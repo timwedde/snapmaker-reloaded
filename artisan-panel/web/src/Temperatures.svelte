@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import type { Panel, Status } from './api'
   import Icon from './Icon.svelte'
+  import TempModal from './TempModal.svelte'
 
   let { panel, status, connected }: { panel: Panel; status: Status; connected: boolean } = $props()
 
@@ -16,6 +17,15 @@
   let history = $state.raw<Sample[]>([])
   let now = $state(0)
   let hoverIdx = $state<number | null>(null)
+  let editing = $state<number>()
+
+  const machine = $derived(status.artisan)
+  const canHeat = $derived(
+    connected &&
+    machine.controls_ready &&
+    !machine.busy &&
+    ['idle', 'starting', 'heating', 'printing', 'pausing', 'paused', 'resuming'].includes(machine.phase),
+  )
 
   const x = (time: number) => 450 * (1 - (now - time) / windowMs)
   const y = (temperature: number) => 120 - Math.min(300, Math.max(0, temperature)) * 0.4
@@ -88,16 +98,22 @@
   <div class="oled-rule" aria-hidden="true"></div>
   <div class="readings">
     {#each sensors as sensor, i}
-      <div>
-        <div class="sensor row" style:color={sensor.color}>
-          <Icon name={sensor.key === 'heater_bed' ? 'bed' : 'nozzle'} size={18}/>{sensor.label}
-        </div>
-        <div class="value">
+      <button
+        type="button"
+        class="sensor-card"
+        disabled={!canHeat}
+        aria-label={'Set ' + sensor.label.toLowerCase() + ' target'}
+        onclick={() => editing = i}
+      >
+        <span class="sensor row" style:color={sensor.color}>
+          <Icon name={sensor.key === 'heater_bed' ? 'bed' : 'nozzle'} size={17}/>{sensor.label}
+        </span>
+        <span class="value">
           {Math.round(hovered ? hovered.values[i] : status[sensor.key].temperature)}°<span class="muted">
             / {status[sensor.key].target ? status[sensor.key].target + '°' : 'Off'}
           </span>
-        </div>
-      </div>
+        </span>
+      </button>
     {/each}
   </div>
   <div
@@ -151,19 +167,32 @@
   </div>
 </section>
 
+{#if editing !== undefined}
+  <TempModal {panel} {status} {connected} initialHeater={editing} close={() => editing = undefined}/>
+{/if}
+
 <style>
-  .thermals{display:flex;flex-direction:column;gap:22px}
+  .thermals{display:flex;flex-direction:column;gap:18px}
   h2{font-size:21px}
-  .readings{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-  .value{font:700 clamp(21px,2.4vw,32px) var(--mono);letter-spacing:-.07em;margin-top:8px}
-  .value span{font:600 14px var(--mono);color:var(--oled-dim);letter-spacing:0}
-  .sensor{font-size:14px;font-weight:650;gap:6px;white-space:nowrap}
+  .readings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .sensor-card{
+    display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;
+    min-height:auto;padding:10px 11px;border-radius:12px;
+    background:var(--oled-card);border:1px solid var(--oled-line);box-shadow:none;
+    color:var(--oled-ink);text-align:left;
+  }
+  .sensor-card:hover:not(:disabled){background:#1b1f27;border-color:var(--oled-dim);filter:none}
+  .sensor-card:active:not(:disabled){transform:none;box-shadow:none;filter:brightness(1.06)}
+  .sensor-card:disabled{opacity:1;background:transparent;border-color:var(--oled-line);color:var(--oled-ink);box-shadow:none;cursor:default}
+  .value{font:700 clamp(20px,2.2vw,28px) var(--mono);letter-spacing:-.07em;white-space:nowrap}
+  .value span{font:600 13px var(--mono);color:var(--oled-dim);letter-spacing:0}
+  .sensor{font-size:13px;font-weight:650;gap:5px;white-space:nowrap}
   .chart{position:relative;margin:10px 6px 10px 38px;flex:1;min-height:130px;cursor:crosshair;touch-action:pan-y}
   .chart svg{position:absolute;height:100%;width:100%;overflow:visible;pointer-events:none}
   .axis-tick{position:absolute;right:calc(100% + 10px);transform:translateY(-50%);pointer-events:none}
   .chart-dot{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
   .chart-dot.active{width:9px;height:9px}
-  @media(max-width:850px){.chart{min-height:92px}.thermals{gap:15px}.value{font-size:25px}}
-  @media(max-width:500px){.sensor{font-size:12px;gap:3px}.value{font-size:20px}.value span{font-size:12px}}
+  @media(max-width:850px){.chart{min-height:92px}.thermals{gap:15px}.value{font-size:24px}}
+  @media(max-width:500px){.sensor-card{padding:8px 8px}.sensor{font-size:11.5px;gap:3px}.value{font-size:18px}.value span{font-size:11.5px}}
   @media(max-width:375px){.sensor :global(svg){display:none}.value span{display:block}}
 </style>

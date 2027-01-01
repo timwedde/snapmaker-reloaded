@@ -171,7 +171,7 @@
   {#if message}<p class="notice" role="status">{message}</p>{/if}
   {#if storageWarning}<p class="notice">Browser storage unavailable. The key may need to be entered again.</p>{/if}
   <div hidden={tab!=='Files'}>
-    <Monitor {panel} {status} {connected} tune={() => openTab('Move')} openFilament={() => openTab('Filament')}/>
+    <Monitor {panel} {status} {connected}/>
     <Library {panel} {status} {connected} {revision} visible={tab==='Files'}/>
   </div>
   {#if tab==='Filament'}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Panel, Status } from './api'
   import Icon from './Icon.svelte'
-  import Modal from './Modal.svelte'
+  import TempModal from './TempModal.svelte'
 
   let { panel, status, connected, openMove }: {
     panel: Panel; status: Status; connected: boolean; openMove: () => void
@@ -15,7 +15,6 @@
   let selectedTool = $state(0)
   let lastHardwareTool: number | null = null
   let heater = $state<number>()
-  let target = $state<number>(0)
   let pending = $state('')
   let issue = $state('')
 
@@ -24,9 +23,6 @@
   const heaters = $derived([status.extruder, status.extruder1, status.heater_bed])
   const labels = $derived(['Left nozzle', 'Right nozzle', machine.whole_bed ? 'Whole bed' : 'Inner bed'])
   const cardLabels = ['T0 · LEFT NOZZLE', 'T1 · RIGHT NOZZLE']
-  const tempHeaders = ['LEFT NOZZLE TARGET', 'RIGHT NOZZLE TARGET', 'BED TARGET']
-  const maxTemp = $derived(heater === 2 ? (machine.whole_bed ? 80 : 110) : 300)
-  const over = $derived(heater !== undefined && target > maxTemp)
   const homed = $derived(status.toolhead.homed_axes === 'xyz')
   const idle = $derived(machine.phase === 'idle')
   const tuning = $derived(['printing', 'paused'].includes(machine.phase))
@@ -86,7 +82,6 @@
     if (!canHeat) return
     issue = ''
     heater = index
-    target = Math.round(heaters[index].target)
   }
 
   async function send(command: Command) {
@@ -107,11 +102,6 @@
   function dismiss() {
     heater = undefined
     issue = ''
-  }
-
-  function onTempInput(e: Event) {
-    const raw = (e.currentTarget as HTMLInputElement).value.trim()
-    target = raw === '' ? 0 : Math.max(0, Math.min(999, parseInt(raw, 10) || 0))
   }
 </script>
 
@@ -266,55 +256,7 @@
 </div>
 
 {#if heater !== undefined}
-  <Modal title={labels[heater] + ' target'} bare close={dismiss} locked={!!pending}>
-    <form class="stack temp-modal" onsubmit={e => {
-      e.preventDefault()
-      if (canHeat && !over && heater !== undefined) {
-        void send({ action: 'target', heater, celsius: target })
-      }
-    }}>
-      <div class="screen temp-oled">
-        <div class="temp-oled-meta">
-          <span class="temp-oled-label">{tempHeaders[heater]}</span>
-          <span class="temp-oled-sub">Current {Math.round(heaters[heater].temperature)} °C · Max {maxTemp} °C</span>
-        </div>
-        <div class={['temp-oled-input-wrap', { over }]}>
-          <input
-            aria-label={labels[heater] + ' target temperature'}
-            type="number"
-            min="0"
-            max="999"
-            inputmode="numeric"
-            placeholder="Off"
-            value={target > 0 ? target : ''}
-            oninput={onTempInput}
-          />{#if target > 0}<span class="temp-oled-unit" aria-hidden="true">°</span>{/if}
-        </div>
-      </div>
-
-      <div class="presets">
-        {#each heater === 2 ? [0, 50, 60, 80] : [0, 200, 210, 235] as n}
-          <button
-            type="button"
-            class={['preset-key', { dark: target === n }]}
-            aria-pressed={target === n}
-            onclick={() => target = n}
-          >
-            {n === 0 ? 'Off' : n + '°'}
-          </button>
-        {/each}
-      </div>
-
-      {#if issue}<p class="notice" role="alert">{issue}</p>{/if}
-
-      <div class="temp-actions">
-        <button type="button" onclick={dismiss} disabled={!!pending}>Cancel</button>
-        <button class="accent" type="submit" disabled={!canHeat || over}>
-          {over ? 'Maximum ' + maxTemp + ' °C' : pending ? 'Setting…' : 'Apply'}
-        </button>
-      </div>
-    </form>
-  </Modal>
+  <TempModal {panel} {status} {connected} initialHeater={heater} close={dismiss}/>
 {/if}
 
 <style>
@@ -480,96 +422,6 @@
     font: 700 12px/1.2 var(--mono);
     letter-spacing: 0.02em;
     opacity: 0.85;
-  }
-
-  .temp-modal { gap: 12px; }
-  .temp-oled {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 18px 20px;
-    min-height: 100px;
-  }
-  .temp-oled-meta {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-  .temp-oled-label {
-    font: 600 13px/1.2 var(--mono);
-    letter-spacing: 0.04em;
-    color: var(--oled-dim);
-    text-transform: uppercase;
-  }
-  .temp-oled-sub {
-    font-size: 14px;
-    font-weight: 550;
-    color: var(--oled-dim);
-  }
-  .temp-oled-input-wrap {
-    display: inline-flex;
-    align-items: baseline;
-    justify-content: flex-end;
-    color: var(--oled-ink);
-    flex: none;
-  }
-  .temp-oled-input-wrap.over {
-    color: var(--orange);
-  }
-  .temp-oled-input-wrap input {
-    width: 3.1ch;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-    color: inherit;
-    font: 700 44px/1 var(--mono);
-    letter-spacing: -0.04em;
-    text-align: right;
-    appearance: textfield;
-    -moz-appearance: textfield;
-  }
-  .temp-oled-input-wrap input::placeholder {
-    color: var(--oled-ink);
-    opacity: 0.9;
-  }
-  .temp-oled-input-wrap input::-webkit-outer-spin-button,
-  .temp-oled-input-wrap input::-webkit-inner-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-  }
-  .temp-oled-input-wrap input:focus {
-    outline: none;
-    box-shadow: none;
-  }
-  .temp-oled-unit {
-    font: 700 44px/1 var(--mono);
-    letter-spacing: -0.04em;
-    color: inherit;
-  }
-
-  .presets {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 10px;
-  }
-  .preset-key {
-    height: 64px;
-    padding: 0 8px;
-    font: 700 18px/1 var(--mono);
-  }
-
-  .temp-actions {
-    display: grid;
-    grid-template-columns: 1fr 2fr;
-    gap: 12px;
-  }
-  .temp-actions button {
-    min-height: 62px;
   }
 
   @media (max-width: 820px) {

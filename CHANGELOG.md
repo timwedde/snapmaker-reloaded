@@ -58,6 +58,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Tune Live Z offset, nozzle/bed temperatures, and Auto standby directly from the web dashboard’s active print view using Rune-matched in-place modals without switching tabs.
 - Auto-refresh the web dashboard’s Files and Print history views live over WebSocket (`files_revision` and print state updates) and on window focus, removing the manual Refresh buttons.
 - Automatically pre-select Inner bed or Whole bed on the Rune touchscreen from first-layer contact when selecting a G-code file, while preserving manual overrides.
 - Add hold-and-swipe selection (preview while dragging, commit on release) to the web dashboard’s Step/Hold, jog step, hold speed, Live Z step, and Enclosure light selectors.
