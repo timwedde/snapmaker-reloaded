@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { basename, duration, type Details, type Panel, type Status } from './api'
+  import { displayName, duration, type Details, type Panel, type Status } from './api'
   import HoldKey from './HoldKey.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -93,7 +93,7 @@
               {:else}<Icon name="layers" size={27}/>{/if}
             </div>
             <div>
-              <h3 title={job.filename}>{basename(job.filename)}</h3>
+              <h3 title={displayName(job.filename)}>{displayName(job.filename)}</h3>
               <span class="date">{new Date(job.start_time*1000).toLocaleString([], {month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit'})} · {job.usb?'USB':'Local'}</span>
             </div>
           </div>
@@ -130,7 +130,7 @@
 </section>
 {#if selected}
   <Modal title="Reprint file?" locked={starting} close={() => {selected=undefined;error=''}}>
-    <strong class="name">{selected.filename}</strong>
+    <strong class="name">{displayName(selected.filename)}</strong>
     <p>Make sure the bed is clear and the correct filament is loaded. Heating will start automatically.</p>
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
     <HoldKey

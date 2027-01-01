@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { basename, bytes, type Entry, type Folder, type Panel, type Status } from './api'
+  import { bytes, displayName, type Entry, type Folder, type Panel, type Status } from './api'
   import Icon from './Icon.svelte'
   import FileDialog from './FileDialog.svelte'
   import Thumbnail from './Thumbnail.svelte'
@@ -61,7 +61,7 @@
         progress = 0
         notice = (queue.length>1 ? (i+1)+'/'+queue.length+' · ' : '') + file.name
         const saved = await panel.upload(file, folder, p => progress=p)
-        notice = queue.length===1 ? 'Uploaded '+basename(saved) : (i+1)+' files uploaded'
+        notice = queue.length===1 ? 'Uploaded '+displayName(saved) : (i+1)+' files uploaded'
       }
     } catch (error) {
       failure = error instanceof Error ? error.message : 'Upload failed'
@@ -128,9 +128,9 @@
       </button>
     {/each}
     {#each files as file (path(file.filename)+'-'+file.modified)}
-      <button class="tile" disabled={busy} title={file.filename} onclick={() => {selected=file;issue=notice=''}}>
+      <button class="tile" disabled={busy} title={displayName(file.filename)} onclick={() => {selected=file;issue=notice=''}}>
         <div class="preview"><Thumbnail {panel} path={path(file.filename)} size={38}/></div>
-        <span class="tile-name">{file.filename}</span>
+        <span class="tile-name">{displayName(file.filename)}</span>
         <span class="label row spread">{bytes(file.size)}<span>{new Date(file.modified*1000).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></span>
       </button>
     {/each}

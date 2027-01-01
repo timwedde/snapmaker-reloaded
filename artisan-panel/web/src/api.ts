@@ -42,6 +42,7 @@ const objects: Record<keyof Status, null> = {
 }
 
 export const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+export const displayName = (path: string) => basename(path).replace(/\.(gcode|gco)$/i, '')
 export function duration(seconds: number | null) {
   if (seconds == null || !Number.isFinite(seconds)) return '—'
   const minutes = Math.floor(seconds / 60)

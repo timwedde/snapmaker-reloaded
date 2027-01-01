@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { basename, type Panel, type Status } from './api'
+  import { displayName, type Panel, type Status } from './api'
   import HoldKey from './HoldKey.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -196,7 +196,7 @@
 <div class="move stack">
   {#if active}
     <div class="job row spread">
-      <strong>{basename(status.print_stats.filename)}</strong>
+      <strong>{displayName(status.print_stats.filename)}</strong>
       <button type="button" class="compact" onclick={openFiles}>
         Files <Icon name="arrow" size={16}/>
       </button>

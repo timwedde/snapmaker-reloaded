@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { basename, duration, type Panel, type Status } from './api'
+  import { displayName, duration, type Panel, type Status } from './api'
   import HoldKey from './HoldKey.svelte'
   import Icon from './Icon.svelte'
   import Printer from './Printer.svelte'
@@ -51,7 +51,7 @@
         </div>
         <div class="stack">
           {#if job.filename}
-            <h2 title={job.filename}>{basename(job.filename)}</h2>
+            <h2 title={displayName(job.filename)}>{displayName(job.filename)}</h2>
             <strong class="percent">{Math.floor(progress*100)}<small>%</small></strong>
             <div class="times">
               <div><span class="label muted">Elapsed</span><strong>{duration(job.print_duration)}</strong></div>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { bytes, duration, type Details, type Entry, type Panel, type Status } from './api'
+  import { bytes, displayName, duration, type Details, type Entry, type Panel, type Status } from './api'
   import HoldKey from './HoldKey.svelte'
   import Modal from './Modal.svelte'
   import Thumbnail from './Thumbnail.svelte'
@@ -47,7 +47,7 @@
     busy = 'delete'
     try {
       await panel.request('/server/files/gcodes/' + file.split('/').map(encodeURIComponent).join('/'), 'DELETE')
-      updated('Deleted '+entry.filename)
+      updated('Deleted '+displayName(entry.filename))
     } catch (e) {
       error = e instanceof Error ? e.message : 'Request failed'
     } finally { busy = '' }
@@ -76,7 +76,7 @@
       </div>
       <div class="oled-rule" aria-hidden="true"></div>
       <div class="preview"><Thumbnail {panel} path={file} size={64}/></div>
-      <strong class="oled-name">{entry.filename}</strong>
+      <strong class="oled-name">{displayName(entry.filename)}</strong>
       {#if meta}
         <div class="oled-rule" aria-hidden="true"></div>
         <dl class="metrics">
@@ -130,7 +130,7 @@
       </div>
     </div>
   {:else}
-    <strong class="name">{entry.filename}</strong>
+    <strong class="name">{displayName(entry.filename)}</strong>
     {#if !connected || error}<p class="notice" role="alert">{connected ? error : 'Printer disconnected'}</p>{/if}
     <form class="stack" onsubmit={e => {e.preventDefault(); void rename()}}>
       <div>
