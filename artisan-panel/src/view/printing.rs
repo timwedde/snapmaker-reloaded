@@ -19,6 +19,40 @@ fn time(seconds: u32) -> String {
     }
 }
 
+#[allow(unsafe_code)]
+fn finish_time(remaining_secs: u32) -> Option<String> {
+    use std::time::UNIX_EPOCH;
+    let now = SystemTime::now();
+    let now_secs = now.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    // Skip if the device clock is unsynced (before 2024-01-01 UTC).
+    if now_secs < 1_704_067_200 {
+        return None;
+    }
+    let finish_secs = now
+        .checked_add(Duration::from_secs(u64::from(remaining_secs)))?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let now_t = now_secs as libc::time_t;
+    let fin_t = finish_secs as libc::time_t;
+    let mut now_tm: libc::tm = unsafe { std::mem::zeroed() };
+    let mut fin_tm: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe {
+        if libc::localtime_r(&now_t, &mut now_tm).is_null()
+            || libc::localtime_r(&fin_t, &mut fin_tm).is_null()
+        {
+            return None;
+        }
+    }
+    if now_tm.tm_year == fin_tm.tm_year && now_tm.tm_yday == fin_tm.tm_yday {
+        Some(format!("{:02}:{:02}", fin_tm.tm_hour, fin_tm.tm_min))
+    } else {
+        const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        let day = DAYS.get(fin_tm.tm_wday as usize).copied().unwrap_or("");
+        Some(format!("{day} {:02}:{:02}", fin_tm.tm_hour, fin_tm.tm_min))
+    }
+}
+
 fn format_size(bytes: u64) -> String {
     if bytes >= 1024 * 1024 {
         format!("{:.1} MB", bytes as f64 / (1024. * 1024.))
@@ -829,12 +863,18 @@ pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
     let active = ready && matches!(phase, Printing | Paused);
     let accent = if paused { BLUE } else { ORANGE };
 
-    let rem_text = s
+    let rem_secs = s
         .info
         .as_ref()
         .and_then(|i| i.seconds)
-        .map(|sec| format!("{} left", time((sec as f32 * (1. - st.progress)) as u32)))
+        .map(|sec| (sec as f32 * (1. - st.progress)) as u32);
+    let rem_text = rem_secs
+        .map(|sec| format!("{} left", time(sec)))
         .unwrap_or_else(|| "—".into());
+    let elapsed_text = match rem_secs.filter(|_| !paused).and_then(finish_time) {
+        Some(done) => format!("Elapsed {} · Done {done}", time(st.elapsed)),
+        None => format!("Elapsed {}", time(st.elapsed)),
+    };
 
     let bar_w = FULL_W - 480. - 76.;
     let m_w = (bar_w - 36.) / 4.;
@@ -880,12 +920,7 @@ pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
                         .pb(10.)
                         .gap(4.)
                         .child(mono(rem_text, 24., 700., t.oled_ink))
-                        .child(mono(
-                            format!("Elapsed {}", time(st.elapsed)),
-                            15.,
-                            600.,
-                            t.oled_dim,
-                        )),
+                        .child(mono(elapsed_text, 15., 600., t.oled_dim)),
                 ),
         )
         .child(
