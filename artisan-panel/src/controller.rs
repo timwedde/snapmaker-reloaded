@@ -147,9 +147,17 @@ fn connect<'a>(
     s.lights = s.inventory()?;
     s.status.has_light = !s.lights.is_empty();
     // A non-versioned or non-empty report can never authorize machine controls.
-    if let Err(e) = s.verify_faults() {
-        s.status.read_only = true;
-        s.status.error = Some(e);
+    let inv = s.request(4, 2, &[0xf1])?;
+    match crate::faults::describe_inventory(&inv) {
+        Ok(None) => {}
+        Ok(Some(msg)) => {
+            s.status.read_only = true;
+            s.status.error = Some(msg);
+        }
+        Err(()) => {
+            s.status.read_only = true;
+            s.status.error = Some("Unverified controller fault inventory".into());
+        }
     }
     s.poll()?;
     s.require_state(0)?;
