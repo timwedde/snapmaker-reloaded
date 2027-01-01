@@ -863,11 +863,11 @@ pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
     let active = ready && matches!(phase, Printing | Paused);
     let accent = if paused { BLUE } else { ORANGE };
 
-    let rem_secs = s
-        .info
-        .as_ref()
-        .and_then(|i| i.seconds)
-        .map(|sec| (sec as f32 * (1. - st.progress)) as u32);
+    let rem_secs = crate::machine::remaining_seconds(
+        s.info.as_ref().and_then(|i| i.seconds),
+        st.elapsed,
+        st.progress,
+    );
     let rem_text = rem_secs
         .map(|sec| format!("{} left", time(sec)))
         .unwrap_or_else(|| "—".into());

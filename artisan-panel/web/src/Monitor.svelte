@@ -23,9 +23,8 @@
   const tool = $derived(status.toolhead.extruder === 'extruder1' ? 1 : 0)
   const offset = $derived(machine.z_offsets[tool] ?? 0)
   const progress = $derived(Math.min(1, Math.max(0, status.virtual_sdcard.progress)))
-  const total = $derived(machine.estimated_time || (progress > .01 ? job.print_duration/progress : null))
-  const remaining = $derived(total ? Math.max(0, total - job.print_duration) : null)
-  const finish = $derived(remaining ? new Date(Date.now()+remaining*1000) : null)
+  const remaining = $derived(machine.remaining_time ?? null)
+  const finish = $derived(remaining != null ? new Date(Date.now() + remaining * 1000) : null)
   const unavailable = $derived(status.webhooks.state !== 'ready')
   const phase: Record<string,string> = { paused: 'Paused', printing: 'Printing', complete:'Complete', cancelled:'Stopped', error:'Print failed' }
   const enabled = $derived(connected && !busy && !machine.busy)

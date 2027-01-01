@@ -97,6 +97,9 @@ pub fn read(snapshot: &Snapshot, selection: &Selection) -> Value {
                 "whole_bed":s.whole,"outer_bed_temperature":s.outer_bed,
                 "auto_standby":snapshot.auto_standby,"z_offsets":s.offsets,
                 "usb":snapshot.usb,"estimated_time":snapshot.estimated_time,
+                "remaining_time":matches!(print_state, "printing" | "paused")
+                    .then(|| crate::machine::remaining_seconds(snapshot.estimated_time, s.elapsed, s.progress))
+                    .flatten(),
                 "brightness":s.brightness,"busy":s.busy,"read_only":s.read_only,
                 "machine_name":snapshot.name,"panel_dark":snapshot.dark,
                 "jog_speed":snapshot.jog_speed,"idle_minutes":snapshot.idle_minutes,

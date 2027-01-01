@@ -7,6 +7,7 @@ export type Status = {
   artisan: {
     usb: boolean
     estimated_time: number | null
+    remaining_time?: number | null
     whole_bed: boolean
     busy: boolean
     phase: string

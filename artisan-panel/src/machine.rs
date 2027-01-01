@@ -122,6 +122,26 @@ impl Status {
     }
 }
 
+pub fn remaining_seconds(estimated: Option<u32>, elapsed: u32, progress: f32) -> Option<u32> {
+    let p = progress.clamp(0., 1.);
+    match estimated {
+        Some(est) => {
+            let slicer = f64::from(est.saturating_sub(elapsed));
+            if p < 0.02 || elapsed < 60 {
+                return Some(slicer.round() as u32);
+            }
+            let pace = f64::from(elapsed) * f64::from(1. - p) / f64::from(p);
+            let blended = slicer * f64::from(1. - p) + pace * f64::from(p);
+            Some(blended.max(0.).round() as u32)
+        }
+        None if p > 0.01 && elapsed > 0 => {
+            let pace = f64::from(elapsed) * f64::from(1. - p) / f64::from(p);
+            Some(pace.max(0.).round() as u32)
+        }
+        None => None,
+    }
+}
+
 #[derive(Debug)]
 pub enum Command {
     #[cfg(feature = "machine")]
