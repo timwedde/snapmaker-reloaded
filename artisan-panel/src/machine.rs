@@ -157,7 +157,7 @@ pub enum Command {
     Light(u8),
     Home,
     #[cfg(feature = "machine")]
-    HoldJog(std::sync::mpsc::Receiver<(std::time::Instant, u8, u16)>),
+    HoldJog(std::sync::mpsc::Receiver<(std::time::Instant, u8, u16, u16)>),
     Jog {
         expires: std::time::Instant,
         delta: [f32; 3],

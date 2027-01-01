@@ -10,7 +10,7 @@ pub(super) struct Continuous {
     remote_percent: Option<u16>,
     remote_seen: Instant,
     #[cfg(feature = "machine")]
-    updates: mpsc::Sender<(Instant, u8, u16)>,
+    updates: mpsc::Sender<(Instant, u8, u16, u16)>,
 }
 
 fn button(axis: usize, sign: f32) -> usize {
@@ -27,6 +27,7 @@ impl Continuous {
         )
     }
 
+    #[cfg(not(feature = "machine"))]
     fn direction(&self) -> [f32; 3] {
         std::array::from_fn(|i| {
             if self.fingers[2 * i].is_some() {
@@ -200,18 +201,26 @@ impl State {
             tx.wake_after(RENEW - elapsed);
             return false;
         }
-        let dir = c.direction();
+        let mask = c.mask();
         let pct = c
             .remote_percent
             .map(u32::from)
             .unwrap_or(HOLD_PERCENT[self.hold_speed]);
-        let feed =
-            (u32::from(crate::machine::jog_speed(dir, self.jog_speed)) * 60 * pct / 100) as u16;
+        let xy_feed = if mask & 0b001111 != 0 {
+            (u32::from(self.jog_speed[0]) * 60 * pct / 100) as u16
+        } else {
+            0
+        };
+        let z_feed = if mask & 0b110000 != 0 {
+            (u32::from(self.jog_speed[1]) * 60 * pct / 100) as u16
+        } else {
+            0
+        };
         c.last = Instant::now();
         tx.wake_after(RENEW);
         #[cfg(feature = "machine")]
         {
-            if c.updates.send((c.last, c.mask(), feed)).is_err() {
+            if c.updates.send((c.last, mask, xy_feed, z_feed)).is_err() {
                 self.release_continuous();
                 return true;
             }
@@ -219,12 +228,16 @@ impl State {
         }
         #[cfg(not(feature = "machine"))]
         {
-            let travel = elapsed.as_secs_f32() * f32::from(feed)
-                / 60.
-                / (c.mask().count_ones() as f32).sqrt();
+            let dir = c.direction();
+            let dt = elapsed.as_secs_f32();
+            let speeds = [
+                f32::from(xy_feed) / 60.,
+                f32::from(xy_feed) / 60.,
+                f32::from(z_feed) / 60.,
+            ];
             if let Some(xyz) = &mut self.status.xyz {
                 const LIMITS: [(f32, f32); 3] = [(-31.6, 375.4), (-2.6, 404.4), (0., 420.)];
-                let target = std::array::from_fn(|i| xyz[i] + dir[i] * travel);
+                let target = std::array::from_fn(|i| xyz[i] + dir[i] * speeds[i] * dt);
                 if target
                     .iter()
                     .zip(LIMITS)

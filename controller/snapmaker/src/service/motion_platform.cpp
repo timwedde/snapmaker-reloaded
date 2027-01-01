@@ -331,7 +331,7 @@ namespace {
   // The motion task owns the planner. The normal HMI task can only renew or
   // close this session, never start a move on its own.
   struct HoldJog {
-    uint16_t token, feed;
+    uint16_t token, xy_feed, z_feed;
     uint8_t mask;
     uint32_t peer;
     uint8_t channel;
@@ -344,19 +344,22 @@ namespace {
 
   constexpr float hold_segment_ms = 16.0f;
 
-  uint8_t hold_depth(uint8_t axes, float speed) {
+  uint8_t hold_depth(uint8_t axes, float xy_speed, float z_speed) {
     // shaped_loop commits blocks up to the shaper horizon. Once committed,
     // a braking block cannot be extended by the next jog segment.
-    float accel = planner.settings.travel_acceleration;
-    for (uint8_t i = 0; i < 3; ++i)
-      if (axes & (1U << i))
-        accel = fminf(accel, planner.settings.max_acceleration_mm_per_s2[i]);
+    // Stopping distance v²/(2a) expressed as milliseconds at cruise speed.
+    float brake_ms = 0.0f;
+    for (uint8_t i = 0; i < 3; ++i) {
+      if (!(axes & (1U << i))) continue;
+      const float v = (i == 2) ? z_speed : xy_speed;
+      const float a = fminf(planner.settings.travel_acceleration,
+                            planner.settings.max_acceleration_mm_per_s2[i]);
+      brake_ms = fmaxf(brake_ms, 500.0f * v / fmaxf(a, 1.0f));
+    }
 
     // The shaped output ends right_delta before the last input. Keep one
     // executing block, a full shaper window and a still-editable braking tail.
-    // Stopping distance v²/(2a) expressed as milliseconds at cruise speed.
     const float lead_ms = SHAPED_WAITING_MIN_TIME + 2 * axisManager.shaped_right_delta;
-    const float brake_ms = 500.0f * speed / fmaxf(accel, 1.0f);
     const float depth = 1 + ceilf(lead_ms / hold_segment_ms) + ceilf(brake_ms / hold_segment_ms);
     return uint8_t(fminf(depth, 9.0f));
   }
@@ -367,15 +370,29 @@ namespace {
     taskEXIT_CRITICAL();
   }
 
-  // 01:39: begin sequence (LE16), direction bits (+X,-X,+Y,-Y,+Z,-Z), mm/min (LE16).
+  // 01:39: begin sequence (LE16), direction bits (+X,-X,+Y,-Y,+Z,-Z),
+  // xy mm/min (LE16), optional z mm/min (LE16).
   err_code_t hold_update(void *, sacp_hmi_message_t *msg) {
-    if (msg->length != 5)
+    if (msg->length != 5 && msg->length != 7)
       return host_hmi.send_ack(msg, E_PARAM);
     const uint16_t token = msg->data[0] | (msg->data[1] << 8);
     const uint8_t mask = msg->data[2];
-    const uint16_t feed = msg->data[3] | (msg->data[4] << 8);
+    uint16_t xy_feed = msg->data[3] | (msg->data[4] << 8);
+    uint16_t z_feed;
+    if (msg->length == 7) {
+      z_feed = msg->data[5] | (msg->data[6] << 8);
+    } else {
+      const uint16_t feed = xy_feed;
+      xy_feed = (mask & 0x0F) ? feed : 0;
+      z_feed = (mask & 0x30) ? feed : 0;
+    }
+    const bool xy_active = (mask & 0x0F) != 0;
+    const bool z_active = (mask & 0x30) != 0;
+    const bool xy_ok = xy_active ? (xy_feed >= 120 && xy_feed <= 200 * 60) : (xy_feed == 0);
+    const bool z_ok = z_active ? (z_feed >= 120 && z_feed <= 40 * 60) : (z_feed == 0);
     const bool valid = !(mask & 0xC0) && !(mask & (mask >> 1) & 0x15)
-      && (mask ? feed >= 120 && feed <= ((mask & 0x30) ? 40 : 200) * 60 : !feed);
+      && (msg->length == 7 ? (xy_ok && z_ok)
+                           : (mask ? (xy_ok && z_ok && (!z_active || xy_feed <= 40 * 60)) : (!xy_feed && !z_feed)));
     taskENTER_CRITICAL();
     const uint32_t now = millis();
     const bool accepted = hold_jog.live(now) && token == hold_jog.token
@@ -383,7 +400,8 @@ namespace {
     if (accepted) {
       hold_jog.open = valid && mask;
       hold_jog.mask = mask;
-      hold_jog.feed = feed;
+      hold_jog.xy_feed = xy_feed;
+      hold_jog.z_feed = z_feed;
       hold_jog.renewed = now;
     }
     taskEXIT_CRITICAL();
@@ -403,7 +421,7 @@ namespace {
 
     // Arm without moving. No motion until a fresh contact update echoes the token.
     taskENTER_CRITICAL();
-    hold_jog = {uint16_t(msg->seq), 0, 0, msg->peer, msg->ch, millis(), true};
+    hold_jog = {uint16_t(msg->seq), 0, 0, 0, msg->peer, msg->ch, millis(), true};
     taskEXIT_CRITICAL();
     msg->data[0] = E_SUCCESS;
     msg->data[1] = msg->seq;
@@ -422,22 +440,29 @@ namespace {
 
       // Feed short contiguous lines with enough lookahead for acceleration.
       // On release the finite tail already has a planned deceleration to rest.
-      const float speed = jog.feed / 60.0f;
+      const float xy_speed = jog.xy_feed / 60.0f;
+      const float z_speed = jog.z_feed / 60.0f;
       const uint8_t axes = (jog.mask & 3 ? 1 : 0) | (jog.mask & 12 ? 2 : 0) | (jog.mask & 48 ? 4 : 0);
-      if (!axes || planner.movesplanned() >= hold_depth(axes, speed) || !planner.moves_free()) {
+      if (!axes || planner.movesplanned() >= hold_depth(axes, xy_speed, z_speed) || !planner.moves_free()) {
         idle();
         vTaskDelay(1);
         continue;
       }
 
-      const int count = !!(axes & 1) + !!(axes & 2) + !!(axes & 4);
-      // Keep at least eight steps on the highest-resolution moving axis
-      // (Z: 400 steps/mm, XY: 80) without queuing 50 ms chunks at 2 mm/s.
-      const float step = fmaxf((axes & 4) ? 0.02f : 0.1f, speed * (hold_segment_ms / 1000.0f) / sqrtf(count));
+      const float vx = (axes & 1) ? xy_speed : 0.0f;
+      const float vy = (axes & 2) ? xy_speed : 0.0f;
+      const float vz = (axes & 4) ? z_speed : 0.0f;
+      const float speed = sqrtf(vx * vx + vy * vy + vz * vz);
+      // Keep at least eight steps on each active axis
+      // (Z: 400 steps/mm -> 0.02 mm, XY: 80 -> 0.1 mm) without queuing long chunks.
+      float dt = hold_segment_ms / 1000.0f;
+      if (axes & 3) dt = fmaxf(dt, 0.1f / fmaxf(xy_speed, 1.0f));
+      if (axes & 4) dt = fmaxf(dt, 0.02f / fmaxf(z_speed, 1.0f));
+      const float axis_step[3] = { vx * dt, vy * dt, vz * dt };
       xyze_pos_t target = current_position;
       for (uint8_t i = 0; i < 3; ++i) {
         const int dir = (jog.mask >> (2 * i)) & 3;
-        target[i] += dir == 1 ? step : dir == 2 ? -step : 0;
+        target[i] += dir == 1 ? axis_step[i] : dir == 2 ? -axis_step[i] : 0;
       }
       const xyze_pos_t requested = target;
       apply_motion_limits(target);

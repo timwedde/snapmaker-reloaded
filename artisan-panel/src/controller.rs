@@ -535,7 +535,7 @@ impl Session<'_> {
         Ok(xyz)
     }
 
-    fn hold_jog(&mut self, updates: Receiver<(Instant, u8, u16)>) -> Result<(), String> {
+    fn hold_jog(&mut self, updates: Receiver<(Instant, u8, u16, u16)>) -> Result<(), String> {
         self.jog_position()?;
         let arm = self.request(1, 0x38, &[])?;
         let &[0, lo, hi] = arm.as_slice() else {
@@ -561,7 +561,7 @@ impl Session<'_> {
                     Err(TryRecvError::Disconnected) => stop = true,
                 }
             }
-            if let Some((at, _, _)) = latest {
+            if let Some((at, _, _, _)) = latest {
                 last_input = at;
             }
             stop |= last_input.elapsed() >= Duration::from_millis(90);
@@ -569,9 +569,11 @@ impl Session<'_> {
                 self.receive(Duration::from_millis(3))?;
                 continue;
             }
-            let (_, mask, feed) = latest.filter(|_| !stop).unwrap_or((last_input, 0, 0));
-            let [a, b] = feed.to_le_bytes();
-            let reply = self.request(1, 0x39, &[lo, hi, mask, a, b])?;
+            let (_, mask, xy_feed, z_feed) =
+                latest.filter(|_| !stop).unwrap_or((last_input, 0, 0, 0));
+            let [xa, xb] = xy_feed.to_le_bytes();
+            let [za, zb] = z_feed.to_le_bytes();
+            let reply = self.request(1, 0x39, &[lo, hi, mask, xa, xb, za, zb])?;
             // E_INVALID_STATE also occurs when we reach an edge during an update.
             if reply == [13] {
                 break;
