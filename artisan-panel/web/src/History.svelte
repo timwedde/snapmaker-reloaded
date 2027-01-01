@@ -108,15 +108,19 @@
           <dl>
             <div><dt>Actual</dt><dd>{duration(job.status==='in_progress' ? status.print_stats.print_duration : job.print_duration)}</dd></div>
             <div><dt>Estimate</dt><dd>{duration(job.metadata.estimated_time)}</dd></div>
-            <div><dt>Filament est.</dt><dd>{job.metadata.filament_weight_total != null ? job.metadata.filament_weight_total.toFixed(1)+' g' : '—'}</dd>
-              {#if job.metadata.filament_type}<span class="date">{job.metadata.filament_type}</span>{/if}
+            <div>
+              <dt>Filament est.</dt>
+              <dd class="filament-val">
+                <span>{job.metadata.filament_weight_total != null ? job.metadata.filament_weight_total.toFixed(1)+' g' : '—'}</span>
+                {#if job.metadata.filament_type}<span class="mat">{job.metadata.filament_type}</span>{/if}
+              </dd>
             </div>
           </dl>
           <div class="action">
             {#if job.can_reprint}
-              <button disabled={!ready || loading} onclick={() => {error='';selected=job}}><Icon name="refresh" size={17}/>Reprint</button>
+              <button class="compact" disabled={!ready || loading} onclick={() => {error='';selected=job}}><Icon name="refresh" size={16}/>Reprint</button>
             {:else if job.status==='in_progress'}
-              <button onclick={dashboard}>View print</button>
+              <button class="compact" onclick={dashboard}>View print</button>
             {:else}
               <span class="date">{job.usb ? 'USB on printer' : 'File unavailable'}</span>
             {/if}
@@ -163,9 +167,11 @@
   .name{overflow-wrap:anywhere}
   dl{display:grid;grid-template-columns:repeat(3,1fr);margin:0;gap:8px;align-self:start;padding-top:6px}
   dd{margin:4px 0 0;font:700 15px var(--mono);letter-spacing:-.045em}
+  .filament-val{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap}
+  .mat{font:600 12px/1 var(--sans);color:var(--dim);letter-spacing:0}
   .preview{width:80px;height:66px;background:var(--tile-thumb);border-radius:10px;padding:5px;flex-shrink:0;display:grid;place-items:center;color:var(--orange)}
   .action{text-align:center}
-  .action button{width:100%;padding-inline:6px}
+  .action button{width:100%;padding-inline:10px}
   .outcome{font-size:14px;color:#b83407}
   .completed{color:#0a7d50}
   .error,.interrupted{color:var(--red)}
@@ -175,12 +181,17 @@
     .outcome{text-align:center}
     dl{padding:0}
   }
-  @media(max-width:520px){
-    article{grid-template-columns:1fr auto;gap:14px 6px;padding:14px}
-    .file,dl{grid-column:span 2}
-    .outcome{text-align:left}
-    .action button{padding-inline:15px}
-    .preview{width:68px;height:56px}
-    dd{font-size:14px}
+  @media(max-width:540px){
+    article{grid-template-columns:1fr auto;gap:9px 10px;padding:11px 12px}
+    .file{grid-column:span 2;gap:10px}
+    dl{grid-column:span 2;order:2;gap:6px}
+    .outcome{order:3;text-align:left;font-size:13px}
+    .action{order:4;text-align:right}
+    .action button{width:auto;min-height:36px;padding:6px 12px;font-size:13px;border-radius:10px}
+    .preview{width:50px;height:42px;border-radius:8px;padding:4px}
+    h3{font-size:15px;margin:0 0 2px}
+    .date,dt{font-size:12px}
+    dd{margin-top:2px;font-size:13px}
+    .mat{font-size:11px}
   }
 </style>
