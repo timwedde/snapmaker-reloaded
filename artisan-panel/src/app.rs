@@ -48,6 +48,7 @@ pub enum HoldAction {
     ClearOsk,
     ForgetWifi,
     RotateKey,
+    RestartController,
 }
 
 const HOLD_DURATION: Duration = Duration::from_millis(550);
@@ -527,6 +528,7 @@ pub struct State {
     pub preview: Pixels,
     pub ratio: Option<f32>,
     pub error: Option<String>,
+    dismissed_error: Option<String>,
     writes: mpsc::Sender<Write>,
     written: Receiver<Written>,
     changing_files: bool,
@@ -753,6 +755,7 @@ impl State {
             preview: Pixels::new(),
             ratio: None,
             error: None,
+            dismissed_error: None,
             writes,
             written,
             changing_files: false,
@@ -1187,7 +1190,8 @@ impl State {
                 | HoldAction::PausePrint
                 | HoldAction::StopPrint
                 | HoldAction::CalibrateZ
-                | HoldAction::Standby,
+                | HoldAction::Standby
+                | HoldAction::RestartController,
                 _,
                 phase,
             )) => Some(phase),
@@ -1274,6 +1278,12 @@ impl State {
                     osk.value.clear();
                 }
             }
+            HoldAction::RestartController => {
+                if self.status.connected {
+                    self.dismissed_error = None;
+                    self.send(Command::RestartController);
+                }
+            }
         }
     }
     fn set_info(&mut self, Preview { info, image }: Preview) {
@@ -1313,12 +1323,24 @@ impl State {
         }
     }
 
+    pub fn visible_error(&self) -> Option<&str> {
+        if let Some(e) = self.error.as_deref() {
+            return Some(e);
+        }
+        let e = self.status.error.as_deref()?;
+        if self.dismissed_error.as_deref() == Some(e) {
+            None
+        } else {
+            Some(e)
+        }
+    }
+
     pub fn dismiss(&mut self) {
         if self.pair_request.is_some() {
             self.respond_pair(false);
             return;
         }
-        if self.print_options && self.status.error.is_none() && self.error.is_none() && self.modal.is_none() {
+        if self.print_options && self.visible_error().is_none() && self.modal.is_none() {
             self.print_options = false;
             self.standby_preview = None;
             return;
@@ -1330,18 +1352,16 @@ impl State {
         if self.error.take().is_some() {
             return;
         }
-        if self.status.error.is_some() {
-            self.status.error = None;
-            #[cfg(feature = "machine")]
-            {
-                self.updates.lock().unwrap().error = None;
+        if let Some(err) = self.status.error.clone() {
+            if self.dismissed_error.as_deref() != Some(err.as_str()) {
+                self.dismissed_error = Some(err);
+                if self.status.connected && !self.status.busy {
+                    self.send(Command::ClearError)
+                }
+                return;
             }
-            if self.status.connected && !self.status.busy {
-                self.send(Command::ClearError)
-            }
-        } else {
-            self.modal = None
         }
+        self.modal = None;
     }
     fn jog_ready_for(&self, remote: bool) -> bool {
         let st = &self.status;
@@ -1782,10 +1802,15 @@ impl State {
         {
             self.modal = None;
         }
-        // Stop is also available inside the error dialog.
-        let error = self.error.is_some() || self.status.error.is_some();
+        if self.status.error.is_none() {
+            self.dismissed_error = None;
+        }
+        // Stop and RestartController are also available inside the error dialog.
+        let error = self.visible_error().is_some();
         if !self.status.connected
-            || (error && !self.hold_completed(HoldAction::StopPrint))
+            || (error
+                && !self.hold_completed(HoldAction::StopPrint)
+                && !self.hold_completed(HoldAction::RestartController))
             || (self.status.phase == Phase::Failed && previous != Phase::Failed)
         {
             dirty |= self.completed_hold.take().is_some();

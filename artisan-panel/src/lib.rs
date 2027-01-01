@@ -8,6 +8,7 @@ mod boot_video;
 mod calibration;
 #[cfg(feature = "machine")]
 mod controller;
+mod faults;
 #[cfg(feature = "machine")]
 mod firmware;
 #[cfg(feature = "machine")]

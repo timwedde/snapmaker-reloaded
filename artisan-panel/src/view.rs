@@ -287,12 +287,12 @@ pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + '
         .on_press(move |s: &mut State, tx: &mut Tx| {
             let before = (
                 s.osk.is_some(),
-                s.modal.is_some() || s.error.is_some() || s.status.error.is_some(),
+                s.modal.is_some() || s.visible_error().is_some(),
             );
             action(s);
             let after = (
                 s.osk.is_some(),
-                s.modal.is_some() || s.error.is_some() || s.status.error.is_some(),
+                s.modal.is_some() || s.visible_error().is_some(),
             );
             if !cfg!(target_os = "android") && before != after {
                 tx.motion_curve(TE_OVERLAY_CURVE);
@@ -663,10 +663,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     root = root.child(body);
 
-    if matches!(phase, Phase::Standby | Phase::Waking)
-        && s.error.is_none()
-        && s.status.error.is_none()
-    {
+    if matches!(phase, Phase::Standby | Phase::Waking) && s.visible_error().is_none() {
         return root;
     }
     if let Some(osk) = keyboard::keyboard(s, t) {

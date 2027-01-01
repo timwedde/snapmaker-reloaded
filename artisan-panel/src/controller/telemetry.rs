@@ -177,17 +177,30 @@ impl Session<'_> {
         self.verify_faults()
     }
 
-    pub(super) fn clear_inventory(&mut self) -> Result<bool, String> {
-        Ok(self.request(4, 2, &[0xf1])? == [0, 0xf1, 0, 0])
-    }
-
     pub(super) fn verify_faults(&mut self) -> Result<(), String> {
         // A live event during the query takes precedence over the snapshot.
         self.fault = None;
-        if !self.clear_inventory()? {
-            self.fault = Some("Controller fault, ban or unverified inventory".into());
+        let reply = self.request(4, 2, &[0xf1])?;
+        if self.fault.is_none() {
+            match crate::faults::describe_inventory(&reply) {
+                Ok(None) => {}
+                Ok(Some(msg)) => self.fault = Some(msg),
+                Err(()) => self.fault = Some("Unverified controller fault inventory".into()),
+            }
         }
         self.safe()
+    }
+
+    pub(super) fn restart_controller(&mut self) -> Result<(), String> {
+        self.status.phase = Waking;
+        self.status.busy = true;
+        self.status.error = None;
+        self.publish();
+        self.events.clear();
+        // One reboot request only. The announcement precedes actual restart.
+        self.ok(1, 3, &[])?;
+        self.wait(1, 4, Duration::from_secs(3))?;
+        Ok(())
     }
 
     pub(super) fn require_state(&mut self, mode: u8) -> Result<(), String> {

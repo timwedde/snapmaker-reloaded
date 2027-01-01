@@ -17,7 +17,7 @@ pub(super) fn dialog_shell(t: Theme, w: f32) -> El {
 }
 
 pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
-    if let Some(e) = s.error.as_ref().or(s.status.error.as_ref()) {
+    if let Some(e) = s.visible_error() {
         let printing = matches!(
             s.status.phase,
             Phase::Starting
@@ -27,6 +27,7 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                 | Phase::Paused
                 | Phase::Resuming
         );
+        let controller_fault = s.status.error.as_deref() == Some(e);
         let w = 640.;
         let inner = w - 48.;
         let mut msg = dialog_shell(t, w).child(
@@ -53,6 +54,22 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                 96.,
                 KeyStyle::Stop,
                 true,
+            ));
+        } else if (controller_fault || s.hold_completed(HoldAction::RestartController))
+            && s.status.connected
+        {
+            msg = msg.child(hold_key(
+                s,
+                t,
+                "err-restart",
+                HoldAction::RestartController,
+                "HOLD",
+                "Restart controller",
+                None,
+                inner,
+                96.,
+                KeyStyle::Orange,
+                !s.status.busy,
             ));
         }
         return Some(msg.child(label("Tap outside to dismiss", 17., 600., t.dim)));

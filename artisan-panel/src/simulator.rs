@@ -211,7 +211,10 @@ impl Simulation {
                 s.busy = false;
                 self.next = None;
             }
-            ClearError => s.error = None,
+            ClearError | RestartController => {
+                s.error = None;
+                s.read_only = false;
+            }
         }
         Self::update_idle(s);
     }

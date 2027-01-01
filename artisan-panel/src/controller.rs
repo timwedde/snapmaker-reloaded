@@ -147,7 +147,10 @@ fn connect<'a>(
     s.lights = s.inventory()?;
     s.status.has_light = !s.lights.is_empty();
     // A non-versioned or non-empty report can never authorize machine controls.
-    s.status.read_only = !s.clear_inventory()?;
+    if let Err(e) = s.verify_faults() {
+        s.status.read_only = true;
+        s.status.error = Some(e);
+    }
     s.poll()?;
     s.require_state(0)?;
     s.status.firmware = crate::flash::product(&s.request(1, 0x21, &[])?).map(|p| p.version);
@@ -247,6 +250,12 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
                 Ok(())
             }
             Command::ClearError => s.execute(command),
+            Command::RestartController if s.job.is_none() => {
+                match s.restart_controller() {
+                    Ok(()) => return Ok(SessionEnd::Wake),
+                    Err(e) => Err(e),
+                }
+            }
             _ if reply.is_some() && s.status.error.is_some() && !matches!(command, Command::Stop) => {
                 Err(s.status.error.clone().unwrap())
             }
@@ -350,14 +359,19 @@ impl Session<'_> {
             (true, 0xa0, 0xa1) if self.probe_seq == Some(f.seq) => self.enqueue(f)?,
             (true, _, _) => return Ok(Some(f)),
             (false, 0xac, 2) => self.pull(&f)?,
-            (false, 4, 0 | 1) => {
+            (false, 4, 0) => {
                 self.link.ack(&f, &[0])?;
-                self.fault = Some(format!(
-                    "Controller fault inventory changed ({:02x?})",
-                    f.data
-                ));
+                self.fault = Some(crate::faults::describe_raised(&f.data));
                 self.status.error = self.fault.clone();
                 self.publish();
+            }
+            (false, 4, 1) => {
+                self.link.ack(&f, &[0])?;
+                if crate::faults::cleared_has_no_restrictions(&f.data) {
+                    self.fault = None;
+                    self.status.error = None;
+                    self.publish();
+                }
             }
             (false, 0xac, 1 | 0x14..=0x18)
             | (false, 1, 4 | 0x33 | 0x36)
