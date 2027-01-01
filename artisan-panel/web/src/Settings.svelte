@@ -110,7 +110,7 @@
 
   const categories = $derived([
     { label: 'General', sub: machineName, dot: 'var(--orange)' },
-    { label: 'Wi-Fi', sub: machine.wifi_ssid || 'Disconnected', dot: 'var(--blue)' },
+    { label: 'Wi-Fi', sub: machine.wifi_ssid || (connected ? 'Connected' : 'Disconnected'), dot: 'var(--blue)' },
     { label: 'Hardware', sub: `XY ${displayXySpeed} · Z ${displayZSpeed} mm/s`, dot: 'var(--green)' },
     {
       label: 'Standby',
@@ -291,12 +291,12 @@
     {:else if cat === 1}
       <div class="setting-row">
         <div class="meta">
-          <strong>{machine.wifi_ssid || 'Not connected'}</strong>
+          <strong>{machine.wifi_ssid || (connected ? 'Connected' : 'Not connected')}</strong>
           <span class="sub">Connected Wi-Fi network · Manage on touchscreen</span>
         </div>
-        <span class={['label', 'wifi-state', { live: !!machine.wifi_ssid }]}>
-          <i class={{ live: !!machine.wifi_ssid }}></i>
-          {machine.wifi_ssid ? 'CONNECTED' : 'OFFLINE'}
+        <span class={['label', 'wifi-state', { live: !!machine.wifi_ssid || connected }]}>
+          <i class={{ live: !!machine.wifi_ssid || connected }}></i>
+          {machine.wifi_ssid || connected ? 'CONNECTED' : 'OFFLINE'}
         </span>
       </div>
 

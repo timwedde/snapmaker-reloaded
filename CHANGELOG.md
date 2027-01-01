@@ -118,6 +118,8 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
+- Poll Android Wi-Fi status in the background when remote access is enabled so the web dashboard’s Settings → Wi-Fi view shows the connected SSID and IP even before Settings is opened on the touchscreen.
+
 - Correct the web dashboard printer illustration with a square bed and matching tower mounts.
 - Skip the dashboard login form while restoring a browser or Orca session.
 - Sign in automatically with Orca’s saved printer key and prevent duplicate API headers from rejecting dashboard sign-in and uploads.

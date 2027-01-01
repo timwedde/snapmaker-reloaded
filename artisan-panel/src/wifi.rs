@@ -68,6 +68,8 @@ pub struct Wifi {
     pub app: Option<android_activity::AndroidApp>,
     #[cfg(all(feature = "machine", target_os = "android"))]
     visible: Option<usize>,
+    #[cfg(all(feature = "machine", target_os = "android"))]
+    remote_watching: bool,
     #[cfg(any(not(feature = "machine"), target_os = "android"))]
     pub(crate) next: Option<Instant>,
     #[cfg(not(feature = "machine"))]
@@ -139,20 +141,27 @@ impl Wifi {
     }
 
     #[cfg(all(feature = "machine", target_os = "android"))]
-    fn tick(&mut self, visible: Option<usize>, tx: &mut Tx) -> bool {
-        if visible != self.visible {
-            let opening = self.visible.is_none();
+    fn tick(&mut self, visible: Option<usize>, remote: bool, tx: &mut Tx) -> bool {
+        if visible != self.visible || (visible.is_none() && remote != self.remote_watching) {
+            let was_active = self.visible.is_some() || self.remote_watching;
             self.visible = visible;
+            self.remote_watching = visible.is_none() && remote;
             if visible.is_none() {
-                self.exchange(Some(Request::Close));
-                self.next = None;
                 self.status.joining = false;
                 self.status.scanning = false;
-                return false;
-            }
-            if visible == Some(1) {
+                if !remote {
+                    self.exchange(Some(Request::Close));
+                    self.next = None;
+                    return false;
+                }
+                if !was_active {
+                    self.request(Request::Status);
+                } else {
+                    self.next = Some(Instant::now() + Duration::from_secs(15));
+                }
+            } else if visible == Some(1) {
                 self.request(Request::Scan);
-            } else if opening {
+            } else if !was_active {
                 self.request(Request::Status);
             }
         }
@@ -161,9 +170,15 @@ impl Wifi {
             tx.wake_after(wait);
             return false;
         }
-        // Only read the cached Java result while Settings is visible.
+        // Only read the cached Java result while Settings or remote access is active.
         let changed = self.exchange(None);
-        let wait = Duration::from_millis(if visible == Some(1) { 350 } else { 1500 });
+        let wait = if visible == Some(1) {
+            Duration::from_millis(350)
+        } else if visible.is_some() {
+            Duration::from_millis(1500)
+        } else {
+            Duration::from_secs(15)
+        };
         self.next = Some(Instant::now() + wait);
         tx.wake_after(wait);
         changed
@@ -225,7 +240,7 @@ impl Wifi {
     }
 
     #[cfg(not(feature = "machine"))]
-    fn tick(&mut self, _: Option<usize>, tx: &mut Tx) -> bool {
+    fn tick(&mut self, _: Option<usize>, _: bool, tx: &mut Tx) -> bool {
         let Some(at) = self.next else { return false };
         if let Some(wait) = at.checked_duration_since(Instant::now()) {
             tx.wake_after(wait);
@@ -307,7 +322,8 @@ impl State {
                 && self.standby_seconds.is_none())
             .then_some(self.settings_cat);
             let joining = self.wifi.status.joining;
-            let changed = self.wifi.tick(visible, tx);
+            let remote = self.remote_enabled && self.standby_seconds.is_none();
+            let changed = self.wifi.tick(visible, remote, tx);
             if changed && joining && !self.wifi.status.joining && self.modal == Some(Modal::Wifi) {
                 if self.wifi.status.error.is_empty() {
                     self.modal = None;
