@@ -33,7 +33,6 @@
   }
   let webDark = $state(readTheme())
   let key = $state('')
-  let remember = $state(true)
   let pairPrompt = $state<{ id: string; code: string; expiresAt: number } | null>(null)
   let pairStarting = $state(false)
   let pairSecs = $state(60)
@@ -71,7 +70,6 @@
     name = 'Artisan Panel'
     tab = 'Files'
     key = ''
-    remember = true
     message = reason
     notifications.clear()
     notifications.upload = null
@@ -108,8 +106,7 @@
         if (pending) {
           clearTimeout(timer)
           if (!token) try {
-            if (remember || savedKey) localStorage.setItem(storage, credential)
-            else localStorage.removeItem(storage)
+            localStorage.setItem(storage, credential)
           } catch { storageWarning = true }
           key = ''
           restoring = pending = false
@@ -305,13 +302,11 @@
           <strong class="pair-code">{pairPrompt.code}</strong>
           <p class="pair-hint">Tap <b>Approve</b> on the printer touchscreen to connect.</p>
         </div>
-        <label class="row"><input type="checkbox" bind:checked={remember}/> Remember on this browser</label>
         <button type="button" onclick={() => void cancelPairing()}>Cancel</button>
       {:else}
         <h1>Connect to printer</h1>
         <p>Approve this browser on the printer touchscreen to connect.</p>
         {#if message}<p role="alert" class="notice">{message}</p>{/if}
-        <label class="row"><input type="checkbox" bind:checked={remember} disabled={pairStarting || pending}/> Remember on this browser</label>
         <button type="button" class="accent" disabled={pairStarting || pending} onclick={() => void startPairing()}>
           {pairStarting ? 'Requesting…' : pending ? 'Connecting…' : 'Pair on printer'} <Icon name="arrow"/>
         </button>
