@@ -25,14 +25,16 @@
   let pending = $state('')
   let issue = $state('')
   let lightPreview = $state<number | null>(null)
+  let pendingLight = $state<number | null>(null)
 
   const machine = $derived(status.artisan)
   const idle = $derived(machine.phase === 'idle')
   const tuning = $derived(['printing', 'paused'].includes(machine.phase))
   const ready = $derived(connected && !pending && machine.controls_ready && !machine.busy)
   const canAdjust = $derived(ready && (idle || tuning || machine.phase === 'heating'))
+  const showAdjust = $derived(canAdjust || (pendingLight !== null && connected))
   const levels = [20, 40, 60, 80, 100] as const
-  const displayBrightness = $derived(lightPreview ?? machine.brightness)
+  const displayBrightness = $derived(lightPreview ?? pendingLight ?? machine.brightness)
 
   $effect(() => {
     if (!connected) mesh = false
@@ -41,6 +43,7 @@
   async function send(command: { action: 'light'; brightness: number } | { action: 'auto_standby'; enabled: boolean }) {
     if (!canAdjust) return
     pending = command.action
+    if (command.action === 'light') pendingLight = command.brightness
     issue = ''
     try {
       await panel.request('/printer/controls', 'POST', command)
@@ -48,6 +51,7 @@
       issue = error instanceof Error ? error.message : 'Command failed. Check the printer before retrying.'
     } finally {
       pending = ''
+      pendingLight = null
     }
   }
 </script>
@@ -83,7 +87,7 @@
           type="button"
           class="compact off-key"
           aria-pressed={displayBrightness === 0}
-          disabled={!canAdjust}
+          disabled={!showAdjust}
           onclick={() => send({ action: 'light', brightness: 0 })}
         >Off</button>
         {#each levels as level}
@@ -91,7 +95,7 @@
             type="button"
             class={['compact', 'level-key', { accent: (displayBrightness ?? 0) >= level }]}
             aria-label={`${level}% brightness`}
-            disabled={!canAdjust}
+            disabled={!showAdjust}
             onclick={() => send({ action: 'light', brightness: level })}
           ></button>
         {/each}
@@ -104,7 +108,7 @@
     class="setting-row"
     role="switch"
     aria-checked={machine.auto_standby}
-    disabled={!canAdjust}
+    disabled={!showAdjust}
     onclick={() => send({ action: 'auto_standby', enabled: !machine.auto_standby })}
   >
     <span class="meta">
