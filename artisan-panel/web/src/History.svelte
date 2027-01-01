@@ -27,6 +27,7 @@
   } = $props()
   const limit = 15
   const printState = $derived(status.print_stats.state)
+  const filesRev = $derived(status.artisan.files_revision ?? 0)
   const ready = $derived(connected && status.artisan.controls_ready && status.artisan.phase === 'idle')
   let results = $state.raw<Listing>()
   let selected = $state.raw<Job>()
@@ -38,9 +39,16 @@
 
   $effect(() => {
     printState
+    filesRev
     selected = undefined
     if (connected) untrack(() => void read(start))
   })
+
+  function onFocus() {
+    if (connected && !loading && !selected && document.visibilityState === 'visible') {
+      void read(start)
+    }
+  }
 
   async function read(offset: number) {
     const n = ++generation
@@ -69,11 +77,11 @@
   }
 </script>
 
+<svelte:window onfocus={onFocus} onvisibilitychange={onFocus}/>
+
 <section class="stack" aria-label="Print history">
   <div class="row spread">
     <h2>Print history</h2>
-    <button class="square" title="Refresh history" aria-label="Refresh history"
-      disabled={!connected || loading} onclick={() => read(start)}><Icon name="refresh"/></button>
   </div>
   {#if error && !selected}<p class="notice" role="alert">{error}</p>{/if}
   {#if results?.count}

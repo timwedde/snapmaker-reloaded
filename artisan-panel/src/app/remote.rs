@@ -104,6 +104,7 @@ impl State {
                 .map(|n| n.ssid.clone())
                 .unwrap_or_default(),
             wifi_ip: self.wifi.status.ip.clone(),
+            files_revision: self.files_revision,
         }
     }
 
@@ -132,6 +133,7 @@ impl State {
                 && previous.startup_video == startup_video
                 && previous.wifi_ssid == wifi_ssid
                 && previous.wifi_ip == self.wifi.status.ip
+                && previous.files_revision == self.files_revision
             {
                 return;
             }
@@ -260,6 +262,7 @@ impl State {
         }
         if let Action::Uploaded { path } = action {
             self.uploaded = Some((dir, path));
+            self.files_revision = self.files_revision.wrapping_add(1);
             let _ = reply.send(Ok(()));
             return;
         }

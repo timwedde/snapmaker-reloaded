@@ -27,6 +27,7 @@ pub struct Snapshot {
     pub startup_video: Option<bool>,
     pub wifi_ssid: String,
     pub wifi_ip: String,
+    pub files_revision: u64,
 }
 
 #[derive(serde::Deserialize)]

@@ -27,6 +27,7 @@ export type Status = {
     firmware?: string | null
     wifi_ssid?: string
     wifi_ip?: string
+    files_revision?: number
   }
   extruder: Heater
   extruder1: Heater

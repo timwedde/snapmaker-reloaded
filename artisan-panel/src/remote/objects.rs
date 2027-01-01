@@ -102,7 +102,8 @@ pub fn read(snapshot: &Snapshot, selection: &Selection) -> Value {
                 "jog_speed":snapshot.jog_speed,"idle_minutes":snapshot.idle_minutes,
                 "standby_default":snapshot.standby_default,"standby_delay":snapshot.standby_delay,
                 "can_standby_now":snapshot.can_standby_now,"startup_video":snapshot.startup_video,
-                "firmware":s.firmware,"wifi_ssid":snapshot.wifi_ssid,"wifi_ip":snapshot.wifi_ip}),
+                "firmware":s.firmware,"wifi_ssid":snapshot.wifi_ssid,"wifi_ip":snapshot.wifi_ip,
+                "files_revision":snapshot.files_revision}),
             _ => continue,
         };
         if let Some(fields) = fields {

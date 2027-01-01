@@ -18,13 +18,22 @@
   const files = $derived((content?.files || []).slice().sort((a,b) => b.modified-a.modified))
   const dirs = $derived((content?.dirs || []).map(x => x.dirname).sort((a,b) => a.localeCompare(b)))
   const busy = $derived(loading || !connected || progress != null)
+  const filesRev = $derived(status.artisan.files_revision ?? 0)
   const path = (name:string) => folder ? folder + '/' + name : name
 
   $effect(() => {
     revision
-    selected = undefined
-    if (connected) untrack(() => void refresh(folder))
+    filesRev
+    if (connected) untrack(() => {
+      if (!selected && progress == null) void refresh(folder)
+    })
   })
+
+  function onFocus() {
+    if (visible && connected && !busy && !selected && document.visibilityState === 'visible') {
+      void refresh(folder)
+    }
+  }
 
   let version = 0
   async function refresh(next: string) {
@@ -82,7 +91,9 @@
 
 <svelte:window ondragover={drag}
   ondragleave={e => { if (!e.relatedTarget) dragging=false }}
-  ondrop={e => { e.preventDefault(); void upload(e.dataTransfer?.files || null) }}/>
+  ondrop={e => { e.preventDefault(); void upload(e.dataTransfer?.files || null) }}
+  onfocus={onFocus}
+  onvisibilitychange={onFocus}/>
 
 <section class="library stack" aria-label="Files">
   <div class="row spread">
@@ -90,12 +101,7 @@
       <h2>Files</h2>
       {#if content}<span class="label">{bytes(content.disk_usage.free)} free</span>{/if}
     </div>
-    <div class="row toolbar">
-      <button class="square" title="Refresh files" aria-label="Refresh files" disabled={busy} onclick={() => refresh(folder)}>
-        <Icon name="refresh"/>
-      </button>
-      <input hidden type="file" accept=".gcode,.gco" multiple bind:this={picker} onchange={() => upload(picker.files)}/>
-    </div>
+    <input hidden type="file" accept=".gcode,.gco" multiple bind:this={picker} onchange={() => upload(picker.files)}/>
   </div>
   {#if folder}
     <nav class="row" aria-label="Current folder">
@@ -156,7 +162,6 @@
   .library{margin-top:27px;border-top:1.5px solid var(--seam);padding-top:21px}
   .title{gap:15px;align-items:baseline}
   .title .label{color:var(--dim)}
-  .toolbar button{min-height:50px}
   nav{flex-wrap:wrap}
   .link{min-height:36px;padding:4px 8px;border-radius:8px;box-shadow:none;background:none;border:0;text-align:left;overflow-wrap:anywhere}
   .link:hover:not(:disabled){background:var(--well)}

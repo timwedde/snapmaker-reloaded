@@ -521,6 +521,7 @@ pub struct State {
     writes: mpsc::Sender<Write>,
     written: Receiver<Written>,
     changing_files: bool,
+    files_revision: u64,
     renamed: Option<PathBuf>,
     previews: Reader<(usize, PathBuf), Result<(Preview, TileRaw, Option<bool>), String>>,
     listing: Reader<(bool, PathBuf), Result<Vec<Entry>, String>>,
@@ -745,6 +746,7 @@ impl State {
             writes,
             written,
             changing_files: false,
+            files_revision: 0,
             renamed: None,
             previews,
             listing,
@@ -1530,13 +1532,19 @@ impl State {
         }
         while let Ok(result) = self.written.try_recv() {
             match result {
-                Written::RemoteEdit => self.changing_files = false,
+                Written::RemoteEdit => {
+                    self.changing_files = false;
+                    self.files_revision = self.files_revision.wrapping_add(1);
+                }
                 Written::Settings(Ok(())) => continue,
                 Written::Settings(Err(e)) => self.error = Some(format!("Settings not saved: {e}")),
                 Written::Files(result) => {
                     self.changing_files = false;
                     match result {
-                        Ok(path) => self.renamed = path,
+                        Ok(path) => {
+                            self.renamed = path;
+                            self.files_revision = self.files_revision.wrapping_add(1);
+                        }
                         Err(e) => self.error = Some(e),
                     }
                     self.listing.request((self.usb, self.dir.clone()));
