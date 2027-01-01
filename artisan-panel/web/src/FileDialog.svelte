@@ -14,6 +14,7 @@
   let error = $state('')
   let busy = $state<''|'print'|'delete'|'rename'>('')
   let name = $state('')
+  let nameInput = $state<HTMLInputElement>()
   const extension = $derived(entry.filename.slice(entry.filename.lastIndexOf('.')))
   const filename = $derived(name.trim() + extension)
   const job = $derived(status.print_stats)
@@ -26,6 +27,13 @@
     panel.request<Details>('/server/files/metadata?filename=' + encodeURIComponent(file))
       .then(data => meta=data)
       .catch(e => error=e.message)
+  })
+
+  $effect(() => {
+    if (mode === 'rename' && nameInput) {
+      nameInput.focus()
+      nameInput.select()
+    }
   })
 
   async function startPrint() {
@@ -135,7 +143,7 @@
     <form class="stack" onsubmit={e => {e.preventDefault(); void rename()}}>
       <div>
         <label for="name">New name</label>
-        <div class="row"><input id="name" required bind:value={name} disabled={disabled}/><span>{extension}</span></div>
+        <div class="row"><input id="name" bind:this={nameInput} required bind:value={name} disabled={disabled}/><span>{extension}</span></div>
       </div>
       <div class="rename-actions">
         <button type="button" disabled={!!busy} onclick={() => {mode='details';error=''}}>Cancel</button>
