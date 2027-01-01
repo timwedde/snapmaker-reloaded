@@ -1040,7 +1040,7 @@ pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
                 p_ink,
             ))
             .child(label(
-                if paused { "Continue" } else { "Hold" },
+                if paused { "Continue" } else { "Pause print" },
                 16.,
                 600.,
                 p_sub,

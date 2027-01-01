@@ -20,6 +20,7 @@
   const x = (time: number) => 450 * (1 - (now - time) / windowMs)
   const y = (temperature: number) => 120 - Math.min(300, Math.max(0, temperature)) * 0.4
   const hovered = $derived(hoverIdx !== null ? history[hoverIdx] ?? null : null)
+  const activeSample = $derived(hovered ?? (history.length ? history[history.length - 1] : null))
   const hoverAge = $derived.by(() => {
     if (!hovered) return ''
     const secs = Math.max(0, Math.round((now - hovered.time) / 1000))
@@ -134,13 +135,19 @@
           vector-effect="non-scaling-stroke"
           fill="none"
         />
-        {#if hovered}
-          <circle cx={x(hovered.time)} cy={y(hovered.values[i])} r="4" fill={sensor.color}/>
-        {:else if history.length}
-          <circle cx="450" cy={y(history[history.length - 1].values[i])} r="3" fill={sensor.color}/>
-        {/if}
       {/each}
     </svg>
+    {#if activeSample}
+      {#each sensors as sensor, i}
+        <span
+          class={['chart-dot', { active: !!hovered }]}
+          style:left={((hovered ? x(activeSample.time) : 450) / 450) * 100 + '%'}
+          style:top={(y(activeSample.values[i]) / 120) * 100 + '%'}
+          style:background={sensor.color}
+          aria-hidden="true"
+        ></span>
+      {/each}
+    {/if}
   </div>
 </section>
 
@@ -154,6 +161,8 @@
   .chart{position:relative;margin:10px 6px 10px 38px;flex:1;min-height:130px;cursor:crosshair;touch-action:pan-y}
   .chart svg{position:absolute;height:100%;width:100%;overflow:visible;pointer-events:none}
   .axis-tick{position:absolute;right:calc(100% + 10px);transform:translateY(-50%);pointer-events:none}
+  .chart-dot{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+  .chart-dot.active{width:9px;height:9px}
   @media(max-width:850px){.chart{min-height:92px}.thermals{gap:15px}.value{font-size:25px}}
   @media(max-width:500px){.sensor{font-size:12px;gap:3px}.value{font-size:20px}.value span{font-size:12px}}
   @media(max-width:375px){.sensor :global(svg){display:none}.value span{display:block}}
