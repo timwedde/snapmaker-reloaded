@@ -584,10 +584,12 @@
     .mini-seg, .amount { display:flex; gap:8px; flex:none; touch-action:none; }
     .mini-seg { width:422px; }
     .mini-seg[data-selector=dark] { width:244px; }
-    .mini-seg[data-selector=lightLevel] { width:368px; }
+    .mini-seg[data-selector=soundMode] { width:316px; }
+    .mini-seg[data-selector=lightLevel], .mini-seg[data-selector=soundVolume] { width:368px; }
     .mini-seg[data-selector=xy], .mini-seg[data-selector=z] { width:438px; gap:6px; }
     #panel .mini-seg .key { height:51px; padding:0; border-radius:12px; font-size:19px; font-weight:750; }
-    #panel .mini-seg[data-selector=lightLevel] .key:first-child { flex:0 0 68px; }
+    #panel .mini-seg[data-selector=lightLevel] .key:first-child,
+    #panel .mini-seg[data-selector=soundVolume] .key:first-child { flex:0 0 68px; }
     .amount { height:84px; gap:12px; }
     #panel .amount .key { height:79px; font-size:22px; font-weight:750; }
     [data-selector] button, [data-hold], [data-mesh], [data-a^="jog:"], .options .te-switch { touch-action:none; }
@@ -873,7 +875,8 @@
       wifi: "Workshop 5GHz",
       known: ["Workshop 5GHz", "Office-Main"],
       network: 0, scanning: false,
-      lightLevel: 5, xy: 3, z: 2, speed: 2, jogMode: 0,
+      lightLevel: 5, soundMode: 2, soundVolume: 4, xy: 3, z: 2, speed: 2, jogMode: 0,
+      remoteEnabled: true,
       homing: false, tool: 0,
       startupVideo: false,
       idle: 0, delay: 1, afterPrint: false, armed: false,
@@ -1180,7 +1183,9 @@
           `<i class="ring"></i><div><div class="k-title">Z offset</div><div class="mono k-sub">${dual ? `L ${s.offset[0] >= 0 ? "+" : ""}${s.offset[0].toFixed(2)} · R ${s.offset[1] >= 0 ? "+" : ""}${s.offset[1].toFixed(2)}` : fmt(s.offset[activeNoz])}</div></div>`,
           "blue fill"
         )}
-        ${key("pause", `<i class="dot" style="background:${paused ? "#14b876" : "#f4f4f0"}"></i><div><div class="k-big">${paused ? "Resume" : "Pause"}</div><div class="k-sub">${paused ? "Continue" : "Hold"}</div></div>`, "dark fill", s.job === "Heating")}
+        ${paused
+          ? key("pause", `<i class="dot" style="background:#14b876"></i><div><div class="k-big">Resume</div><div class="k-sub">Continue</div></div>`, "dark fill", s.job === "Heating")
+          : holdKey("pause", "HOLD", "Pause", "dark fill compact-hold", "", "Pause print", s.job === "Heating")}
         ${holdKey("stop", "HOLD", "Stop", "stop-key compact-hold", "width:196px", "End job")}
       </div>`;
 
@@ -1198,7 +1203,7 @@
                 <span class="mono" style="font-size:84px;font-weight:800;line-height:1;letter-spacing:-3px">${s.amt}%</span>
                 <div style="text-align:right">
                   <div class="mono" style="font-size:26px;font-weight:700;color:#f4f4f0">${fmtMin(rem)} left</div>
-                  <div class="mono" style="font-size:17px;color:#8b909c;margin-top:4px">Elapsed ${fmtMin(elapsed)}</div>
+                  <div class="mono" style="font-size:17px;color:#8b909c;margin-top:4px">Elapsed ${fmtMin(elapsed)}${!paused ? ` · Done ${new Date(Date.now() + rem * 60000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}` : ""}</div>
                 </div>
               </div>
               <div class="te-bar" style="height:16px"><div style="width:${s.amt}%;background:${paused ? "#2684ff" : "#ff5519"}"></div></div>
@@ -1245,6 +1250,10 @@
             <span style="color:${canFeed ? "#14b876" : "#ff5519"}">${statusText}</span>
           </div>
           <div class="row fill">${nozzleCard(0)}${nozzleCard(1)}</div>
+          <button data-a="temp:2" class="spread" style="height:64px;padding:0 22px;border-radius:12px;background:#15181f;border:1.5px solid #23262d;color:#f4f4f0;flex:none">
+            <span class="mono" style="font-size:16px;font-weight:700;color:#14b876">HEATED BED · ${zones[s.zone].toUpperCase()}</span>
+            <span class="mono" style="font-size:22px;font-weight:700">${s.actual[2]}° <span style="color:#8b909c;font-weight:500">/ ${s.targets[2] ? s.targets[2] + "°C" : "Off"}</span></span>
+          </button>
         </section>
         <div class="row" style="height:208px">
           <div class="row fill">
@@ -1555,13 +1564,18 @@
         ["Hardware", "green", `XY ${XY[s.xy]} · Z ${Z[s.z]} mm/s`],
         ["Standby", "blue", s.idle ? `After ${IDLE[s.idle]} min idle` : "Idle timeout off"],
         ["System", "pressed-ink", "Boot & firmware"],
+        ["Remote access", "orange", s.remoteEnabled ? "192.168.0.56:7125" : "Off"],
       ];
       let rows;
       switch (s.setCat) {
         case 0:
           rows = setting("Machine name", "Tap to edit with on-screen keyboard",
             `<strong>${escapeHtml(s.machineName)}　<span style="color:var(--blue)">EDIT →</span></strong>`, "editname")
-            + setting("Appearance", "Bright aluminum or dark obsidian", selector("dark", ["Bright", "Dark"]));
+            + setting("Appearance", "Bright aluminum or dark obsidian", selector("dark", ["Bright", "Dark"]))
+            + setting("Sounds", ["Muted", "Print, upload & fault alerts", "UI clicks & alerts"][s.soundMode],
+              selector("soundMode", ["Off", "Alerts", "All"]))
+            + setting("Sound volume", `${s.soundVolume * 20}% volume`,
+              selector("soundVolume", ["Off", "", "", "", "", ""]));
           break;
         case 1:
           rows = wifiView();
@@ -1591,6 +1605,13 @@
               key("review", "Review update", "center-key orange", false, "height:54px;width:220px;font-size:19px"))
             + setting("Panel build", "Artisan Panel · TE Field · GLES 3", "<strong>v1.0.0</strong>")
             + setting("Controller firmware", "Online", '<b class="mono" style="color:var(--green)">V3.0.0</b>');
+          break;
+        case 5:
+          rows = setting("Remote access", "Web dashboard & Moonraker on local network",
+            switchPill(s.remoteEnabled), "toggle:remoteEnabled")
+            + setting("Address", "Open in browser or OrcaSlicer", '<b class="mono">192.168.0.56:7125</b>')
+            + setting("Browser pairing", "Approve new browsers on this screen",
+              key("pairDemo", "Preview prompt", "center-key orange", !s.remoteEnabled, "height:54px;width:220px;font-size:19px"));
           break;
       }
       return `<div class="row fill"><div class="cat-scroll">
@@ -1724,6 +1745,23 @@
       if (s.modal === "update") return `<div class="scrim"><div class="dialog">
         <b>Firmware update</b>No signed update staged.
         ${key("close","Done","center-key dark")}</div></div>`;
+      if (s.modal === "pair") return `<div class="scrim"><div class="dialog" style="width:640px">
+        <section class="oled" style="gap:12px;height:206px;justify-content:space-between">
+          <div class="oled-top"><span style="color:#ff5519">PAIR NEW DEVICE</span><span>58s</span></div>
+          <div class="mono" style="font-size:58px;font-weight:700;text-align:center;letter-spacing:6px">482 917</div>
+          <div style="text-align:center;color:#8b909c;font-size:18px;font-weight:600">Safari · 192.168.0.42</div>
+        </section>
+        <div class="row" style="height:84px">
+          ${key("close", `<span class="k-title">Decline</span>`, "center-key fill")}
+          ${key("close", `<span class="k-title">Approve</span>`, "center-key green fill")}
+        </div></div></div>`;
+      if (s.modal === "fault") return `<div class="scrim"><div class="dialog" style="width:640px">
+        <section class="oled" style="gap:12px;height:200px">
+          <div class="oled-top"><span style="color:#ff5519">PANEL MESSAGE</span></div>
+          <div style="font-size:24px;font-weight:600;color:#f4f4f0">Left nozzle heating fault</div>
+        </section>
+        ${holdKey("close", "HOLD", "Restart controller", "orange compact-hold", "height:96px")}
+        <div style="color:var(--dim);font-size:17px;font-weight:600">Tap outside to dismiss</div></div></div>`;
       if (s.modal === "temperature") {
         const i = s.edit;
         const bed = i === 2;
@@ -1856,12 +1894,16 @@
 
     // Drag previews use the original DOM until release, preserving pointer capture.
     function paintSelector(track, index) {
-      const light = track.dataset.selector === "lightLevel";
+      const stepped = track.dataset.selector === "lightLevel" || track.dataset.selector === "soundVolume";
       Array.from(track.children).forEach((btn, i) => {
-        btn.classList.toggle("pressed", i === index && (!light || i === 0));
-        btn.classList.toggle("orange", light && i > 0 && i <= index);
+        btn.classList.toggle("pressed", i === index && (!stepped || i === 0));
+        btn.classList.toggle("orange", stepped && i > 0 && i <= index);
       });
-      if (light) track.closest(".set-row").querySelector(".k-sub").textContent = index * 20 + "% brightness";
+      if (track.dataset.selector === "lightLevel") {
+        track.closest(".set-row").querySelector(".k-sub").textContent = index * 20 + "% brightness";
+      } else if (track.dataset.selector === "soundVolume") {
+        track.closest(".set-row").querySelector(".k-sub").textContent = index * 20 + "% volume";
+      }
     }
     panel.addEventListener("pointerdown", e => {
       if (e.button !== 0) return;
@@ -2047,6 +2089,9 @@
         s.known = s.known.filter(v => v !== name);
         if (name === s.wifi) s.wifi = "";
         s.modal = "";
+      }
+      else if (action === "pause") {
+        s.job = "Paused";
       }
       else if (action === "stop") {
         clearTimeout(timer);
@@ -2265,6 +2310,7 @@
         case "password": password(); break;
         case "reveal": s.osk.secret = !s.osk.secret; break;
         case "review": s.modal = "update"; break;
+        case "pairDemo": s.modal = "pair"; break;
         case "usb":
           s.usb = !s.usb;
           if (!s.usb && s.path.startsWith("USB")) {
