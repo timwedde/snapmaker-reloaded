@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Replicate the 2-column Rune Settings screen in the web dashboard (`General`, `Wi-Fi`, `Hardware`, `Standby`, `System`, `Remote access`) with independent per-browser Bright/Dark (OP-XY) appearance and remote controls for machine name, panel theme, jog speeds, standby settings, and startup video.
 - Home all axes, set heater targets and dim the enclosure light from Home Assistant’s Moonraker integration.
 - Expose job totals, idle state, host load and memory to Moonraker clients.
 - Report layer progress, estimated filament use, print timing and commanded feedrate to Home Assistant through Moonraker.

@@ -109,6 +109,78 @@ impl State {
                 }
                 return Ok(None);
             }
+            Control::MachineName { name } => {
+                let trimmed = name.trim();
+                if trimmed.is_empty()
+                    || trimmed.chars().count() > 32
+                    || trimmed.chars().any(char::is_control)
+                {
+                    return Err("Invalid machine name");
+                }
+                self.machine_name = trimmed.to_owned();
+                self.save_settings();
+                self.idle_input();
+                return Ok(None);
+            }
+            Control::PanelTheme { dark } => {
+                self.dark = dark;
+                self.save_settings();
+                self.idle_input();
+                return Ok(None);
+            }
+            Control::JogSpeed { group, speed } => {
+                if group >= 2 || !machine::JOG_SPEEDS[group].contains(&speed) {
+                    return Err("Invalid jog speed");
+                }
+                self.set_jog_speed(group, speed);
+                self.idle_input();
+                return Ok(None);
+            }
+            Control::IdleTimeout { minutes } => {
+                if !crate::settings::IDLE_MINUTES.contains(&minutes) {
+                    return Err("Invalid idle timeout");
+                }
+                self.idle_minutes = minutes;
+                self.idle_deadline = None;
+                self.save_settings();
+                self.idle_input();
+                return Ok(None);
+            }
+            Control::StandbyDefault { enabled } => {
+                self.standby_default = enabled;
+                self.save_settings();
+                self.idle_input();
+                return Ok(None);
+            }
+            Control::StandbyDelay { seconds } => {
+                if !crate::settings::STANDBY_DELAYS.contains(&seconds) {
+                    return Err("Invalid standby delay");
+                }
+                self.standby_delay = seconds;
+                self.save_settings();
+                self.idle_input();
+                return Ok(None);
+            }
+            Control::StandbyNow {} if phase == Idle && self.can_standby_now() => {
+                Command::EnterStandby
+            }
+            Control::StartupVideo { enabled } => {
+                #[cfg(all(target_os = "android", feature = "machine"))]
+                {
+                    let current =
+                        crate::boot_video::enabled().map_err(|_| "Startup video unavailable")?;
+                    if current != enabled {
+                        crate::boot_video::toggle().map_err(|_| "Startup video unavailable")?;
+                    }
+                    self.idle_input();
+                    return Ok(None);
+                }
+                #[cfg(not(all(target_os = "android", feature = "machine")))]
+                {
+                    let _ = enabled;
+                    return Err("Startup video is only available on printer hardware");
+                }
+            }
             _ => return Err("Control unavailable in the current printer state"),
         };
         self.idle_input();

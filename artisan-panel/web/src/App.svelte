@@ -15,7 +15,7 @@
     { name: 'Filament', dot: 'var(--orange)' },
     { name: 'Move', dot: 'var(--blue)' },
     { name: 'History', dot: 'var(--green)' },
-    { name: 'Settings', dot: '#f4f4f0' },
+    { name: 'Settings', dot: 'var(--pressed-ink)' },
   ] as const
   type Tab = typeof tabs[number]['name']
   let tab = $state<Tab>('Files')
@@ -25,6 +25,11 @@
   }
 
   const storage = 'artisan-key'
+  const themeStorage = 'artisan-theme'
+  function readTheme() {
+    try { return localStorage.getItem(themeStorage) === 'dark' } catch { return false }
+  }
+  let webDark = $state(readTheme())
   let key = $state('')
   let hidden = $state(true)
   let remember = $state(false)
@@ -37,6 +42,15 @@
   let message = $state('')
   let storageWarning = $state(false)
   let revision = $state(0)
+
+  const displayMachineName = $derived(status?.artisan.machine_name || name)
+
+  $effect(() => {
+    document.documentElement.dataset.theme = webDark ? 'dark' : 'bright'
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) meta.setAttribute('content', webDark ? '#131417' : '#dcdbd5')
+    try { localStorage.setItem(themeStorage, webDark ? 'dark' : 'bright') } catch { /* ignore */ }
+  })
 
   function forget(reason = '') {
     panel?.close()
@@ -134,13 +148,13 @@
   })
 </script>
 
-<svelte:head><title>{restoring ? 'Artisan Panel' : name + (connected ? ' · '+tab : ' · Connect')}</title></svelte:head>
+<svelte:head><title>{restoring ? 'Artisan Panel' : displayMachineName + (connected ? ' · '+tab : ' · Connect')}</title></svelte:head>
 
 {#if panel && status}
   <header class="row spread">
     <div class="row brand">
       <Icon name="layers" size={31}/>
-      <h1>{name}</h1>
+      <h1>{displayMachineName}</h1>
     </div>
     <nav aria-label="Printer">
       {#each tabs as page}
@@ -167,7 +181,16 @@
   {:else if tab==='History'}
     <History {panel} {status} {connected} dashboard={() => openTab('Files')}/>
   {:else if tab==='Settings'}
-    <Settings {panel} {status} {connected} {name} {automatic} forget={() => forget()}/>
+    <Settings
+      {panel}
+      {status}
+      {connected}
+      {name}
+      {automatic}
+      {webDark}
+      setWebDark={(dark: boolean) => webDark = dark}
+      forget={() => forget()}
+    />
   {/if}
 {:else if restoring}
   <div class="center restoring">

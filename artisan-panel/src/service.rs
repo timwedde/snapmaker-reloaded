@@ -19,6 +19,14 @@ pub struct Snapshot {
     pub name: String,
     pub auto_standby: bool,
     pub controls_ready: bool,
+    pub dark: bool,
+    pub jog_speed: [u16; 2],
+    pub standby_default: bool,
+    pub standby_delay: u64,
+    pub can_standby_now: bool,
+    pub startup_video: Option<bool>,
+    pub wifi_ssid: String,
+    pub wifi_ip: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -40,6 +48,14 @@ pub enum Control {
     LiveZ { tool: usize, delta: f32 },
     Light { brightness: u8 },
     AutoStandby { enabled: bool },
+    MachineName { name: String },
+    PanelTheme { dark: bool },
+    JogSpeed { group: usize, speed: u16 },
+    IdleTimeout { minutes: u64 },
+    StandbyDefault { enabled: bool },
+    StandbyDelay { seconds: u64 },
+    StandbyNow {},
+    StartupVideo { enabled: bool },
 }
 
 pub enum Action {

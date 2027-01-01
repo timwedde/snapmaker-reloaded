@@ -97,7 +97,12 @@ pub fn read(snapshot: &Snapshot, selection: &Selection) -> Value {
                 "whole_bed":s.whole,"outer_bed_temperature":s.outer_bed,
                 "auto_standby":snapshot.auto_standby,"z_offsets":s.offsets,
                 "usb":snapshot.usb,"estimated_time":snapshot.estimated_time,
-                "brightness":s.brightness,"busy":s.busy,"read_only":s.read_only}),
+                "brightness":s.brightness,"busy":s.busy,"read_only":s.read_only,
+                "machine_name":snapshot.name,"panel_dark":snapshot.dark,
+                "jog_speed":snapshot.jog_speed,"idle_minutes":snapshot.idle_minutes,
+                "standby_default":snapshot.standby_default,"standby_delay":snapshot.standby_delay,
+                "can_standby_now":snapshot.can_standby_now,"startup_video":snapshot.startup_video,
+                "firmware":s.firmware,"wifi_ssid":snapshot.wifi_ssid,"wifi_ip":snapshot.wifi_ip}),
             _ => continue,
         };
         if let Some(fields) = fields {

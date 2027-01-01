@@ -81,6 +81,45 @@
   -webkit-font-smoothing: antialiased;
 }
 
+:root[data-theme="dark"] {
+  --chassis: #131417;
+  --well: #0b0c0e;
+  --seam: #343842;
+  --oled: #040506;
+  --oled-bezel: #484d59;
+  --oled-line: #232730;
+  --oled-ink: #f6f6f2;
+  --oled-dim: #9aa0ad;
+  --oled-card: #111318;
+  --tile-thumb: #090a0c;
+  --ink: #f6f6f2;
+  --dim: #a5abb8;
+  --key: #2a2d34;
+  --key-edge: #07080a;
+  --key-border: #434753;
+  --key-hi: #525766;
+  --pressed-bg: #f4f3ee;
+  --pressed-ink: #121316;
+  --pressed-dim: #555860;
+  --pressed-border: #d8d7d0;
+  --pressed-edge: #9d9c94;
+  --dark: #3b3f4a;
+  --dark-edge: #0a0b0d;
+  --dark-border: #555b69;
+  --dark-hi: #676e7f;
+  --dark-ink: #f6f6f2;
+  --stop-bg: #351b1b;
+  --stop-border: #9c3832;
+  --stop-edge: #140909;
+  --red: #ff6257;
+  --disabled-bg: #1e2026;
+  --disabled-ink: #5c616e;
+}
+
+:root[data-theme="dark"] .notice {
+  background: #331818;
+}
+
 * { box-sizing: border-box; min-width: 0; }
 body, h1, h2, p { margin: 0; }
 body:has(dialog[open]) { overflow: hidden; }
@@ -268,6 +307,10 @@ button.compact:disabled {
   button.destructive:hover:not(:disabled),
   button[aria-pressed=true]:hover:not(:disabled) {
     filter: brightness(1.08);
+  }
+  :root[data-theme="dark"] button[aria-pressed=true]:hover:not(:disabled),
+  :root[data-theme="dark"] button[aria-current]:hover:not(:disabled) {
+    filter: brightness(0.94);
   }
 }
 

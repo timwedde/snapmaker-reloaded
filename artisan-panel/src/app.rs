@@ -1065,7 +1065,7 @@ impl State {
             self.save_settings();
         }
     }
-    fn set_jog_speed(&mut self, group: usize, speed: u16) {
+    pub(in crate::app) fn set_jog_speed(&mut self, group: usize, speed: u16) {
         if self.jog_speed[group] != speed {
             self.jog_speed[group] = speed;
             self.save_settings();

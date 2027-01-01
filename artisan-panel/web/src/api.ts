@@ -16,6 +16,17 @@ export type Status = {
     mesh_available: boolean
     z_offsets: number[]
     auto_standby: boolean
+    machine_name?: string
+    panel_dark?: boolean
+    jog_speed?: [number, number]
+    idle_minutes?: number
+    standby_default?: boolean
+    standby_delay?: number
+    can_standby_now?: boolean
+    startup_video?: boolean | null
+    firmware?: string | null
+    wifi_ssid?: string
+    wifi_ip?: string
   }
   extruder: Heater
   extruder1: Heater

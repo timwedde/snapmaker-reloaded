@@ -45,6 +45,16 @@ impl State {
         self.save_settings();
     }
 
+    #[cfg(all(target_os = "android", feature = "machine"))]
+    fn startup_video() -> Option<bool> {
+        crate::boot_video::enabled().ok()
+    }
+
+    #[cfg(not(all(target_os = "android", feature = "machine")))]
+    fn startup_video() -> Option<bool> {
+        None
+    }
+
     fn snapshot(&self) -> Snapshot {
         use Phase::*;
         let filename = if matches!(
@@ -80,17 +90,48 @@ impl State {
             name: self.machine_name.clone(),
             auto_standby: self.auto_standby,
             controls_ready: self.controls_ready(),
+            dark: self.dark,
+            jog_speed: self.jog_speed,
+            standby_default: self.standby_default,
+            standby_delay: self.standby_delay,
+            can_standby_now: self.can_standby_now(),
+            startup_video: Self::startup_video(),
+            wifi_ssid: self
+                .wifi
+                .status
+                .connected
+                .as_ref()
+                .map(|n| n.ssid.clone())
+                .unwrap_or_default(),
+            wifi_ip: self.wifi.status.ip.clone(),
         }
     }
 
     pub(super) fn publish_status(&self) {
         if let Some(endpoint) = &self.service.endpoint {
             let previous = endpoint.status.borrow();
+            let startup_video = Self::startup_video();
+            let can_standby_now = self.can_standby_now();
+            let wifi_ssid = self
+                .wifi
+                .status
+                .connected
+                .as_ref()
+                .map(|n| n.ssid.as_str())
+                .unwrap_or("");
             if previous.status == self.status
                 && previous.idle_minutes == self.idle_minutes
                 && previous.name == self.machine_name
                 && previous.auto_standby == self.auto_standby
                 && previous.controls_ready == self.controls_ready()
+                && previous.dark == self.dark
+                && previous.jog_speed == self.jog_speed
+                && previous.standby_default == self.standby_default
+                && previous.standby_delay == self.standby_delay
+                && previous.can_standby_now == can_standby_now
+                && previous.startup_video == startup_video
+                && previous.wifi_ssid == wifi_ssid
+                && previous.wifi_ip == self.wifi.status.ip
             {
                 return;
             }
