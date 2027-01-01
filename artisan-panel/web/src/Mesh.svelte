@@ -381,7 +381,7 @@
     flex: 1;
     display: grid;
     place-items: center;
-    min-height: 360px;
+    height: 420px;
   }
 
   .grid {
@@ -422,8 +422,7 @@
 
   .surface-stage {
     width: 100%;
-    aspect-ratio: 680 / 580;
-    max-height: 430px;
+    height: 100%;
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -436,7 +435,7 @@
   }
 
   .mesh-foot {
-    min-height: 36px;
+    height: 36px;
     gap: 10px;
   }
 
@@ -513,6 +512,7 @@
 
   @media (max-width: 780px) {
     .mesh-shell { grid-template-columns: 1fr; }
-    .viewport { min-height: 280px; }
+    .viewport { height: 300px; }
+    .grid { width: min(100%, 300px); }
   }
 </style>
