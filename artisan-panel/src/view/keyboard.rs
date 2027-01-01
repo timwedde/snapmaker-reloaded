@@ -81,7 +81,7 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
                 .child(
                     mono(osk.label.to_ascii_uppercase(), 14., 600., t.oled_dim)
                         .w(input_w - 254.)
-                        .elide_middle(),
+                        .max_lines(1),
                 )
                 .child(spacer())
                 .child(mono("TAP OUTSIDE TO CANCEL", 13., 600., t.oled_dim)),
@@ -94,7 +94,8 @@ pub(super) fn keyboard(s: &State, t: Theme) -> Option<El> {
                 .child(
                     mono(shown, 32., 700., t.oled_ink)
                         .max_w(input_w - 50.)
-                        .elide_middle(),
+                        .max_lines(1)
+                        .elide_head(),
                 )
                 .child(el().size(3., 34.).radius(1.5).fill(c(ORANGE))),
         );

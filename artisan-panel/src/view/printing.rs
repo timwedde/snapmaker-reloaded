@@ -84,7 +84,7 @@ fn metric_col(w: f32, k: &str, v: impl Into<String>, k_rgb: u32, v_rgb: u32) -> 
         .w(w)
         .gap(4.)
         .child(mono(k, 12., 600., k_rgb))
-        .child(mono(v, 20., 700., v_rgb).w(w).elide_middle())
+        .child(mono(v, 20., 700., v_rgb).w(w).max_lines(1))
 }
 
 fn file_tile(s: &State, t: Theme, i: usize, tile_w: f32) -> El {
@@ -158,21 +158,27 @@ fn file_tile(s: &State, t: Theme, i: usize, tile_w: f32) -> El {
     } else {
         format_size(entry.size)
     };
+    let text_w = if !s.batch_mode && sel {
+        tile_w - 48.
+    } else {
+        tile_w - 24.
+    };
     let mut footer = row()
         .w(tile_w - 24.)
         .center_y()
         .child(
             col()
+                .w(text_w)
                 .gap(2.)
                 .child(
                     label(strip_ext(&entry.name), 18., 750., ink)
-                        .w(tile_w - 48.)
-                        .elide_middle(),
+                        .w(text_w)
+                        .max_lines(1),
                 )
                 .child(
                     mono(meta_text, 12., 600., sub_ink)
-                        .w(tile_w - 48.)
-                        .elide_middle(),
+                        .w(text_w)
+                        .max_lines(1),
                 ),
         )
         .child(spacer());
@@ -248,7 +254,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                 .child(
                     label(dir_text, 16., 600., t.oled_dim)
                         .w(left_w - 180.)
-                        .elide_middle(),
+                        .max_lines(1),
                 ),
         );
         row().size(left_w, 74.).child(tap(back, "dir-up", |s| {
@@ -391,7 +397,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                         .child(
                             label(strip_ext(&entry.name), 19., 700., t.oled_ink)
                                 .w(right_w - 170.)
-                                .elide_middle(),
+                                .max_lines(1),
                         )
                         .child(spacer())
                         .child(label(format_size(entry.size), 15., 600., t.oled_dim))
@@ -431,7 +437,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                     .child(
                         label(format!("Rename {current}"), 21., 750., t.ink)
                             .w(right_w - 130.)
-                            .elide_middle(),
+                            .max_lines(1),
                     )
                     .child(spacer())
                     .child(label("EDIT →", 16., 700., BLUE)),
@@ -532,7 +538,7 @@ pub(super) fn files(s: &State, t: Theme) -> El {
                     .child(
                         mono(strip_ext(&info.name).to_ascii_uppercase(), 14., 600., t.oled_dim)
                             .w(right_w - 280.)
-                            .elide_middle(),
+                            .max_lines(1),
                     )
                     .child(spacer())
                     .child(mono(head_right, 14., 600., t.oled_dim)),
@@ -706,7 +712,7 @@ pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
             .w(FULL_W - 500. - 72.)
             .gap(14.)
             .child(label(format!("{title} · {pct:.0}%"), 44., 800., accent))
-            .child(label(display_name(s), 28., 750., t.oled_ink).elide_middle())
+            .child(label(display_name(s), 28., 750., t.oled_ink).w_full().max_lines(1))
             .child(oled_rule(t))
             .child(
                 row()
@@ -987,7 +993,7 @@ pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
                 .child(
                     mono(sub_txt, 15., 600., sub_ink)
                         .w(key_w - 36.)
-                        .elide_middle(),
+                        .max_lines(1),
                 ),
         );
         if enabled {

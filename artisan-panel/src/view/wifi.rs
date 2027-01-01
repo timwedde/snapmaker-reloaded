@@ -92,7 +92,7 @@ pub(super) fn rows(s: &State, t: Theme, w: f32, mut rows: El) -> El {
         let mut title = row().center_y().gap(8.).child(
             label(&ap.ssid, 22., 750., t.ink)
                 .max_w(w - 154.)
-                .elide_middle(),
+                .max_lines(1),
         );
         if connected {
             title = title.child(icon("M5 12L10 17L20 7", 24., GREEN));
@@ -160,7 +160,7 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
             .child(
                 label(&ap.ssid, 32., 750., t.oled_ink)
                     .w(560.)
-                    .elide_middle(),
+                    .max_lines(1),
             )
             .child(
                 label(message, 21., 650., if current { GREEN } else { ORANGE })

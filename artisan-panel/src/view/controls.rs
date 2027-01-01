@@ -424,7 +424,7 @@ pub(super) fn filament(s: &State, t: Theme, w: f32, h: f32) -> El {
                 .child(ornament)
                 .child(spacer())
                 .child(label(title_txt, 28., 800., ink))
-                .child(sub_el.w(btn_w - 40.).elide_middle()),
+                .child(sub_el.w(btn_w - 40.).max_lines(1)),
         );
         if enabled {
             tap(box_el, id, move |s| action(s))

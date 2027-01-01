@@ -112,7 +112,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     col()
                         .gap(4.)
                         .child(label(name, 23., 750., ink))
-                        .child(label(sub, 15., 600., sub_ink).w(cat_w - 72.).elide_middle()),
+                        .child(label(sub, 15., 600., sub_ink).w(cat_w - 72.).max_lines(1)),
                 )
                 .child(spacer())
                 .child(dot(if active { dot_rgb } else { 0x8d8c84 })),

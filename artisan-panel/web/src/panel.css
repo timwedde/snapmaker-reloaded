@@ -233,12 +233,17 @@ button.destructive.compact:active:not(:disabled) {
 button.square { width: 50px; padding: 8px; flex-shrink: 0; }
 button.compact.square { width: 44px; padding: 6px; }
 
-button[aria-pressed=true] {
+button[aria-pressed=true],
+button[aria-pressed=true]:active:not(:disabled),
+button[aria-pressed=true].compact:active:not(:disabled),
+button[aria-current]:active:not(:disabled),
+button[aria-current].compact:active:not(:disabled) {
   background: var(--pressed-bg);
   color: var(--pressed-ink);
   border-color: var(--pressed-border);
   transform: translateY(2px);
   box-shadow: 0 2px 0 var(--pressed-edge), inset 0 2px 4px rgba(0, 0, 0, 0.22);
+  filter: none;
 }
 
 button:disabled {

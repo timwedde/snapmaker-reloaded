@@ -193,7 +193,7 @@ pub(super) fn cooldown(s: &State, t: Theme) -> El {
                         .gap(22.)
                         .child(mono("AUTO STANDBY", 17., 700., ORANGE))
                         .child(label(title, 48., 800., t.oled_ink))
-                        .child(label(display_name(s), 25., 700., t.oled_dim).elide_middle())
+                        .child(label(display_name(s), 25., 700., t.oled_dim).w_full().max_lines(1))
                         .child(oled_rule(t))
                         .child(
                             row()
