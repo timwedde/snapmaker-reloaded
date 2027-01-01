@@ -1,18 +1,18 @@
 <script lang="ts">
   import { displayName, duration, type Panel, type Status } from './api'
   import HoldKey from './HoldKey.svelte'
-  import Icon from './Icon.svelte'
   import LiveZModal from './LiveZModal.svelte'
   import Printer from './Printer.svelte'
   import Temperatures from './Temperatures.svelte'
   import Thumbnail from './Thumbnail.svelte'
+  import { notify } from './notifications.svelte'
 
   let { panel, status, connected }: {
     panel: Panel; status: Status; connected: boolean
   } = $props()
   let busy = $state('')
-  let issue = $state('')
   let zModal = $state(false)
+  let lastJobMessage = ''
   let standbyBusy = $state(false)
   let pendingAutoStandby = $state<boolean | null>(null)
 
@@ -37,14 +37,19 @@
     }
   })
 
+  $effect(() => {
+    const msg = job.message || ''
+    if (msg && msg !== lastJobMessage) notify(msg, 'error')
+    lastJobMessage = msg
+  })
+
   async function command(action: string) {
     if (!enabled) return
     busy = action
-    issue = ''
     try {
       await panel.request('/printer/print/' + action, 'POST')
     } catch (error) {
-      issue = error instanceof Error ? error.message : 'Command failed'
+      notify(error instanceof Error ? error.message : 'Command failed')
     } finally { busy = '' }
   }
 
@@ -53,12 +58,11 @@
     const next = !displayAutoStandby
     pendingAutoStandby = next
     standbyBusy = true
-    issue = ''
     try {
       await panel.request('/printer/controls', 'POST', { action: 'auto_standby', enabled: next })
     } catch (error) {
       pendingAutoStandby = null
-      issue = error instanceof Error ? error.message : 'Command failed'
+      notify(error instanceof Error ? error.message : 'Command failed')
     } finally { standbyBusy = false }
   }
 </script>
@@ -170,11 +174,6 @@
   </section>
   <Temperatures {panel} {status} {connected}/>
 </div>
-{#if issue || job.message}
-  <div class="notice row spread" role="alert">{issue || job.message}
-    {#if issue}<button class="square" aria-label="Dismiss error" onclick={() => issue=''}><Icon name="close"/></button>{/if}
-  </div>
-{/if}
 
 {#if zModal && active}
   <LiveZModal {panel} {status} {connected} initialTool={tool} close={() => zModal = false}/>

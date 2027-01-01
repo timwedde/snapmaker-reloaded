@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { swipeSelect } from './swipe'
+  import { notify } from './notifications.svelte'
 
   let { panel, status, connected, openFiles }: {
     panel: Panel; status: Status; connected: boolean; openFiles: () => void
@@ -56,6 +57,14 @@
   const offset = $derived(machine.z_offsets[tool])
   const phase = $derived(machine.phase)
   const filename = $derived(status.print_stats.filename)
+  const posStatus = $derived.by(() => {
+    if (!connected) return { text: 'OFFLINE', live: false }
+    if (status.webhooks.state !== 'ready') return { text: (status.webhooks.state_message || status.webhooks.state).toUpperCase(), live: false }
+    if (['complete', 'cancelled', 'error'].includes(status.print_stats.state)) return { text: 'CLEAR BED ON PANEL', live: false }
+    if (!machine.controls_ready && !machine.busy && !pending) return { text: 'UNAVAILABLE', live: false }
+    if (machine.busy || pending === 'home') return { text: 'BUSY', live: false }
+    return homed ? { text: 'HOMED', live: true } : { text: 'UNHOMED', live: false }
+  })
 
   // Never carry a pending confirmation or hold jog into a new job, mode, or session.
   $effect(() => {
@@ -179,7 +188,9 @@
       await panel.request('/printer/controls', 'POST', command)
       confirm = undefined
     } catch (e) {
-      issue = e instanceof Error ? e.message : 'Command failed. Check the printer before retrying.'
+      const msg = e instanceof Error ? e.message : 'Command failed. Check the printer before retrying.'
+      if (confirm) issue = msg
+      else notify(msg)
     } finally {
       pending = ''
     }
@@ -201,21 +212,6 @@
         Files <Icon name="arrow" size={16}/>
       </button>
     </div>
-  {/if}
-
-  {#if issue && !confirm}
-    <div class="notice row spread" role="alert">
-      <span>{issue}</span>
-      <button class="square compact" aria-label="Dismiss error" onclick={() => issue = ''}>
-        <Icon name="close"/>
-      </button>
-    </div>
-  {:else if status.webhooks.state !== 'ready' || status.print_stats.message}
-    <p class="notice" role="status">{status.print_stats.message || status.webhooks.state_message}</p>
-  {:else if ['complete', 'cancelled', 'error'].includes(status.print_stats.state)}
-    <p class="terminal">Clear the bed and dismiss the print result on the touchscreen to move the axes.</p>
-  {:else if !machine.controls_ready && !machine.busy && !pending}
-    <p class="notice" role="status">Machine controls are unavailable. Check the printer panel.</p>
   {/if}
 
   {#if active}
@@ -278,11 +274,11 @@
           <div class="row spread label muted">
             <span>POSITION · MM</span>
             <span class="row pos-state" role="status">
-              {#if homed && !machine.busy && pending !== 'home'}
+              {#if posStatus.live}
                 <i class="live" aria-hidden="true"></i>
-                <span class="homed-text">HOMED</span>
+                <span class="homed-text">{posStatus.text}</span>
               {:else}
-                <span>{machine.busy || pending === 'home' ? 'BUSY' : 'UNHOMED'}</span>
+                <span>{posStatus.text}</span>
               {/if}
             </span>
           </div>
@@ -488,7 +484,6 @@
 
 <style>
   .move { gap: 16px; }
-  .terminal { color: var(--dim); }
   .job { overflow-wrap: anywhere; }
   .job button { flex-shrink: 0; }
 

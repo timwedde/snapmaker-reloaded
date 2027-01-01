@@ -2,6 +2,7 @@
   import type { Panel, Status } from './api'
   import Icon from './Icon.svelte'
   import TempModal from './TempModal.svelte'
+  import { notify } from './notifications.svelte'
 
   let { panel, status, connected, openMove }: {
     panel: Panel; status: Status; connected: boolean; openMove: () => void
@@ -16,7 +17,6 @@
   let lastHardwareTool: number | null = null
   let heater = $state<number>()
   let pending = $state('')
-  let issue = $state('')
 
   const machine = $derived(status.artisan)
   const tool = $derived(status.toolhead.extruder === 'extruder1' ? 1 : 0)
@@ -47,6 +47,9 @@
   )
   const oledStatus = $derived.by(() => {
     if (!connected) return { text: 'OFFLINE', tone: 'warn' }
+    if (status.webhooks.state !== 'ready') return { text: (status.webhooks.state_message || status.webhooks.state).toUpperCase(), tone: 'warn' }
+    if (['complete', 'cancelled', 'error'].includes(status.print_stats.state)) return { text: 'CLEAR BED & DISMISS ON PANEL', tone: 'warn' }
+    if (!machine.controls_ready && !machine.busy && !pending) return { text: 'CONTROLS UNAVAILABLE', tone: 'warn' }
     if (switching) return { text: 'SWITCHING NOZZLE…', tone: 'warn' }
     if (pending) return { text: 'MACHINE BUSY', tone: 'warn' }
     if (canFeed && selectedTool === tool) return { text: 'READY TO FEED', tone: 'ready' }
@@ -80,20 +83,18 @@
 
   function edit(index: number) {
     if (!canHeat) return
-    issue = ''
     heater = index
   }
 
   async function send(command: Command) {
     if (!ready) return
     pending = command.action
-    issue = ''
     try {
       await panel.request('/printer/controls', 'POST', command)
       heater = undefined
     } catch (e) {
       if (command.action === 'switch') selectedTool = tool
-      issue = e instanceof Error ? e.message : 'Command failed. Check the printer before retrying.'
+      notify(e instanceof Error ? e.message : 'Command failed. Check the printer before retrying.')
     } finally {
       pending = ''
     }
@@ -101,26 +102,10 @@
 
   function dismiss() {
     heater = undefined
-    issue = ''
   }
 </script>
 
 <div class="filament stack">
-  {#if issue && heater === undefined}
-    <div class="notice row spread" role="alert">
-      <span>{issue}</span>
-      <button class="square compact" aria-label="Dismiss error" onclick={() => issue = ''}>
-        <Icon name="close"/>
-      </button>
-    </div>
-  {:else if status.webhooks.state !== 'ready' || status.print_stats.message}
-    <p class="notice" role="status">{status.print_stats.message || status.webhooks.state_message}</p>
-  {:else if ['complete', 'cancelled', 'error'].includes(status.print_stats.state)}
-    <p class="terminal">Clear the bed and dismiss the print result on the touchscreen to use filament controls.</p>
-  {:else if !machine.controls_ready && !machine.busy && !pending}
-    <p class="notice" role="status">Machine controls are unavailable. Check the printer panel.</p>
-  {/if}
-
   <section class="screen oled stack" aria-label="Dual extruder temperatures">
     <div class="row spread oled-head">
       <span class="label muted">DUAL EXTRUDER</span>
@@ -261,7 +246,6 @@
 
 <style>
   .filament { gap: 16px; }
-  .terminal { color: var(--dim); }
   .oled { gap: 16px; }
   .oled-head { flex-wrap: wrap; gap: 8px; }
   .oled-status { color: var(--orange); }

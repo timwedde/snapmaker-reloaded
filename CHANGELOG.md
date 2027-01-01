@@ -59,6 +59,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Replace layout-shifting error, connection, and upload banners in the web dashboard with floating bottom-right OLED toasts (visible across all tabs for uploads), a header `Reconnecting…` status pill, and in-place OLED status badges.
 - Align the web dashboard’s Saved bed mesh view with the Rune touchscreen: side-by-side Heights and interactive draggable 3D surface views (with Front marker and Reset view), Range/Lowest/Highest OLED stats, and non-selectable height cells.
 - Require holding the Pause button to pause an active print on both the Rune touchscreen and web dashboard, matching Stop.
 - Align remaining and estimated finish times across the Rune touchscreen and web dashboard using a single shared progress-weighted blend of slicer estimate and live print pace.

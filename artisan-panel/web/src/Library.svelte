@@ -4,14 +4,13 @@
   import Icon from './Icon.svelte'
   import FileDialog from './FileDialog.svelte'
   import Thumbnail from './Thumbnail.svelte'
+  import { notifications, notify } from './notifications.svelte'
 
   let { panel, status, connected, revision, visible }: { panel:Panel; status:Status; connected:boolean; revision:number; visible:boolean } = $props()
   let folder = $state('')
   let content = $state.raw<Folder>()
   let selected = $state.raw<Entry>()
   let loading = $state(false)
-  let issue = $state('')
-  let notice = $state('')
   let progress = $state<number>()
   let dragging = $state(false)
   let picker: HTMLInputElement
@@ -38,11 +37,9 @@
   let version = 0
   async function refresh(next: string) {
     const request = ++version
-    issue = ''
     loading = true
     if (folder !== next) {
       content = undefined
-      notice = ''
       folder = next
     }
     try {
@@ -50,7 +47,7 @@
       const listing = await panel.request<Folder>('/server/files/directory?path=' + encodeURIComponent(root))
       if (request === version) content = listing
     } catch (error) {
-      if (request === version) issue = error instanceof Error ? error.message : 'Cannot read this folder.'
+      if (request === version) notify(error instanceof Error ? error.message : 'Cannot read this folder.')
     } finally { if (request === version) loading = false }
   }
 
@@ -59,26 +56,28 @@
     if (!visible || busy || !chosen?.length || selected) return
     const queue = Array.from(chosen)
     picker.value = ''
-    notice = issue = ''
     if (queue.some(file => !/\.g(co|code)$/i.test(file.name) || !file.size || file.size > 512*1024*1024)) {
-      issue = 'Choose nonempty .gcode or .gco files up to 512 MB each.'
+      notify('Choose nonempty .gcode or .gco files up to 512 MB each.')
       return
     }
     let failure = ''
     try {
       for (const [i, file] of queue.entries()) {
         progress = 0
-        notice = (queue.length>1 ? (i+1)+'/'+queue.length+' · ' : '') + displayName(file.name)
-        await panel.upload(file, folder, p => progress=p)
+        const label = (queue.length>1 ? (i+1)+'/'+queue.length+' · ' : '') + displayName(file.name)
+        notifications.upload = { name: label, progress: 0 }
+        await panel.upload(file, folder, p => {
+          progress = p
+          notifications.upload = { name: label, progress: p }
+        })
       }
-      notice = ''
     } catch (error) {
       failure = error instanceof Error ? error.message : 'Upload failed'
-      notice = ''
     } finally {
       progress = undefined
+      notifications.upload = null
       await refresh(folder)
-      if (failure) issue = failure
+      if (failure) notify(failure)
     }
   }
 
@@ -111,17 +110,6 @@
       {/each}
     </nav>
   {/if}
-  {#if progress != null}
-    <div class="transfer stack" role="status">
-      <div class="row spread"><strong>{notice}</strong><span class="label">{progress===100?'Checking…':progress+'%'}</span></div>
-      <progress value={progress} max="100" aria-label="Upload progress"></progress>
-    </div>
-  {:else if issue || notice}
-    <div class={['row spread feedback',{notice: !!issue}]} role="status">
-      {issue || notice}
-      <button class="square" aria-label="Dismiss" onclick={() => issue=notice=''}><Icon name="close"/></button>
-    </div>
-  {/if}
   <div class="files" aria-busy={loading}>
     {#each dirs as dir (dir)}
       <button class="tile" disabled={busy} onclick={() => refresh(path(dir))} title={dir}>
@@ -131,13 +119,13 @@
       </button>
     {/each}
     {#each files as file (path(file.filename)+'-'+file.modified)}
-      <button class="tile" disabled={busy} title={displayName(file.filename)} onclick={() => {selected=file;issue=notice=''}}>
+      <button class="tile" disabled={busy} title={displayName(file.filename)} onclick={() => {selected=file}}>
         <div class="preview"><Thumbnail {panel} path={path(file.filename)} size={38}/></div>
         <span class="tile-name">{displayName(file.filename)}</span>
         <span class="label row spread">{bytes(file.size)}<span>{new Date(file.modified*1000).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></span>
       </button>
     {/each}
-    {#if !loading && !issue}
+    {#if !loading}
       <button class={['drop',{empty:!files.length && !dirs.length}]} disabled={busy} onclick={() => picker.click()}>
         <Icon name="upload" size={27}/>
         <strong>Drop G-code here</strong>
@@ -153,7 +141,7 @@
 {#if selected}
   <FileDialog {panel} {status} {connected} entry={selected} file={path(selected.filename)}
     close={() => selected=undefined}
-    updated={(text) => {selected=undefined; notice=text; void refresh(folder)}}/>
+    updated={() => {selected=undefined; void refresh(folder)}}/>
 {/if}
 
 <style>
@@ -177,9 +165,6 @@
   .drop:active:not(:disabled),.drop:disabled{transform:none;box-shadow:none;background:transparent;border-color:var(--seam)}
   .drop.empty{grid-column:1/-1}
   .drop span{font-size:13px;font-weight:500}
-  .feedback,.transfer{overflow-wrap:anywhere}
-  .transfer{gap:8px}
-  .transfer .label{white-space:nowrap}
   .overlay{position:fixed;inset:0;display:grid;place-items:center;background:rgba(8,9,11,.82);color:#fff;font-size:24px;pointer-events:none}
   .overlay .stack{max-width:90vw;align-items:center;border:2px dashed var(--orange);border-radius:16px;padding:30px;overflow-wrap:anywhere}
   @media(max-width:520px){.files{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.tile-name{font-size:14px}.tile .label{font-size:11px}.preview,.folder{height:100px}.drop:not(.empty){font-size:14px}}

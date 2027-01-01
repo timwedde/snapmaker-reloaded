@@ -5,6 +5,7 @@
   import Mesh from './Mesh.svelte'
   import Modal from './Modal.svelte'
   import { swipeSelect } from './swipe'
+  import { notify } from './notifications.svelte'
 
   type ControlCommand =
     | { action: 'machine_name'; name: string }
@@ -55,7 +56,6 @@
   let nameModal = $state(false)
   let nameDraft = $state('')
   let pending = $state('')
-  let issue = $state('')
   let copied = $state('')
   let copyTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -179,7 +179,6 @@
       return
     }
     pending = command.action
-    issue = ''
     if (command.action === 'light') pendingLight = command.brightness
     if (command.action === 'jog_speed') {
       if (command.group === 0) pendingXySpeed = command.speed
@@ -194,7 +193,7 @@
       await panel.request('/printer/controls', 'POST', command)
       if (command.action === 'machine_name') nameModal = false
     } catch (error) {
-      issue = error instanceof Error ? error.message : 'Command failed. Check the printer before retrying.'
+      notify(error instanceof Error ? error.message : 'Command failed. Check the printer before retrying.')
     } finally {
       pending = ''
       pendingLight = null
@@ -236,15 +235,6 @@
   </div>
 
   <div class="settings-pane stack">
-    {#if issue}
-      <div class="notice row spread" role="alert">
-        <span>{issue}</span>
-        <button type="button" class="square compact" aria-label="Dismiss error" onclick={() => issue = ''}>
-          <Icon name="close" size={16}/>
-        </button>
-      </div>
-    {/if}
-
     {#if cat === 0}
       <button
         type="button"

@@ -9,6 +9,8 @@
   import Move from './Move.svelte'
   import History from './History.svelte'
   import Settings from './Settings.svelte'
+  import Toasts from './Toasts.svelte'
+  import { notifications, notify } from './notifications.svelte'
 
   const tabs = [
     { name: 'Files', dot: 'var(--orange)' },
@@ -52,6 +54,12 @@
     try { localStorage.setItem(themeStorage, webDark ? 'dark' : 'bright') } catch { /* ignore */ }
   })
 
+  $effect(() => {
+    if (storageWarning && panel && status) {
+      notify('Browser storage unavailable. The key may need to be entered again.', 'warn')
+    }
+  })
+
   function forget(reason = '') {
     panel?.close()
     panel = undefined
@@ -63,6 +71,8 @@
     hidden = true
     remember = false
     message = reason
+    notifications.clear()
+    notifications.upload = null
     try { localStorage.removeItem(storage) } catch { storageWarning = true }
   }
 
@@ -165,11 +175,13 @@
       {/each}
     </nav>
     <div class="row status">
-      <span class="label connection"><i class={{live:connected}}></i>{connected ? 'Live' : 'Offline'}</span>
+      {#if connected}
+        <span class="label connection"><i class="live"></i>Live</span>
+      {:else}
+        <span class="label conn-pill warn" role="status"><i class="warn-dot"></i>Reconnecting…</span>
+      {/if}
     </div>
   </header>
-  {#if message}<p class="notice" role="status">{message}</p>{/if}
-  {#if storageWarning}<p class="notice">Browser storage unavailable. The key may need to be entered again.</p>{/if}
   <div hidden={tab!=='Files'}>
     <Monitor {panel} {status} {connected}/>
     <Library {panel} {status} {connected} {revision} visible={tab==='Files'}/>
@@ -192,6 +204,7 @@
       forget={() => forget()}
     />
   {/if}
+  <Toasts/>
 {:else if restoring}
   <div class="center restoring">
     <div class="stack">
@@ -232,6 +245,8 @@
 <style>
   header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
   header .status{justify-self:end}
+  .conn-pill{display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border-radius:10px;background:rgba(255,85,25,0.14);color:var(--orange);border:1px solid rgba(255,85,25,0.35)}
+  .warn-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--orange)}
   nav{display:grid;grid-template-columns:repeat(5,auto);gap:10px}
   nav button{min-height:48px;padding:0 16px;justify-content:space-between;font-size:15px;white-space:nowrap}
   nav [aria-current]{

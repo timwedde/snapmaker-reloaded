@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Thumbnail from './Thumbnail.svelte'
+  import { notify } from './notifications.svelte'
 
   const outcomes = {
     in_progress:'In progress', completed:'Completed', cancelled:'Stopped',
@@ -61,7 +62,7 @@
         start = offset
       }
     } catch (e) {
-      if (n === generation) error = e instanceof Error ? e.message : 'Cannot read print history.'
+      if (n === generation) notify(e instanceof Error ? e.message : 'Cannot read print history.')
     } finally { if (n === generation) loading = false }
   }
 
@@ -83,7 +84,6 @@
   <div class="row spread">
     <h2>Print history</h2>
   </div>
-  {#if error && !selected}<p class="notice" role="alert">{error}</p>{/if}
   {#if results?.count}
     {#if ['complete','cancelled','error'].includes(printState)}
       <p class="guidance">Clear the bed and dismiss the print result on the touchscreen before reprinting.</p>
