@@ -68,10 +68,10 @@
     try {
       for (const [i, file] of queue.entries()) {
         progress = 0
-        notice = (queue.length>1 ? (i+1)+'/'+queue.length+' · ' : '') + file.name
-        const saved = await panel.upload(file, folder, p => progress=p)
-        notice = queue.length===1 ? 'Uploaded '+displayName(saved) : (i+1)+' files uploaded'
+        notice = (queue.length>1 ? (i+1)+'/'+queue.length+' · ' : '') + displayName(file.name)
+        await panel.upload(file, folder, p => progress=p)
       }
+      notice = ''
     } catch (error) {
       failure = error instanceof Error ? error.message : 'Upload failed'
       notice = ''
