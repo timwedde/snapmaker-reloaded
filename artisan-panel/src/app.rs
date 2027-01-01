@@ -595,24 +595,6 @@ fn usb_available() -> bool {
         })
 }
 
-pub(crate) fn clamp_jog_step(current: f32, sign: f32, step: f32) -> Option<f32> {
-    let d = if sign < 0. {
-        if current <= 0.05 {
-            return None;
-        }
-        -step.min(current)
-    } else if sign > 0. {
-        if current >= 399.95 {
-            return None;
-        }
-        step.min(400. - current)
-    } else {
-        return None;
-    };
-    let rounded = (d * 100.).round() / 100.;
-    (rounded.abs() >= 0.05).then_some(rounded)
-}
-
 impl State {
     pub fn new() -> Self {
         Self::with_wake(|| {})
@@ -1480,12 +1462,9 @@ impl State {
             .iter()
             .find(|j| j.delta[axis] != 0.)
             .map_or(0., |j| j.delta[axis] * sign);
-        let can_step = self.status.xyz.is_some_and(|xyz| {
-            clamp_jog_step(xyz[axis], sign, crate::machine::JOG_STEPS[self.step]).is_some()
-        });
         // Lock the opposing direction from the first tap through completion.
+        // The controller clamps every move to its live soft endstops.
         let enabled = self.jog_ready()
-            && can_step
             && active >= 0.
             && queued >= 0.
             && !(active > 0. && queued > 0.);
@@ -1499,13 +1478,7 @@ impl State {
         {
             return;
         }
-        let Some(mm) = self
-            .status
-            .xyz
-            .and_then(|xyz| clamp_jog_step(xyz[axis], sign, crate::machine::JOG_STEPS[self.step]))
-        else {
-            return;
-        };
+        let mm = sign * crate::machine::JOG_STEPS[self.step];
         if let Some(last) = self.jogs.back_mut()
             && last.at.elapsed() < JOG_WINDOW
             && last.delta[axis] == 0.

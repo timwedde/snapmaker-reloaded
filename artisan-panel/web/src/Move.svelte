@@ -76,33 +76,11 @@
   })
 
   $effect(() => {
-    if (!activeHold) return
-    const axis = activeHold[0] as MoveCmd['axis']
-    const direction = activeHold[1] === '+' ? 1 : -1
-    if (clampedDelta(axis, direction, 0.1) === null) untrack(stopHold)
-  })
-
-  $effect(() => {
     return () => untrack(stopHold)
   })
 
-  function clampedDelta(axis: MoveCmd['axis'], direction: -1 | 1, distance: number): number | null {
-    const current = status.toolhead.position?.['xyz'.indexOf(axis)]
-    if (current == null) return null
-    let d: number
-    if (direction < 0) {
-      if (current <= 0.05) return null
-      d = -Math.min(distance, current)
-    } else {
-      if (current >= 399.95) return null
-      d = Math.min(distance, 400 - current)
-    }
-    const rounded = Math.trunc(d * 100) / 100
-    return Math.abs(rounded) >= 0.05 ? rounded : null
-  }
-
-  function canJogStep(axis: MoveCmd['axis'], direction: -1 | 1) {
-    return ready && idle && homed && clampedDelta(axis, direction, step) !== null
+  function canJogStep(_axis: MoveCmd['axis'], _direction: -1 | 1) {
+    return ready && idle && homed
   }
 
   function holdKey(axis: MoveCmd['axis'], direction: -1 | 1) {
@@ -111,7 +89,6 @@
 
   function canJogHold(axis: MoveCmd['axis'], direction: -1 | 1) {
     const key = holdKey(axis, direction)
-    if (clampedDelta(axis, direction, 0.1) === null) return false
     if (activeHold === key) {
       return connected && idle && homed
     }
@@ -146,7 +123,7 @@
       return
     }
     holdTimer = setInterval(() => {
-      if (!activeHold || !connected || !idle || !homed || clampedDelta(axis, direction, 0.1) === null) {
+      if (!activeHold || !connected || !idle || !homed) {
         stopHold()
         return
       }
@@ -161,8 +138,8 @@
   }
 
   function jog(axis: MoveCmd['axis'], direction: -1 | 1) {
-    const mm = clampedDelta(axis, direction, step)
-    if (!ready || !idle || !homed || mm === null) return
+    if (!ready || !idle || !homed) return
+    const mm = direction * step
     const move: MoveCmd = { action: 'jog', axis, mm }
     if (Math.abs(mm) === 100) {
       issue = ''
@@ -176,8 +153,8 @@
     }
   }
 
-  function canConfirmMove(move: MoveCmd) {
-    return ready && idle && homed && clampedDelta(move.axis, move.mm > 0 ? 1 : -1, Math.abs(move.mm)) === move.mm
+  function canConfirmMove(_move: MoveCmd) {
+    return ready && idle && homed
   }
 
   async function send(command: Command) {

@@ -39,33 +39,16 @@ impl State {
         let command = match operation {
             Control::Home {} if phase == Idle => Command::Home,
             Control::Jog { axis, mm } if phase == Idle => {
-                let xyz = s.xyz.ok_or("Home before moving")?;
+                s.xyz.ok_or("Home before moving")?;
                 let expires = issued + JOG_EXPIRY;
                 if Instant::now() >= expires {
                     return Err("Jog expired");
                 }
-                let index = axis as usize;
-                let current = xyz[index];
-                let next = current + mm;
-                let in_range = (-0.06..=400.06).contains(&next)
-                    || (current < 0. && mm > 0. && next <= 400.06)
-                    || (current > 400. && mm < 0. && next >= -0.06);
-                let valid_step = machine::JOG_STEPS.contains(&mm.abs())
-                    || (mm.abs() >= 0.05
-                        && mm.abs() <= 100.
-                        && (next.abs() < 0.06 || (next - 400.).abs() < 0.06));
-                if !in_range || !valid_step {
-                    return Err("Invalid step or outside travel range");
+                if !machine::JOG_STEPS.contains(&mm.abs()) {
+                    return Err("Invalid jog step");
                 }
-                let clamped = if current > 0. && next < 0. {
-                    -current
-                } else if current < 400. && next > 400. {
-                    400. - current
-                } else {
-                    mm
-                };
                 let mut delta = [0.; 3];
-                delta[index] = clamped;
+                delta[axis as usize] = mm;
                 Command::Jog {
                     delta,
                     expires,
@@ -233,76 +216,21 @@ fn controls_recheck_live_interlocks_and_never_replay_motion() {
             .control(jog(), Instant::now() - JOG_EXPIRY, Idle)
             .is_err()
     );
-    panel.status.xyz = Some([395.; 3]);
-    assert!(send(&mut panel, jog()).is_err());
     panel.status.xyz = Some([-30.6, 403.4, 385.0]);
-    assert!(
-        send(
-            &mut panel,
-            Jog {
-                axis: Axis::X,
-                mm: 10.,
-            }
-        )
-        .is_ok()
-    );
-    assert!(
-        send(
-            &mut panel,
-            Jog {
-                axis: Axis::X,
-                mm: -10.,
-            }
-        )
-        .is_err()
-    );
-    assert!(
-        send(
-            &mut panel,
-            Jog {
-                axis: Axis::Y,
-                mm: -10.,
-            }
-        )
-        .is_ok()
-    );
-    assert!(
-        send(
-            &mut panel,
-            Jog {
-                axis: Axis::Y,
-                mm: 10.,
-            }
-        )
-        .is_err()
-    );
-    panel.status.xyz = Some([4.6, 403.4, 395.0]);
+    for (axis, mm) in [
+        (Axis::X, 10.),
+        (Axis::X, -10.),
+        (Axis::Y, -10.),
+        (Axis::Y, 10.),
+    ] {
+        assert!(send(&mut panel, Jog { axis, mm }).is_ok());
+    }
     assert!(
         send(
             &mut panel,
             Jog {
                 axis: Axis::X,
                 mm: -4.6,
-            }
-        )
-        .is_ok()
-    );
-    assert!(
-        send(
-            &mut panel,
-            Jog {
-                axis: Axis::Z,
-                mm: 5.0,
-            }
-        )
-        .is_ok()
-    );
-    assert!(
-        send(
-            &mut panel,
-            Jog {
-                axis: Axis::Z,
-                mm: 10.0,
             }
         )
         .is_err()

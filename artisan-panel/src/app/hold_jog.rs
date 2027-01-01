@@ -223,8 +223,13 @@ impl State {
                 / 60.
                 / (c.mask().count_ones() as f32).sqrt();
             if let Some(xyz) = &mut self.status.xyz {
+                const LIMITS: [(f32, f32); 3] = [(-31.6, 375.4), (-2.6, 404.4), (0., 420.)];
                 let target = std::array::from_fn(|i| xyz[i] + dir[i] * travel);
-                if target.iter().any(|v| !(0. ..=400.).contains(v)) {
+                if target
+                    .iter()
+                    .zip(LIMITS)
+                    .any(|(v, (min, max))| !(min..=max).contains(v))
+                {
                     self.release_continuous();
                 } else {
                     *xyz = target;

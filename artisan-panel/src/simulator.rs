@@ -96,9 +96,10 @@ impl Simulation {
                     return;
                 }
                 if let Some(xyz) = &mut s.xyz {
+                    const LIMITS: [(f32, f32); 3] = [(-31.6, 375.4), (-2.6, 404.4), (0., 420.)];
                     let mut distance_sq = 0.;
-                    for (pos, step) in xyz.iter_mut().zip(delta) {
-                        let target = (*pos + step).clamp(0., 400.);
+                    for ((pos, step), (min, max)) in xyz.iter_mut().zip(delta).zip(LIMITS) {
+                        let target = (*pos + step).clamp(min, max);
                         distance_sq += (target - *pos).powi(2);
                         *pos = target;
                     }
