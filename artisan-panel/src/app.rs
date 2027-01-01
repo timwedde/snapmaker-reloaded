@@ -39,6 +39,7 @@ pub enum Modal {
 pub enum HoldAction {
     StartPrint,
     PrintAgain,
+    PausePrint,
     StopPrint,
     Standby,
     CalibrateZ,
@@ -1172,8 +1173,12 @@ impl State {
     pub fn feedback_phase(&self) -> Option<Phase> {
         match self.completed_hold {
             Some((
-                HoldAction::StartPrint | HoldAction::PrintAgain | HoldAction::StopPrint
-                | HoldAction::CalibrateZ | HoldAction::Standby,
+                HoldAction::StartPrint
+                | HoldAction::PrintAgain
+                | HoldAction::PausePrint
+                | HoldAction::StopPrint
+                | HoldAction::CalibrateZ
+                | HoldAction::Standby,
                 _,
                 phase,
             )) => Some(phase),
@@ -1226,6 +1231,11 @@ impl State {
             HoldAction::Standby => {
                 if self.can_standby_now() && self.page == 4 && self.settings_cat == 3 {
                     self.send(Command::EnterStandby);
+                }
+            }
+            HoldAction::PausePrint => {
+                if self.status.ready() && self.status.phase == Phase::Printing {
+                    self.send(Command::Pause);
                 }
             }
             HoldAction::StopPrint => {

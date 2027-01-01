@@ -122,16 +122,29 @@
     </div>
     {#if active}
       <div class="controls" role="group" aria-label="Print controls">
-        <button class="dark deck-key" disabled={!enabled || unavailable} onclick={() => command(paused?'resume':'pause')}>
-          <span class="deck-top">
-            <span class="dot" style:background={paused ? 'var(--blue)' : 'var(--orange)'} aria-hidden="true"></span>
-            <span class="label deck-tag">{busy==='pause'?'PAUSING':busy==='resume'?'RESUMING':paused?'PAUSED':'LIVE'}</span>
-          </span>
-          <span class="deck-bottom">
-            <strong class="deck-label">{busy==='pause'?'Pausing…':busy==='resume'?'Resuming…':paused?'Resume':'Pause'}</strong>
-            <span class="deck-sub">{paused?'Continue print':'Pause print'}</span>
-          </span>
-        </button>
+        {#if paused}
+          <button class="dark deck-key" disabled={!enabled || unavailable} onclick={() => command('resume')}>
+            <span class="deck-top">
+              <span class="dot" style:background="var(--blue)" aria-hidden="true"></span>
+              <span class="label deck-tag">{busy==='resume'?'RESUMING':'PAUSED'}</span>
+            </span>
+            <span class="deck-bottom">
+              <strong class="deck-label">{busy==='resume'?'Resuming…':'Resume'}</strong>
+              <span class="deck-sub">Continue print</span>
+            </span>
+          </button>
+        {:else}
+          <HoldKey
+            variant="dark"
+            tag="HOLD"
+            label="Pause"
+            sub="Pause print"
+            busy={busy==='pause'}
+            busyTag="PAUSING…"
+            disabled={!enabled || unavailable}
+            onconfirm={() => command('pause')}
+          />
+        {/if}
         <button class="deck-key" disabled={!connected || unavailable} onclick={() => zModal = true}>
           <span class="deck-top">
             <span class="dot" style:background="var(--blue)" aria-hidden="true"></span>

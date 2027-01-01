@@ -1056,41 +1056,41 @@ pub(super) fn job(s: &State, t: Theme, phase: Phase) -> El {
         format!("{:+.2} mm", st.offsets[active_noz])
     };
 
-    let pause_style = KeyStyle::Dark;
-    let (_, _, _, p_ink, p_sub) = pause_style.colors(t, active);
-    let pause_box = key_box(
-        t,
-        key_w,
-        deck_h,
-        pause_style,
-        active,
-        col()
-            .padding(18.)
-            .child(dot(if paused { GREEN } else { t.oled_ink }))
-            .child(spacer())
-            .child(label(
-                if paused { "Resume" } else { "Pause" },
-                28.,
-                800.,
-                p_ink,
-            ))
-            .child(label(
-                if paused { "Continue" } else { "Pause print" },
-                16.,
-                600.,
-                p_sub,
-            )),
-    );
-    let pause_btn = if active {
-        tap(pause_box, "job-pause", move |s| {
-            s.send(if paused {
-                Command::Resume
-            } else {
-                Command::Pause
-            });
-        })
+    let pause_btn = if paused {
+        let pause_style = KeyStyle::Dark;
+        let (_, _, _, p_ink, p_sub) = pause_style.colors(t, active);
+        let pause_box = key_box(
+            t,
+            key_w,
+            deck_h,
+            pause_style,
+            active,
+            col()
+                .padding(18.)
+                .child(dot(GREEN))
+                .child(spacer())
+                .child(label("Resume", 28., 800., p_ink))
+                .child(label("Continue", 16., 600., p_sub)),
+        );
+        if active {
+            tap(pause_box, "job-pause", |s| s.send(Command::Resume))
+        } else {
+            pause_box
+        }
     } else {
-        pause_box
+        hold_key(
+            s,
+            t,
+            "job-pause",
+            HoldAction::PausePrint,
+            "HOLD",
+            "Pause",
+            Some("Pause print".into()),
+            key_w,
+            deck_h,
+            KeyStyle::Dark,
+            active,
+        )
     };
 
     let deck = row()
