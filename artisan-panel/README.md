@@ -52,7 +52,7 @@ Install a JDK, Android SDK platform 36, Build Tools and NDK. Set ANDROID_HOME an
 
 ```sh
 rustup target add armv7-linux-androideabi
-cargo install --locked --git https://github.com/timwedde/rune --rev 38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694 rune-cli
+cargo install --locked --git https://github.com/timwedde/rune --rev f69fd49962b516d992c8c33644beded6fd52accd rune-cli
 rune android build --release --abi armeabi-v7a --strip symbols --compile-sdk 36 --res res --skip-so-check -o target/android/simulator
 ```
 

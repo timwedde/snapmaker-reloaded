@@ -26,13 +26,13 @@ memchr = "2"
 tempfile = "3"
 rustix = { version = "1", features = ["fs", "system", "time"] }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
-rune-codecs = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694" }
-rune = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694", default-features = false, features = [
+rune-codecs = { git = "https://github.com/timwedde/rune", rev = "f69fd49962b516d992c8c33644beded6fd52accd" }
+rune = { git = "https://github.com/timwedde/rune", rev = "f69fd49962b516d992c8c33644beded6fd52accd", default-features = false, features = [
     "virtual-list", "embedded-fonts", "retained-paint", "cpu-boot"
 ] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
-rune = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694", default-features = false, features = [
+rune = { git = "https://github.com/timwedde/rune", rev = "f69fd49962b516d992c8c33644beded6fd52accd", default-features = false, features = [
     "direct-metal", "direct-vulkan", "uber-shaders", "png"
 ] }
 
@@ -49,5 +49,5 @@ jni = "0.22.5"
 bytemuck = "1"
 glow = "0.16"
 khronos-egl = { version = "6", features = ["static", "no-pkg-config"] }
-rune-paint = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694" }
-rune-text = { git = "https://github.com/timwedde/rune", rev = "38a4f8e9b61457ea73d48a1ef1bdbbffbc22b694" }
+rune-paint = { git = "https://github.com/timwedde/rune", rev = "f69fd49962b516d992c8c33644beded6fd52accd" }
+rune-text = { git = "https://github.com/timwedde/rune", rev = "f69fd49962b516d992c8c33644beded6fd52accd" }
