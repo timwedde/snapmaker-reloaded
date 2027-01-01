@@ -259,7 +259,7 @@
         <span class="label view-tag">EDIT →</span>
       </button>
 
-      <div class="setting-row control-row">
+      <div class="setting-row control-row inline-row">
         <div class="meta">
           <strong>Appearance</strong>
           <span class="sub">Bright aluminum or dark obsidian</span>
@@ -828,9 +828,19 @@
       padding: 12px 14px;
     }
 
-    .control-row {
+    .control-row:not(.inline-row) {
       flex-direction: column;
       align-items: stretch;
+    }
+
+    .inline-row {
+      gap: 12px;
+    }
+
+    .inline-row .seg-key {
+      min-width: 60px;
+      padding: 8px 12px;
+      font-size: 14px;
     }
 
     .seg-bar,
