@@ -569,7 +569,12 @@ fn dock(s: &State, t: Theme) -> El {
         bar = bar.child(
             item.key(format!("dock-{i}"))
                 .role("button")
-                .on_press(move |s: &mut State, tx: &mut Tx| s.navigate(i, tx)),
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    if !s.status.busy && s.page != i {
+                        s.play(crate::sound::Sound::Tap);
+                    }
+                    s.navigate(i, tx);
+                }),
         );
     }
     bar

@@ -7,6 +7,8 @@ import android.app.AlertDialog;
 import android.app.NativeActivity;
 import android.content.Intent;
 import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
 import android.media.SoundPool;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -44,6 +46,7 @@ public final class LaunchActivity extends Activity {
         private final AtomicBoolean tzFetching = new AtomicBoolean(false);
         private volatile long tzLastNetwork = -1L;
         private SoundPool soundPool;
+        private AudioTrack audioKeepAlive;
         private final int[] soundIds = new int[14];
 
         private final ArrayList<NsdManager.RegistrationListener> registrations = new ArrayList<>();
@@ -119,6 +122,7 @@ public final class LaunchActivity extends Activity {
                     .invoke(service, 0, value);
                 if (result != 0) throw new IllegalStateException("Light service returned " + result);
                 dark = blank;
+                setAudioKeepAlive(!blank);
                 android.util.Log.i("ArtisanPanel", "Standby backlight " + brightness);
                 return true;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
@@ -127,8 +131,14 @@ public final class LaunchActivity extends Activity {
             }
         }
 
+        @Override protected void onResume() {
+            super.onResume();
+            if (!dark) setAudioKeepAlive(true);
+        }
+
         @Override protected void onPause() {
             setStandbyLight(false);
+            setAudioKeepAlive(false);
             super.onPause();
         }
 
@@ -244,9 +254,55 @@ public final class LaunchActivity extends Activity {
                 for (int i = 0; i < rawIds.length; i++) {
                     soundIds[i] = soundPool.load(this, rawIds[i], 1);
                 }
+                initAudioKeepAlive(attrs);
             } catch (RuntimeException e) {
                 android.util.Log.w("ArtisanPanel", "SoundPool init failed", e);
                 soundPool = null;
+            }
+        }
+
+        // Keep Android's AudioFlinger output and speaker amplifier awake while the
+        // panel is active so short UI clicks do not get clipped by HAL standby wake-up.
+        private void initAudioKeepAlive(AudioAttributes attrs) {
+            try {
+                int frames = 4800; // 200 ms of silent 24 kHz mono 16-bit PCM
+                byte[] silence = new byte[frames * 2];
+                AudioFormat fmt = new AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(24000)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build();
+                AudioTrack track = new AudioTrack.Builder()
+                    .setAudioAttributes(attrs)
+                    .setAudioFormat(fmt)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(silence.length)
+                    .build();
+                if (track.getState() == AudioTrack.STATE_INITIALIZED) {
+                    track.write(silence, 0, silence.length);
+                    track.setLoopPoints(0, frames, -1);
+                    audioKeepAlive = track;
+                } else {
+                    track.release();
+                }
+            } catch (RuntimeException e) {
+                android.util.Log.w("ArtisanPanel", "Audio keep-alive init failed", e);
+            }
+        }
+
+        private synchronized void setAudioKeepAlive(boolean active) {
+            AudioTrack track = audioKeepAlive;
+            if (track == null) return;
+            try {
+                if (active) {
+                    if (track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
+                        track.play();
+                    }
+                } else if (track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) {
+                    track.pause();
+                }
+            } catch (RuntimeException e) {
+                android.util.Log.w("ArtisanPanel", "Audio keep-alive toggle failed", e);
             }
         }
 
@@ -269,6 +325,11 @@ public final class LaunchActivity extends Activity {
 
         @Override protected void onDestroy() {
             if (current == this) current = null;
+            if (audioKeepAlive != null) {
+                setAudioKeepAlive(false);
+                audioKeepAlive.release();
+                audioKeepAlive = null;
+            }
             if (soundPool != null) {
                 soundPool.release();
                 soundPool = null;

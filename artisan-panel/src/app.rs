@@ -1318,10 +1318,12 @@ impl State {
             }
             HoldAction::PausePrint => {
                 if self.status.ready() && self.status.phase == Phase::Printing {
+                    self.play(Sound::HoldConfirm);
                     self.send(Command::Pause);
                 }
             }
             HoldAction::StopPrint => {
+                self.play(Sound::HoldConfirm);
                 self.modal = None;
                 self.send(Command::Stop);
             }

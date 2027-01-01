@@ -333,6 +333,10 @@ fn run(app: &AndroidApp) -> Result<(), String> {
                         }
                         input(&mut rt, e, sliding)
                     }) {}
+                    #[cfg(feature = "machine")]
+                    for (sound, volume) in rt.state.take_sounds() {
+                        play_sound(app, sound, volume);
+                    }
                 }
             }
             _ => {}

@@ -365,6 +365,7 @@ fn save_actions(s: &State, t: Theme, width: f32, bed: bool) -> El {
             button
                 .role("button")
                 .on_press(|s: &mut State, tx: &mut Tx| {
+                    s.play(crate::sound::Sound::Tap);
                     tx.motion_curve(Curve::tween(0.16, TE_EASE));
                     s.send(Command::Save);
                     s.calibration_save_pending = s.status.busy;

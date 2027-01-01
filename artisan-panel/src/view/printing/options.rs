@@ -9,6 +9,7 @@ const SNAP: Curve = Curve::tween(0.21, Easing::cubic(0.32, 1.66, 0.56, 1.));
 const POP: Curve = Curve::tween(0.18, Easing::cubic(0.2, 1.54, 0.48, 1.));
 
 fn toggle_panel(s: &mut State, tx: &mut Tx) {
+    s.play(crate::sound::Sound::Tap);
     s.print_options = !s.print_options;
     s.standby_preview = None;
     tx.motion_curve(GLIDE);
