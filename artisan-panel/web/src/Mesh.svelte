@@ -516,6 +516,11 @@
 
   @media (max-width: 780px) {
     .mesh-shell { grid-template-columns: 1fr; }
+    .mesh-right { display: contents; }
+    .stats-oled { order: 1; }
+    .mode-bar { order: 2; }
+    .mesh-left { order: 3; }
+    .close-key { order: 4; }
     .viewport { flex: 0 0 300px; height: 300px; }
     .grid { width: min(100%, 296px); height: min(100%, 296px); }
   }
