@@ -2,13 +2,28 @@ package dev.snapmaker.artisanpanel.machine;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.AlarmManager;
 import android.app.AlertDialog;
 import android.app.NativeActivity;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.os.Bundle;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.TimeZone;
+import java.util.concurrent.atomic.AtomicBoolean;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -24,6 +39,8 @@ public final class LaunchActivity extends Activity {
         private static Panel current;
         private boolean dark;
         private PanelWifi wifi;
+        private ConnectivityManager.NetworkCallback tzCallback;
+        private final AtomicBoolean tzFetching = new AtomicBoolean(false);
 
         private final ArrayList<NsdManager.RegistrationListener> registrations = new ArrayList<>();
 
@@ -112,13 +129,97 @@ public final class LaunchActivity extends Activity {
         }
 
 
+        private void startTimezoneSync() {
+            SharedPreferences prefs = getSharedPreferences("panel_system", MODE_PRIVATE);
+            if (prefs.getBoolean("timezone_synced", false)) return;
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm == null) return;
+            NetworkRequest req = new NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build();
+            tzCallback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) {
+                    if (!tzFetching.compareAndSet(false, true)) return;
+                    new Thread(() -> {
+                        try {
+                            String tz = fetchTimezone();
+                            if (tz != null) {
+                                AlarmManager am = getSystemService(AlarmManager.class);
+                                if (am != null) {
+                                    am.setTimeZone(tz);
+                                    prefs.edit().putBoolean("timezone_synced", true).apply();
+                                    android.util.Log.i("ArtisanPanel", "Auto-synced timezone: " + tz);
+                                    stopTimezoneSync();
+                                    return;
+                                }
+                            }
+                        } catch (RuntimeException e) {
+                            android.util.Log.w("ArtisanPanel", "Timezone sync failed", e);
+                        } finally {
+                            tzFetching.set(false);
+                        }
+                    }, "tz-sync").start();
+                }
+            };
+            try {
+                cm.registerNetworkCallback(req, tzCallback);
+            } catch (RuntimeException e) {
+                tzCallback = null;
+                android.util.Log.w("ArtisanPanel", "Could not watch network for timezone sync", e);
+            }
+        }
+
+        private synchronized void stopTimezoneSync() {
+            if (tzCallback == null) return;
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm != null) {
+                try {
+                    cm.unregisterNetworkCallback(tzCallback);
+                } catch (RuntimeException ignored) {}
+            }
+            tzCallback = null;
+        }
+
+        private static String fetchTimezone() {
+            HashSet<String> valid = new HashSet<>(Arrays.asList(TimeZone.getAvailableIDs()));
+            for (String endpoint : new String[]{
+                "https://ipapi.co/timezone/",
+                "https://ipinfo.io/timezone",
+            }) {
+                HttpURLConnection conn = null;
+                try {
+                    conn = (HttpURLConnection) new URL(endpoint).openConnection();
+                    conn.setConnectTimeout(5000);
+                    conn.setReadTimeout(5000);
+                    conn.setRequestProperty("User-Agent", "ArtisanPanel/0.1");
+                    if (conn.getResponseCode() != 200) continue;
+                    try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)
+                    )) {
+                        String line = reader.readLine();
+                        if (line != null) {
+                            String tz = line.trim();
+                            if (valid.contains(tz)) return tz;
+                        }
+                    }
+                } catch (Exception e) {
+                    android.util.Log.w("ArtisanPanel", "Timezone probe failed: " + endpoint, e);
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }
+            return null;
+        }
+
         @Override protected void onCreate(Bundle state) {
             super.onCreate(state);
             current = this;
+            startTimezoneSync();
         }
 
         @Override protected void onDestroy() {
             if (current == this) current = null;
+            stopTimezoneSync();
             stopDiscovery();
             if (wifi != null) wifi.close();
             super.onDestroy();
