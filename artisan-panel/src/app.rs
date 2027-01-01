@@ -48,6 +48,7 @@ pub enum HoldAction {
     ClearOsk,
     ForgetWifi,
     RotateKey,
+    DiscardRecovery,
     RestartController,
 }
 
@@ -1191,6 +1192,7 @@ impl State {
                 | HoldAction::StopPrint
                 | HoldAction::CalibrateZ
                 | HoldAction::Standby
+                | HoldAction::DiscardRecovery
                 | HoldAction::RestartController,
                 _,
                 phase,
@@ -1276,6 +1278,12 @@ impl State {
             HoldAction::ClearOsk => {
                 if let Some(osk) = &mut self.osk {
                     osk.value.clear();
+                }
+            }
+            HoldAction::DiscardRecovery => {
+                if self.status.connected {
+                    self.dismissed_error = None;
+                    self.send(Command::DiscardRecovery);
                 }
             }
             HoldAction::RestartController => {
@@ -1810,6 +1818,7 @@ impl State {
         if !self.status.connected
             || (error
                 && !self.hold_completed(HoldAction::StopPrint)
+                && !self.hold_completed(HoldAction::DiscardRecovery)
                 && !self.hold_completed(HoldAction::RestartController))
             || (self.status.phase == Phase::Failed && previous != Phase::Failed)
         {

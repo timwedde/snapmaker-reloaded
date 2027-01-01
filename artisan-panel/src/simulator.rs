@@ -211,7 +211,7 @@ impl Simulation {
                 s.busy = false;
                 self.next = None;
             }
-            ClearError | RestartController => {
+            ClearError | DiscardRecovery | RestartController => {
                 s.error = None;
                 s.read_only = false;
             }

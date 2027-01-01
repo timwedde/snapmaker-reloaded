@@ -28,6 +28,7 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                 | Phase::Resuming
         );
         let controller_fault = s.status.error.as_deref() == Some(e);
+        let saved_recovery = controller_fault && e.contains("saved recovery");
         let w = 640.;
         let inner = w - 48.;
         let mut msg = dialog_shell(t, w).child(
@@ -54,6 +55,22 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                 96.,
                 KeyStyle::Stop,
                 true,
+            ));
+        } else if (saved_recovery || s.hold_completed(HoldAction::DiscardRecovery))
+            && s.status.connected
+        {
+            msg = msg.child(hold_key(
+                s,
+                t,
+                "err-discard-recovery",
+                HoldAction::DiscardRecovery,
+                "HOLD",
+                "Discard saved recovery",
+                None,
+                inner,
+                96.,
+                KeyStyle::Orange,
+                !s.status.busy,
             ));
         } else if (controller_fault || s.hold_completed(HoldAction::RestartController))
             && s.status.connected

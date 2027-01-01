@@ -196,5 +196,6 @@ pub enum Command {
     Save,
     Cancel,
     ClearError,
+    DiscardRecovery,
     RestartController,
 }

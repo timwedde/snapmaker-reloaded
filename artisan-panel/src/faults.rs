@@ -199,38 +199,48 @@ pub(crate) fn cleared_has_no_restrictions(data: &[u8]) -> bool {
 
 /// Decode a SACP (set 0x04, id 0x02) versioned fault inventory response.
 /// Returns:
-/// - `Ok(None)` when the inventory is versioned and completely clean.
-/// - `Ok(Some(message))` when one or more faults or restrictions are active.
+/// - `Ok(None)` when the inventory is versioned and has no active restrictions or fatal faults.
+///   (Level-0 warnings with zero restrictions, such as `FDM_EXCEP_STA_HEATING_FAILED_E0`,
+///   still surface via live notifications but do not require a controller reboot after dismissal.)
+/// - `Ok(Some(message))` when restrictions or fatal (`level > 0`) faults are active.
 /// - `Err(())` when the reply is not a valid Reloaded versioned inventory.
 pub(crate) fn describe_inventory(data: &[u8]) -> Result<Option<String>, ()> {
     let &[0, INVENTORY_VERSION, fault_count, ref rest @ ..] = data else {
         return Err(());
     };
     let mut cursor = rest;
-    let mut titles = Vec::with_capacity(usize::from(fault_count));
+    let mut faults = Vec::with_capacity(usize::from(fault_count));
     for _ in 0..fault_count {
         let (fault, next) = read_fault(cursor).ok_or(())?;
-        titles.push(format_fault(fault));
+        faults.push(fault);
         cursor = next;
     }
     let (bans, tail) = read_bans(cursor).ok_or(())?;
     if !tail.is_empty() {
         return Err(());
     }
-    if titles.is_empty() && bans.is_empty() {
+    let has_fatal = faults.iter().any(|f| f.level > 0);
+    if bans.is_empty() && !has_fatal {
         return Ok(None);
     }
-    if titles.is_empty() {
+    if faults.is_empty() {
         return Ok(Some(format!(
             "Controller restriction active: {}",
             format_restrictions(bans)
         )));
     }
-    let joined = titles.join(" · ");
+    let joined = faults
+        .iter()
+        .map(|&f| format_fault(f))
+        .collect::<Vec<_>>()
+        .join(" · ");
     if bans.is_empty() {
         Ok(Some(joined))
     } else {
-        Ok(Some(format!("{joined} (blocked: {})", format_restrictions(bans))))
+        Ok(Some(format!(
+            "{joined} (blocked: {})",
+            format_restrictions(bans)
+        )))
     }
 }
 
@@ -249,11 +259,21 @@ mod tests {
     #[test]
     fn decodes_inventory_clean_and_faulted() {
         assert_eq!(describe_inventory(&[0, 0xf1, 0, 0]), Ok(None));
+        // Level-0 warning with zero restrictions does not lock controls after dismissal.
+        assert_eq!(
+            describe_inventory(&[0, 0xf1, 1, 0, 0x0d, 0x00, 1, 0]),
+            Ok(None)
+        );
+        // Active restriction or level > 0 fault blocks controls with a readable message.
         assert_eq!(
             describe_inventory(&[0, 0xf1, 1, 0, 0x0d, 0x00, 1, 1, 10]),
             Ok(Some(
                 "Left nozzle heating fault (blocked: Hot end heating)".into()
             ))
+        );
+        assert_eq!(
+            describe_inventory(&[0, 0xf1, 1, 1, 0x0d, 0x00, 10, 0]),
+            Ok(Some("Hotend fault".into()))
         );
         assert_eq!(describe_inventory(&[0, 0, 0]), Err(()));
     }

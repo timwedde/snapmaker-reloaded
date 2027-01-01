@@ -123,7 +123,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
-- Decode controller fault notifications and inventories into readable messages (e.g., `Left nozzle heating fault`), allow dismissing latched fault dialogs without looping back open, and add a **Hold to restart controller** action in the fault dialog to clear latched controller faults.
+- Decode controller fault notifications and inventories into readable messages (e.g., `Left nozzle heating fault`), allow dismissing latched fault dialogs without looping back open, and add **Hold to restart controller** / **Hold to discard saved recovery** actions directly in the dialog.
 - Poll Android Wi-Fi status in the background when remote access is enabled so the web dashboard’s Settings → Wi-Fi view shows the connected SSID and IP even before Settings is opened on the touchscreen.
 
 - Correct the web dashboard printer illustration with a square bed and matching tower mounts.

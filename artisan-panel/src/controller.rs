@@ -605,6 +605,11 @@ impl Session<'_> {
                 self.verify_faults()?;
                 self.status.error = None;
             }
+            DiscardRecovery if self.job.is_none() && self.status.phase == Idle => {
+                self.ok(0xac, 9, &[])?;
+                self.check_recovery()?;
+                self.status.error = None;
+            }
             Light(level) if level <= 100 && !self.lights.is_empty() => {
                 for i in 0..self.lights.len() {
                     let key = self.lights[i];
