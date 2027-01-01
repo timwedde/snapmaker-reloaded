@@ -96,11 +96,9 @@
   onvisibilitychange={onFocus}/>
 
 <section class="library stack" aria-label="Files">
-  <div class="row spread">
-    <div class="row title">
-      <h2>Files</h2>
-      {#if content}<span class="label">{bytes(content.disk_usage.free)} free</span>{/if}
-    </div>
+  <div class="row spread title">
+    <h2>Files</h2>
+    {#if content}<span class="label">{bytes(content.disk_usage.free)} free</span>{/if}
     <input hidden type="file" accept=".gcode,.gco" multiple bind:this={picker} onchange={() => upload(picker.files)}/>
   </div>
   {#if folder}
@@ -160,7 +158,7 @@
 
 <style>
   .library{margin-top:27px;border-top:1.5px solid var(--seam);padding-top:21px}
-  .title{gap:15px;align-items:baseline}
+  .title{align-items:center}
   .title .label{color:var(--dim)}
   nav{flex-wrap:wrap}
   .link{min-height:36px;padding:4px 8px;border-radius:8px;box-shadow:none;background:none;border:0;text-align:left;overflow-wrap:anywhere}
@@ -184,5 +182,5 @@
   .transfer .label{white-space:nowrap}
   .overlay{position:fixed;inset:0;display:grid;place-items:center;background:rgba(8,9,11,.82);color:#fff;font-size:24px;pointer-events:none}
   .overlay .stack{max-width:90vw;align-items:center;border:2px dashed var(--orange);border-radius:16px;padding:30px;overflow-wrap:anywhere}
-  @media(max-width:520px){.files{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.title{display:block}.tile-name{font-size:14px}.tile .label{font-size:11px}.preview,.folder{height:100px}.drop:not(.empty){font-size:14px}}
+  @media(max-width:520px){.files{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.tile-name{font-size:14px}.tile .label{font-size:11px}.preview,.folder{height:100px}.drop:not(.empty){font-size:14px}}
 </style>
