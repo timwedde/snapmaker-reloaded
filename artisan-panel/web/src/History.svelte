@@ -99,10 +99,18 @@
             </div>
             <div>
               <h3 title={displayName(job.filename)}>{displayName(job.filename)}</h3>
-              <span class="date">{new Date(job.start_time*1000).toLocaleString([], {month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit'})} · {job.usb?'USB':'Local'}</span>
+              <span class="date meta-line">
+                <strong class={['inline-outcome', job.status]}>
+                  <span class="status-led" aria-hidden="true"></span>{outcomes[job.status]}
+                </strong>
+                <span class="inline-sep" aria-hidden="true">·</span>
+                <span>{new Date(job.start_time*1000).toLocaleString([], {month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit'})} · {job.usb?'USB':'Local'}</span>
+              </span>
             </div>
           </div>
-          <strong class={['outcome',job.status]}>{outcomes[job.status]}</strong>
+          <strong class={['outcome',job.status]}>
+            <span class="status-led" aria-hidden="true"></span>{outcomes[job.status]}
+          </strong>
           <dl>
             <div><dt>Actual</dt><dd>{duration(job.status==='in_progress' ? status.print_stats.print_duration : job.print_duration)}</dd></div>
             <div><dt>Estimate</dt><dd>{duration(job.metadata.estimated_time)}</dd></div>
@@ -177,13 +185,16 @@
   .preview{width:80px;height:66px;background:var(--tile-thumb);border-radius:10px;padding:5px;flex-shrink:0;display:grid;place-items:center;color:var(--orange)}
   .action{text-align:center}
   .action button{width:100%;padding-inline:10px}
-  .outcome{font-size:14px;color:#b83407}
+  .outcome,.inline-outcome{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:#b83407}
+  .inline-outcome,.inline-sep{display:none}
+  .status-led{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
   .completed{color:#0a7d50}
   .error,.interrupted{color:var(--red)}
+  .error .status-led,.interrupted .status-led{border-radius:2px}
   .in_progress{color:#1158b8}
   @media(max-width:950px){
     article{grid-template-columns:1fr 132px}
-    .outcome{text-align:center}
+    .outcome{justify-content:center}
     dl{padding:0}
   }
   @media(max-width:540px){
@@ -193,7 +204,10 @@
     .reprint-btn{width:38px;height:38px;min-height:38px;padding:0;border-radius:10px}
     .reprint-lbl{display:none}
     .unavail{display:block;font-size:11px;line-height:1.2;text-align:right}
-    .outcome{grid-column:span 2;text-align:left;font-size:12.5px}
+    .outcome{display:none}
+    .meta-line{display:flex;align-items:center;flex-wrap:wrap;gap:0 5px}
+    .inline-outcome{display:inline-flex;font-size:12px;gap:5px}
+    .inline-sep{display:inline}
     dl{grid-column:span 2;gap:6px}
     .preview{width:48px;height:40px;border-radius:8px;padding:4px}
     h3{font-size:15px;margin:0 0 2px}
