@@ -17,6 +17,7 @@ impl State {
         if self.remote_enabled {
             self.remote_enabled = false;
             self.reveal_key_until = None;
+            self.respond_pair(false);
             self.service.disable();
         } else if self.remote_key.is_empty() {
             return self.rotate_key();
@@ -144,6 +145,15 @@ impl State {
 
     pub(super) fn poll_remote(&mut self, tx: &mut Tx) -> bool {
         let mut dirty = false;
+        if let Some(prompt) = &self.pair_request {
+            let remaining = prompt.expires.saturating_duration_since(Instant::now());
+            if remaining.is_zero() || prompt.reply.is_closed() {
+                self.respond_pair(false);
+                dirty = true;
+            } else {
+                tx.wake_after(remaining.min(Duration::from_secs(1)));
+            }
+        }
         if let Some(deadline) = self.reveal_key_until {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero()
@@ -255,6 +265,23 @@ impl State {
             reply,
             image,
         } = request;
+        if let Action::Pair { code, client } = action {
+            if matches!(self.status.phase, Standby | Waking) || self.standby_seconds.is_some() {
+                let _ = reply.send(Err("Wake the printer to pair".into()));
+                return;
+            }
+            if let Some(prev) = self.pair_request.take() {
+                let _ = prev.reply.send(Err("Superseded by another pairing request".into()));
+            }
+            self.pair_request = Some(PairPrompt {
+                code,
+                client,
+                expires: Instant::now() + Duration::from_secs(60),
+                reply,
+            });
+            tx.wake_after(Duration::from_secs(1));
+            return;
+        }
         if let Action::HoldJog { mask, percent } = action {
             let result = self.remote_hold_jog(mask, percent, tx);
             let _ = reply.send(result.map_err(String::from));

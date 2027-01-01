@@ -85,6 +85,10 @@ pub enum Action {
         mask: u8,
         percent: u16,
     },
+    Pair {
+        code: String,
+        client: String,
+    },
 }
 
 pub type Reply = oneshot::Sender<Result<(), String>>;

@@ -4,6 +4,7 @@ mod dashboard;
 mod files;
 mod history;
 mod objects;
+mod pairing;
 mod scripts;
 mod socket;
 mod system;
@@ -43,6 +44,7 @@ struct Api {
     printer: Printer,
     key: Arc<str>,
     sessions: Arc<std::sync::Mutex<dashboard::Sessions>>,
+    pairing: Arc<std::sync::Mutex<pairing::Pairing>>,
     start: Instant,
     upload: Arc<Semaphore>,
     controls: Arc<Semaphore>,
@@ -96,7 +98,12 @@ async fn listen(host: Ipv4Addr, app: Router) -> Result<(), String> {
     let listener = TcpListener::bind((host, PORT))
         .await
         .map_err(|e| format!("{host}:{PORT}: {e}"))?;
-    axum::serve(listener, app).await.map_err(|e| e.to_string())
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .map_err(|e| e.to_string())
 }
 
 pub async fn serve(printer: Printer, key: String) -> Result<(), String> {
@@ -146,6 +153,7 @@ fn routes(printer: Printer, key: String) -> Router {
         printer,
         key: key.into(),
         sessions: Default::default(),
+        pairing: Default::default(),
         start: Instant::now(),
         upload: Arc::new(Semaphore::new(1)),
         controls: Arc::new(Semaphore::new(1)),
@@ -193,6 +201,7 @@ fn routes(printer: Printer, key: String) -> Router {
         .route("/printer/controls", post(controls::apply))
         .route("/printer/mesh", get(controls::mesh))
         .route("/server/temperature_store", get(temperature_store))
+        .route("/access/api_key", get(pairing::api_key))
         .route("/api/version", get(octoprint_version))
         .route("/printer/objects/query", get(query).post(query_json))
         .layer(DefaultBodyLimit::max(REQUEST_LIMIT))
@@ -202,6 +211,7 @@ fn routes(printer: Printer, key: String) -> Router {
         .route_layer(middleware::from_fn_with_state(api.clone(), authenticate))
         .route("/websocket", get(socket::upgrade))
         .merge(dashboard::routes())
+        .merge(pairing::public_routes())
         .layer(middleware::from_fn(check_origin))
         .with_state(api)
 }

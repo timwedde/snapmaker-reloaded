@@ -58,6 +58,72 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
         return Some(msg.child(label("Tap outside to dismiss", 17., 600., t.dim)));
     }
 
+    if let Some(pair) = &s.pair_request {
+        let w = 640.;
+        let inner = w - 48.;
+        let half = (inner - 12.) / 2.;
+        let secs = pair
+            .expires
+            .saturating_duration_since(std::time::Instant::now())
+            .as_secs();
+        return Some(
+            dialog_shell(t, w)
+                .child(
+                    oled(t, inner, 206.)
+                        .gap(10.)
+                        .child(
+                            row()
+                                .w_full()
+                                .child(mono("PAIR NEW DEVICE", 15., 700., ORANGE))
+                                .child(spacer())
+                                .child(mono(format!("{secs}s"), 15., 600., t.oled_dim)),
+                        )
+                        .child(
+                            row()
+                                .w_full()
+                                .grow(1.)
+                                .center()
+                                .child(mono(&pair.code, 58., 700., t.oled_ink)),
+                        )
+                        .child(
+                            row()
+                                .w_full()
+                                .center()
+                                .child(
+                                    label(&pair.client, 18., 600., t.oled_dim)
+                                        .w(inner - 44.)
+                                        .max_lines(1),
+                                ),
+                        ),
+                )
+                .child(
+                    row()
+                        .w(inner)
+                        .gap(12.)
+                        .child(key_button(
+                            t,
+                            "pair-decline",
+                            "Decline",
+                            half,
+                            84.,
+                            KeyStyle::Normal,
+                            true,
+                            |s| s.respond_pair(false),
+                        ))
+                        .child(key_button(
+                            t,
+                            "pair-approve",
+                            "Approve",
+                            half,
+                            84.,
+                            KeyStyle::Green,
+                            true,
+                            |s| s.respond_pair(true),
+                        )),
+                ),
+        );
+    }
+
     let st = &s.status;
     let ready = st.ready();
     let in_job = matches!(

@@ -34,7 +34,11 @@
   let webDark = $state(readTheme())
   let key = $state('')
   let hidden = $state(true)
-  let remember = $state(false)
+  let remember = $state(true)
+  let pairPrompt = $state<{ id: string; code: string; expiresAt: number } | null>(null)
+  let pairStarting = $state(false)
+  let pairSecs = $state(60)
+  let pairTimer: ReturnType<typeof setInterval> | undefined
   let panel = $state.raw<Panel>()
   let status = $state.raw<Status>()
   let name = $state('Artisan Panel')
@@ -126,6 +130,75 @@
     }
   }
 
+  function clearPairTimer() {
+    if (pairTimer) {
+      clearInterval(pairTimer)
+      pairTimer = undefined
+    }
+  }
+
+  async function startPairing() {
+    if (pairStarting || pending || pairPrompt) return
+    pairStarting = true
+    message = ''
+    try {
+      const res = await fetch('/access/pair', { method: 'POST', redirect: 'error' })
+      const body = await res.json().catch(() => null)
+      if (!res.ok || !body?.id || !body?.code) {
+        throw new Error(body?.error?.message || 'Unable to start pairing.')
+      }
+      const expiresIn = Number(body.expires_in) || 60
+      pairPrompt = { id: body.id, code: body.code, expiresAt: Date.now() + expiresIn * 1000 }
+      pairSecs = expiresIn
+      clearPairTimer()
+      pairTimer = setInterval(async () => {
+        const active = pairPrompt
+        if (!active) return clearPairTimer()
+        pairSecs = Math.max(0, Math.ceil((active.expiresAt - Date.now()) / 1000))
+        try {
+          const poll = await fetch('/access/pair?id=' + encodeURIComponent(active.id), { redirect: 'error' })
+          const data = await poll.json().catch(() => null)
+          if (!pairPrompt || pairPrompt.id !== active.id) return
+          if (data?.status === 'approved' && data.api_key) {
+            clearPairTimer()
+            pairPrompt = null
+            key = data.api_key
+            void pair()
+          } else if (data?.status === 'declined') {
+            clearPairTimer()
+            pairPrompt = null
+            message = 'Pairing declined on the printer.'
+          } else if (data?.status === 'expired' || pairSecs <= 0) {
+            clearPairTimer()
+            pairPrompt = null
+            message = 'Pairing timed out. Try again.'
+          }
+        } catch {
+          /* Keep polling until timeout. */
+        }
+      }, 800)
+    } catch (e) {
+      message = e instanceof Error ? e.message : 'Unable to start pairing.'
+    } finally {
+      pairStarting = false
+    }
+  }
+
+  async function cancelPairing() {
+    const active = pairPrompt
+    clearPairTimer()
+    pairPrompt = null
+    if (!active) return
+    try {
+      await fetch('/access/pair/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: active.id }),
+        redirect: 'error',
+      })
+    } catch { /* ignore */ }
+  }
+
   onMount(() => {
     // Snapmaker installs its fetch hook just after the page load event.
     const probe = new AbortController()
@@ -152,6 +225,7 @@
     return () => {
       window.removeEventListener('load', load)
       clearTimeout(timer)
+      clearPairTimer()
       probe.abort()
       panel?.close()
     }
@@ -223,21 +297,39 @@
         </div>
         <Printer/>
       </div>
-      <h1>Connect to printer</h1>
-      <p>Find the API key on your printer under <b>Settings → Remote access</b>.</p>
-      <div>
-        <label for="key">API key</label>
-        <div class="row">
-          <input id="key" bind:value={key} type={hidden?'password':'text'} autocomplete="off" spellcheck="false"
-            autocapitalize="off" disabled={pending} placeholder="Enter your key" required/>
-          <button type="button" class="square" aria-label={hidden?'Show key':'Hide key'} aria-pressed={!hidden}
-            onclick={() => hidden=!hidden}><Icon name={hidden?'eye':'hidden'}/></button>
+      {#if pairPrompt}
+        <div class="screen pair-code-oled stack">
+          <div class="row spread">
+            <span class="label pair-tag">CONFIRM ON PRINTER</span>
+            <span class="label muted">{pairSecs}s</span>
+          </div>
+          <div class="oled-rule" aria-hidden="true"></div>
+          <strong class="pair-code">{pairPrompt.code}</strong>
+          <p class="pair-hint">Tap <b>Approve</b> on the printer touchscreen to connect.</p>
         </div>
-      </div>
-      <label class="row"><input type="checkbox" bind:checked={remember} disabled={pending}/> Remember on this browser</label>
-      {#if message}<p role="alert" class="notice">{message}</p>{/if}
-      <button class="accent" disabled={pending || !key.trim()}>{pending ? 'Connecting…' : 'Connect'} <Icon name="arrow"/></button>
-      {#if pending}<button type="button" onclick={() => forget()}>Cancel</button>{/if}
+        <label class="row"><input type="checkbox" bind:checked={remember}/> Remember on this browser</label>
+        <button type="button" onclick={() => void cancelPairing()}>Cancel</button>
+      {:else}
+        <h1>Connect to printer</h1>
+        <p>Approve this browser directly on the touchscreen, or enter the API key from <b>Settings → Remote access</b>.</p>
+        {#if message}<p role="alert" class="notice">{message}</p>{/if}
+        <button type="button" class="accent" disabled={pairStarting || pending} onclick={() => void startPairing()}>
+          {pairStarting ? 'Requesting…' : 'Pair on printer'} <Icon name="arrow"/>
+        </button>
+        <div class="pair-sep"><span class="label">or enter API key</span></div>
+        <div>
+          <label for="key">API key</label>
+          <div class="row">
+            <input id="key" bind:value={key} type={hidden?'password':'text'} autocomplete="off" spellcheck="false"
+              autocapitalize="off" disabled={pending} placeholder="Enter your key" required/>
+            <button type="button" class="square" aria-label={hidden?'Show key':'Hide key'} aria-pressed={!hidden}
+              onclick={() => hidden=!hidden}><Icon name={hidden?'eye':'hidden'}/></button>
+          </div>
+        </div>
+        <label class="row"><input type="checkbox" bind:checked={remember} disabled={pending}/> Remember on this browser</label>
+        <button disabled={pending || !key.trim()}>{pending ? 'Connecting…' : 'Connect with key'}</button>
+        {#if pending}<button type="button" onclick={() => forget()}>Cancel</button>{/if}
+      {/if}
     </form>
   </div>
 {/if}
@@ -266,6 +358,13 @@
     nav{display:flex;flex-wrap:wrap;gap:8px}
     nav button{flex:1 1 auto;min-width:calc(33.333% - 6px);padding:0 12px}
   }
+  .pair-code-oled{gap:12px;padding:18px 20px}
+  .pair-tag{color:var(--orange)}
+  .pair-code{font:700 44px/1 var(--mono);letter-spacing:.04em;text-align:center;color:var(--oled-ink);padding:8px 0}
+  .pair-hint{margin:0;text-align:center;color:var(--oled-dim);font-size:14px}
+  .pair-hint b{color:var(--oled-ink)}
+  .pair-sep{display:flex;align-items:center;gap:12px;color:var(--dim);margin:2px 0}
+  .pair-sep::before,.pair-sep::after{content:"";flex:1;height:1px;background:var(--seam)}
   /* Fast restores go straight from the chassis background to the dashboard. */
   .restoring { animation: show 0s 800ms backwards }
   @keyframes show { from { visibility: hidden } to { visibility: visible } }

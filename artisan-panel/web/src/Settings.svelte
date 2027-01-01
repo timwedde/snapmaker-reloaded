@@ -139,6 +139,16 @@
     }
   })
 
+  async function copyApiKey() {
+    if (!connected) return
+    try {
+      const res = await panel.request<{ api_key?: string }>('/access/api_key')
+      if (res?.api_key) await copyText('key', res.api_key)
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Unable to read API key.')
+    }
+  }
+
   function openNameModal() {
     if (!connected) return
     nameDraft = machineName
@@ -579,6 +589,21 @@
         </span>
         <span class={['mono-val', { 'fw-online': copied === 'host' }]}>
           {copied === 'host' ? 'COPIED' : host}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        class="setting-row action-row"
+        disabled={!connected}
+        onclick={() => void copyApiKey()}
+      >
+        <span class="meta">
+          <strong>API key</strong>
+          <span class="sub">Paste into OrcaSlicer or Home Assistant · Click to copy</span>
+        </span>
+        <span class={['mono-val', { 'fw-online': copied === 'key' }]}>
+          {copied === 'key' ? 'COPIED' : '•••• •••• ••••'}
         </span>
       </button>
 

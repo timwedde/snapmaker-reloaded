@@ -70,6 +70,13 @@ pub struct OskState {
     pub symbols: u8,
 }
 
+pub struct PairPrompt {
+    pub code: String,
+    pub client: String,
+    pub expires: Instant,
+    pub reply: crate::service::Reply,
+}
+
 pub(crate) struct Preview {
     pub info: Info,
     pub image: Option<rune_codecs::png::DecodedPng>,
@@ -498,6 +505,7 @@ pub struct State {
     pub surface: bool,
     pub mesh_angles: [f32; 2],
     pub modal: Option<Modal>,
+    pub pair_request: Option<PairPrompt>,
     pub osk: Option<OskState>,
     pub hold: Option<(HoldAction, Instant)>,
     completed_hold: Option<(HoldAction, Instant, Phase)>,
@@ -723,6 +731,7 @@ impl State {
             surface: false,
             mesh_angles: MESH_ANGLES,
             modal: None,
+            pair_request: None,
             osk: None,
             hold: None,
             completed_hold: None,
@@ -1294,7 +1303,21 @@ impl State {
             });
         }
     }
+    pub fn respond_pair(&mut self, approve: bool) {
+        if let Some(prompt) = self.pair_request.take() {
+            let _ = prompt.reply.send(if approve {
+                Ok(())
+            } else {
+                Err("Declined on printer".into())
+            });
+        }
+    }
+
     pub fn dismiss(&mut self) {
+        if self.pair_request.is_some() {
+            self.respond_pair(false);
+            return;
+        }
         if self.print_options && self.status.error.is_none() && self.error.is_none() && self.modal.is_none() {
             self.print_options = false;
             self.standby_preview = None;
