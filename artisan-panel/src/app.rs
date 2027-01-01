@@ -472,6 +472,7 @@ pub struct State {
     pub jog_speed: [u16; 2],
     pub z_step: usize,
     pub whole_bed: bool,
+    zone_manual: bool,
     brightness: u8,
     pub selector_preview: Option<(Selector, usize)>,
     pub pending_light: Option<u8>,
@@ -522,6 +523,7 @@ pub struct State {
     changing_files: bool,
     renamed: Option<PathBuf>,
     previews: Reader<(usize, PathBuf), Result<(Preview, TileRaw), String>>,
+    zones: Reader<PathBuf, Option<bool>>,
     listing: Reader<(bool, PathBuf), Result<Vec<Entry>, String>>,
     probe: Reader<Option<PathBuf>, (bool, bool)>,
     tile_window: std::ops::Range<usize>,
@@ -647,6 +649,13 @@ impl State {
             let tile = preview.tile();
             Ok((preview, tile))
         });
+        let zones = Reader::new(wake.clone(), |path: PathBuf| {
+            #[cfg(not(feature = "machine"))]
+            if path.is_relative() {
+                return None;
+            }
+            gcode::detect_zone(&path)
+        });
         let listing = Reader::new(wake.clone(), list_files);
         let probe = Reader::new(wake.clone(), |dir: Option<PathBuf>| {
             let available = usb_available();
@@ -683,6 +692,7 @@ impl State {
             jog_speed: saved.jog_speed,
             z_step: 0,
             whole_bed: false,
+            zone_manual: false,
             brightness: saved.brightness,
             selector_preview: None,
             pending_light: None,
@@ -733,6 +743,7 @@ impl State {
             changing_files: false,
             renamed: None,
             previews,
+            zones,
             listing,
             probe,
             tile_window: 0..0,
@@ -780,6 +791,8 @@ impl State {
             self.osk = None;
         }
         self.previews.pending = None;
+        self.zones.pending = None;
+        self.zone_manual = false;
         self.selected = None;
         self.batch_mode = false;
         self.batch_sel.clear();
@@ -864,7 +877,9 @@ impl State {
         self.selected = Some(i);
         self.preview_deadline = Some(Instant::now() + Duration::from_millis(150));
         self.hold = None;
+        self.zone_manual = false;
         self.previews.request((i, file.path.clone()));
+        self.zones.request(file.path.clone());
     }
     pub fn enter_batch(&mut self, i: usize) {
         if self.status.busy || self.files.get(i).is_none_or(|e| e.folder) {
@@ -955,6 +970,8 @@ impl State {
         self.tile_window = 0..0;
         self.tiles.clear();
         self.previews.pending = None;
+        self.zones.pending = None;
+        self.zone_manual = false;
         self.batch_mode = false;
         self.selected = None;
         self.info = None;
@@ -1055,6 +1072,7 @@ impl State {
         }
     }
     pub fn toggle_whole_bed(&mut self) {
+        self.zone_manual = true;
         self.whole_bed = !self.whole_bed;
     }
     pub fn open_osk(
@@ -1562,7 +1580,7 @@ impl State {
             }
         }
         #[cfg(not(target_os = "android"))]
-        if self.listing_files() || self.previews.pending.is_some() {
+        if self.listing_files() || self.previews.pending.is_some() || self.zones.pending.is_some() {
             tx.wake_after(Duration::from_millis(16));
         }
         if !self.status.busy
@@ -1586,6 +1604,15 @@ impl State {
                 Err(e) => self.error = Some(e),
             }
             dirty = true;
+        }
+        if let Some(zone) = self.zones.take() {
+            if !self.zone_manual
+                && let Some(whole) = zone
+                && self.whole_bed != whole
+            {
+                self.whole_bed = whole;
+                dirty = true;
+            }
         }
         if let Some(result) = self.previews.take() {
             self.previous_info = None;

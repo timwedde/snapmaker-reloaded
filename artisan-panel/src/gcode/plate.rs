@@ -37,6 +37,46 @@ pub fn review(path: &Path) -> Result<(Info, Result<bool, String>), String> {
     Ok((info, zone))
 }
 
+/// Fast background bed-zone hint for the local file preview. Early-exits as
+/// soon as an object move leaves the centered 260 mm inner bed.
+pub fn detect_zone(path: &Path) -> Option<bool> {
+    let (_, mut input, _) = source(path).ok()?;
+    let mut plate = Plate::default();
+    loop {
+        let block = read_block(&mut input).ok()?;
+        if block.is_empty() {
+            break;
+        }
+        for raw in block.split(|&b| b == b'\n') {
+            let Ok(line) = std::str::from_utf8(raw) else {
+                continue;
+            };
+            let trimmed = line.trim();
+            if let Some(comment) = trimmed.strip_prefix(';') {
+                let text = comment.trim_start();
+                if text.starts_with("printing object ") {
+                    plate.object = true;
+                } else if text.starts_with("stop printing object ") {
+                    plate.object = false;
+                }
+            } else if !trimmed.is_empty() {
+                let command = trimmed.split_once(';').map_or(trimmed, |(c, _)| c).trim();
+                if !command.is_empty() {
+                    plate.command(command);
+                }
+            }
+            if plate.whole {
+                return Some(true);
+            }
+        }
+    }
+    Some(match plate.bed_modes {
+        1 => false,
+        2 => true,
+        _ => plate.whole || !plate.deposited,
+    })
+}
+
 #[derive(Default)]
 struct Plate {
     object: bool,
