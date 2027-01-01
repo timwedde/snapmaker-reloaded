@@ -3,6 +3,7 @@
   import HoldKey from './HoldKey.svelte'
   import Icon from './Icon.svelte'
   import Mesh from './Mesh.svelte'
+  import { swipeSelect } from './swipe'
 
   let {
     panel,
@@ -23,6 +24,7 @@
   let mesh = $state(false)
   let pending = $state('')
   let issue = $state('')
+  let lightPreview = $state<number | null>(null)
 
   const machine = $derived(status.artisan)
   const idle = $derived(machine.phase === 'idle')
@@ -30,6 +32,7 @@
   const ready = $derived(connected && !pending && machine.controls_ready && !machine.busy)
   const canAdjust = $derived(ready && (idle || tuning || machine.phase === 'heating'))
   const levels = [20, 40, 60, 80, 100] as const
+  const displayBrightness = $derived(lightPreview ?? machine.brightness)
 
   $effect(() => {
     if (!connected) mesh = false
@@ -61,20 +64,32 @@
     <div class="setting-row light-row">
       <div class="meta">
         <strong>Enclosure light</strong>
-        <span class="sub">{machine.brightness != null ? `${machine.brightness}% brightness` : 'Unavailable'}</span>
+        <span class="sub">{displayBrightness != null ? `${displayBrightness}% brightness` : 'Unavailable'}</span>
       </div>
-      <div class="light-bar" role="group" aria-label="Enclosure light brightness">
+      <div
+        class="light-bar swipeable"
+        role="group"
+        aria-label="Enclosure light brightness"
+        {@attach swipeSelect(() => ({
+          disabled: !canAdjust,
+          preview: (idx) => lightPreview = idx === null ? null : idx * 20,
+          commit: (idx) => {
+            const brightness = idx * 20
+            if (brightness !== machine.brightness) void send({ action: 'light', brightness })
+          },
+        }))}
+      >
         <button
           type="button"
           class="compact off-key"
-          aria-pressed={machine.brightness === 0}
+          aria-pressed={displayBrightness === 0}
           disabled={!canAdjust}
           onclick={() => send({ action: 'light', brightness: 0 })}
         >Off</button>
         {#each levels as level}
           <button
             type="button"
-            class={['compact', 'level-key', { accent: (machine.brightness ?? 0) >= level }]}
+            class={['compact', 'level-key', { accent: (displayBrightness ?? 0) >= level }]}
             aria-label={`${level}% brightness`}
             disabled={!canAdjust}
             onclick={() => send({ action: 'light', brightness: level })}
@@ -162,6 +177,8 @@
     align-items: center;
     gap: 8px;
     flex-shrink: 0;
+    touch-action: pan-y;
+    user-select: none;
   }
   .off-key {
     min-width: 60px;

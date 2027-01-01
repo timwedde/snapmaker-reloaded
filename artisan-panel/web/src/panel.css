@@ -387,7 +387,7 @@ i.error { background: var(--red); border-radius: 2px; }
 header { margin-bottom: 22px; }
 header .brand { gap: 12px; }
 .brand svg, .pair .screen svg { color: var(--orange); }
-.brand h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 0.08em; }
 .connection { display: flex; align-items: center; gap: 8px; margin-right: 8px; }
 .connection i.live { background: var(--green); }
 .center { display: grid; place-items: center; min-height: calc(100vh - 72px); }

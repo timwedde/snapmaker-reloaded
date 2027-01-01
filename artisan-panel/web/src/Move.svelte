@@ -4,6 +4,7 @@
   import HoldKey from './HoldKey.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
+  import { swipeSelect } from './swipe'
 
   let { panel, status, connected, openFiles }: {
     panel: Panel; status: Status; connected: boolean; openFiles: () => void
@@ -15,6 +16,10 @@
   let step = $state(10)
   let mode = $state<'step' | 'hold'>('step')
   let holdPercent = $state(50)
+  let modePreview = $state<'step' | 'hold' | null>(null)
+  let stepPreview = $state<number | null>(null)
+  let holdPreview = $state<number | null>(null)
+  let zStepPreview = $state<number | null>(null)
   let activeHold = $state('')
   let activeMask = 0
   let holdTimer: ReturnType<typeof setInterval> | undefined
@@ -22,6 +27,14 @@
   let confirm = $state<{ title: string; hint: string; command: MoveCmd }>()
   let pending = $state('')
   let issue = $state('')
+
+  const stepOptions = [0.1, 1, 10, 100] as const
+  const modeOptions = ['step', 'hold'] as const
+  const zStepOptions = [0.02, 0.05, 0.1] as const
+  const displayMode = $derived(modePreview ?? mode)
+  const displayStep = $derived(stepPreview ?? step)
+  const displayHoldPercent = $derived(holdPreview ?? holdPercent)
+  const displayZStep = $derived(zStepPreview ?? zStep)
 
   const holdBits: Record<string, number> = {
     'x+': 1 << 0,
@@ -216,9 +229,17 @@
         <strong class="offset">{offset >= 0 ? '+' : ''}{offset.toFixed(2)} mm</strong>
       </div>
 
-      <div class="step-row" aria-label="Z offset step" role="group">
-        {#each [0.02, 0.05, 0.1] as mm}
-          <button type="button" class="step-btn" aria-pressed={zStep === mm} onclick={() => zStep = mm}>
+      <div
+        class="step-row swipeable"
+        aria-label="Z offset step"
+        role="group"
+        {@attach swipeSelect(() => ({
+          preview: (idx) => zStepPreview = idx === null ? null : zStepOptions[idx],
+          commit: (idx) => zStep = zStepOptions[idx],
+        }))}
+      >
+        {#each zStepOptions as mm}
+          <button type="button" class="step-btn" aria-pressed={displayZStep === mm} onclick={() => zStep = mm}>
             {mm.toFixed(2)} mm
           </button>
         {/each}
@@ -281,11 +302,19 @@
           </div>
         </div>
 
-        <div class="mode-row" aria-label="Jog mode" role="group">
-          <button type="button" class="step-btn" aria-pressed={mode === 'step'} onclick={() => setMode('step')}>
+        <div
+          class="mode-row swipeable"
+          aria-label="Jog mode"
+          role="group"
+          {@attach swipeSelect(() => ({
+            preview: (idx) => modePreview = idx === null ? null : modeOptions[idx],
+            commit: (idx) => setMode(modeOptions[idx]),
+          }))}
+        >
+          <button type="button" class="step-btn" aria-pressed={displayMode === 'step'} onclick={() => setMode('step')}>
             Step
           </button>
-          <button type="button" class="step-btn" aria-pressed={mode === 'hold'} onclick={() => setMode('hold')}>
+          <button type="button" class="step-btn" aria-pressed={displayMode === 'hold'} onclick={() => setMode('hold')}>
             Hold
           </button>
         </div>
@@ -293,17 +322,33 @@
 
       <section class="move-right stack">
         {#if mode === 'step'}
-          <div class="step-row" aria-label="Jog step" role="group">
-            {#each [0.1, 1, 10, 100] as mm}
-              <button type="button" class="step-btn" aria-pressed={step === mm} onclick={() => step = mm}>
+          <div
+            class="step-row swipeable"
+            aria-label="Jog step"
+            role="group"
+            {@attach swipeSelect(() => ({
+              preview: (idx) => stepPreview = idx === null ? null : stepOptions[idx],
+              commit: (idx) => step = stepOptions[idx],
+            }))}
+          >
+            {#each stepOptions as mm}
+              <button type="button" class="step-btn" aria-pressed={displayStep === mm} onclick={() => step = mm}>
                 {mm} mm
               </button>
             {/each}
           </div>
         {:else}
-          <div class="step-row" aria-label="Hold speed" role="group">
+          <div
+            class="step-row swipeable"
+            aria-label="Hold speed"
+            role="group"
+            {@attach swipeSelect(() => ({
+              preview: (idx) => holdPreview = idx === null ? null : holdOptions[idx],
+              commit: (idx) => holdPercent = holdOptions[idx],
+            }))}
+          >
             {#each holdOptions as pct}
-              <button type="button" class="step-btn" aria-pressed={holdPercent === pct} onclick={() => holdPercent = pct}>
+              <button type="button" class="step-btn" aria-pressed={displayHoldPercent === pct} onclick={() => holdPercent = pct}>
                 {pct}%
               </button>
             {/each}
@@ -484,6 +529,7 @@
     color: var(--oled-ink);
   }
 
+  .swipeable { touch-action: pan-y; user-select: none; }
   .mode-row {
     display: grid;
     grid-template-columns: 1fr 1fr;

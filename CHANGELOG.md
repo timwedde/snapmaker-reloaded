@@ -56,6 +56,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Add hold-and-swipe selection (preview while dragging, commit on release) to the web dashboard’s Step/Hold, jog step, hold speed, Live Z step, and Enclosure light selectors.
 - Add a Heated Bed target strip to the Rune Filament screen, lock nozzle switching while a switch is in progress, clamp step jogs to remaining travel distance (`0..400 mm`) on both the touchscreen and web UI, and stream smooth continuous Hold-mode jogging over WebSocket.
 - Align the Artisan Panel web dashboard with the Rune touchscreen UI: 5-tab dock (`Files`, `Filament`, `Move`, `History`, `Settings`), `IBM Plex Mono`, hold-to-act controls for Print, Stop, Delete, Home and Reprint, square XY/Z jog pad, dual-nozzle Filament screen, Settings rows for Enclosure light, Auto standby and Bed mesh, and 3-stop diverging bed mesh heatmap.
 - Artisan Panel builds now use Node.js and npm to bundle the dashboard into the simulator and APK.
