@@ -378,14 +378,16 @@
   }
 
   .viewport {
-    flex: 1;
+    flex: 0 0 420px;
+    height: 420px;
     display: grid;
     place-items: center;
-    height: 420px;
+    overflow: hidden;
   }
 
   .grid {
-    width: min(100%, 420px);
+    width: min(100%, 416px);
+    height: min(100%, 416px);
     display: flex;
     flex-direction: column;
     gap: 5px;
@@ -396,15 +398,16 @@
   }
 
   .samples {
+    flex: 1;
     display: flex;
     gap: 5px;
+    min-height: 0;
   }
 
   .cell {
     flex: 1;
     display: grid;
     place-items: center;
-    aspect-ratio: 1;
     border-radius: 7px;
     color: var(--oled);
     font: 700 13px var(--mono);
@@ -435,6 +438,7 @@
   }
 
   .mesh-foot {
+    flex: 0 0 36px;
     height: 36px;
     gap: 10px;
   }
@@ -512,7 +516,7 @@
 
   @media (max-width: 780px) {
     .mesh-shell { grid-template-columns: 1fr; }
-    .viewport { height: 300px; }
-    .grid { width: min(100%, 300px); }
+    .viewport { flex: 0 0 300px; height: 300px; }
+    .grid { width: min(100%, 296px); height: min(100%, 296px); }
   }
 </style>
