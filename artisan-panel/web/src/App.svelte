@@ -33,7 +33,6 @@
   }
   let webDark = $state(readTheme())
   let key = $state('')
-  let hidden = $state(true)
   let remember = $state(true)
   let pairPrompt = $state<{ id: string; code: string; expiresAt: number } | null>(null)
   let pairStarting = $state(false)
@@ -72,8 +71,7 @@
     name = 'Artisan Panel'
     tab = 'Files'
     key = ''
-    hidden = true
-    remember = false
+    remember = true
     message = reason
     notifications.clear()
     notifications.upload = null
@@ -288,7 +286,7 @@
   </div>
 {:else}
   <div class="center">
-    <form class="pair stack" onsubmit={e => {e.preventDefault(); void pair()}}>
+    <div class="pair stack">
       <div class="screen pairing">
         <div class="stack">
           <Icon name="layers" size={36}/>
@@ -311,26 +309,15 @@
         <button type="button" onclick={() => void cancelPairing()}>Cancel</button>
       {:else}
         <h1>Connect to printer</h1>
-        <p>Approve this browser directly on the touchscreen, or enter the API key from <b>Settings → Remote access</b>.</p>
+        <p>Approve this browser on the printer touchscreen to connect.</p>
         {#if message}<p role="alert" class="notice">{message}</p>{/if}
+        <label class="row"><input type="checkbox" bind:checked={remember} disabled={pairStarting || pending}/> Remember on this browser</label>
         <button type="button" class="accent" disabled={pairStarting || pending} onclick={() => void startPairing()}>
-          {pairStarting ? 'Requesting…' : 'Pair on printer'} <Icon name="arrow"/>
+          {pairStarting ? 'Requesting…' : pending ? 'Connecting…' : 'Pair on printer'} <Icon name="arrow"/>
         </button>
-        <div class="pair-sep"><span class="label">or enter API key</span></div>
-        <div>
-          <label for="key">API key</label>
-          <div class="row">
-            <input id="key" bind:value={key} type={hidden?'password':'text'} autocomplete="off" spellcheck="false"
-              autocapitalize="off" disabled={pending} placeholder="Enter your key" required/>
-            <button type="button" class="square" aria-label={hidden?'Show key':'Hide key'} aria-pressed={!hidden}
-              onclick={() => hidden=!hidden}><Icon name={hidden?'eye':'hidden'}/></button>
-          </div>
-        </div>
-        <label class="row"><input type="checkbox" bind:checked={remember} disabled={pending}/> Remember on this browser</label>
-        <button disabled={pending || !key.trim()}>{pending ? 'Connecting…' : 'Connect with key'}</button>
         {#if pending}<button type="button" onclick={() => forget()}>Cancel</button>{/if}
       {/if}
-    </form>
+    </div>
   </div>
 {/if}
 
@@ -363,8 +350,6 @@
   .pair-code{font:700 44px/1 var(--mono);letter-spacing:.04em;text-align:center;color:var(--oled-ink);padding:8px 0}
   .pair-hint{margin:0;text-align:center;color:var(--oled-dim);font-size:14px}
   .pair-hint b{color:var(--oled-ink)}
-  .pair-sep{display:flex;align-items:center;gap:12px;color:var(--dim);margin:2px 0}
-  .pair-sep::before,.pair-sep::after{content:"";flex:1;height:1px;background:var(--seam)}
   /* Fast restores go straight from the chassis background to the dashboard. */
   .restoring { animation: show 0s 800ms backwards }
   @keyframes show { from { visibility: hidden } to { visibility: visible } }

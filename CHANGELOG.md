@@ -6,7 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
-- Add Approve-on-Screen pairing between the web dashboard and Rune touchscreen (6-digit verification code with Approve/Decline on the printer) plus one-click API key copy in Settings → Remote access for OrcaSlicer and Home Assistant.
+- Add Approve-on-Screen pairing between the web dashboard and Rune touchscreen (replacing manual API key entry on the browser sign-in screen) plus one-click API key copy in Settings → Remote access for OrcaSlicer and Home Assistant.
 - Automatically detect and apply the local IANA timezone on startup and Wi-Fi network changes in Artisan Panel so print finish times match local time without manual setup.
 - Show the estimated local finish time (`Done HH:MM` or `Done Day HH:MM`) next to elapsed time on the Rune touchscreen’s active print screen.
 - Serve a rolling 5-minute server-side temperature history (`/server/temperature_store`) and interactive hover inspection on the web dashboard’s temperature chart.
