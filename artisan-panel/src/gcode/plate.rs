@@ -37,8 +37,9 @@ pub fn review(path: &Path) -> Result<(Info, Result<bool, String>), String> {
     Ok((info, zone))
 }
 
-/// Fast background bed-zone hint for the local file preview. Early-exits as
-/// soon as an object move leaves the centered 260 mm inner bed.
+/// Fast first-layer bed-zone detection for the local file preview. Stops as
+/// soon as an object move leaves the centered 260 mm inner bed or layer 2
+/// begins extruding.
 pub fn detect_zone(path: &Path) -> Option<bool> {
     let (_, mut input, _) = source(path).ok()?;
     let mut plate = Plate::default();
@@ -68,6 +69,9 @@ pub fn detect_zone(path: &Path) -> Option<bool> {
             if plate.whole {
                 return Some(true);
             }
+            if plate.layer_done {
+                return Some(false);
+            }
         }
     }
     Some(match plate.bed_modes {
@@ -81,9 +85,12 @@ pub fn detect_zone(path: &Path) -> Option<bool> {
 struct Plate {
     object: bool,
     deposited: bool,
+    layer_done: bool,
     whole: bool,
     x: Option<f32>,
     y: Option<f32>,
+    z: Option<f32>,
+    first_z: Option<f32>,
     e: f32,
     relative_e: bool,
     bed_modes: u8,
@@ -140,17 +147,19 @@ impl Plate {
                 }
             }
             (b'M', 141. | 191. | 149.) => self.unknown_heat = true,
-            _ if self.whole => {}
+            _ if self.whole || self.layer_done => {}
             (b'M', 82. | 83.) => self.relative_e = code == 83.,
             (b'G', 90.) => self.relative_e = false,
             (b'G', 28.) => {
                 self.x = None;
                 self.y = None;
+                self.z = None;
             }
             (b'G', 18. | 19. | 20. | 91. | 5. | 53.0..=59.0) => self.whole = true,
             (b'G', 0. | 1. | 2. | 3. | 92.) => {
                 let mut x = self.x;
                 let mut y = self.y;
+                let mut z = self.z;
                 let (mut e, mut i, mut j) = (None, 0., 0.);
                 let mut xy = false;
                 while !words.is_empty() && !words.starts_with(['*', '(']) {
@@ -163,10 +172,11 @@ impl Plate {
                             y = Some(v);
                             xy = true;
                         }
+                        Some((b'Z', v)) => z = Some(v),
                         Some((b'E', v)) => e = Some(v),
                         Some((b'I', v)) => i = v,
                         Some((b'J', v)) => j = v,
-                        Some((b'Z' | b'F', _)) => {}
+                        Some((b'F', _)) => {}
                         Some((_, _)) if e.is_none() && !words.contains(['E', 'e']) => {}
                         _ => {
                             self.whole = true;
@@ -193,6 +203,17 @@ impl Plate {
                 };
                 let arc = matches!(code, 2. | 3.);
                 if self.object && positive && !reset && (xy || arc) {
+                    if !self.deposited {
+                        self.first_z = z;
+                    } else if let (Some(fz), Some(cz)) = (self.first_z, z)
+                        && cz > fz + 0.05
+                    {
+                        self.layer_done = true;
+                        self.x = x;
+                        self.y = y;
+                        self.z = z;
+                        return;
+                    }
                     self.deposited = true;
                     self.whole = match (self.x, self.y, x, y) {
                         (Some(a), Some(b), Some(x), Some(y)) => {
@@ -205,6 +226,7 @@ impl Plate {
                 }
                 self.x = x;
                 self.y = y;
+                self.z = z;
             }
             _ => {}
         }
@@ -280,6 +302,15 @@ mod tests {
         assert!(check("M190 P1 R75").is_err());
         assert_eq!(check("M190 P0 R95"), Ok(false));
         assert!(check("G91\nM190 R95").is_err());
+
+        // Upper-layer overhangs do not touch the bed and keep Inner bed.
+        fs::write(
+            &file,
+            "G90\nM83\nM140 S75\n; printing object a\nG0 X200 Y200 Z0.2\nG1 X220 Y200 E1\nG0 Z0.4\nG1 X50 Y200 E1\n; stop printing object a\n",
+        )
+        .unwrap();
+        assert_eq!(review(&file).unwrap().1, Ok(false));
+        assert_eq!(detect_zone(&file), Some(false));
 
         fs::write(&file, "G1 X210 Y200 E1\nM190 S70").unwrap();
         assert_eq!(review(&file).unwrap().1, Ok(true));

@@ -522,8 +522,7 @@ pub struct State {
     written: Receiver<Written>,
     changing_files: bool,
     renamed: Option<PathBuf>,
-    previews: Reader<(usize, PathBuf), Result<(Preview, TileRaw), String>>,
-    zones: Reader<PathBuf, Option<bool>>,
+    previews: Reader<(usize, PathBuf), Result<(Preview, TileRaw, Option<bool>), String>>,
     listing: Reader<(bool, PathBuf), Result<Vec<Entry>, String>>,
     probe: Reader<Option<PathBuf>, (bool, bool)>,
     tile_window: std::ops::Range<usize>,
@@ -644,17 +643,22 @@ impl State {
         #[cfg(feature = "machine")] commands: mpsc::Sender<Command>,
         #[cfg(feature = "machine")] updates: Arc<Mutex<Status>>,
     ) -> Self {
-        let previews = Reader::new(wake.clone(), |input| {
-            let preview = read_preview(input)?.fit();
+        let previews = Reader::new(wake.clone(), |(index, path): (usize, PathBuf)| {
+            let preview = read_preview((index, path.clone()))?.fit();
             let tile = preview.tile();
-            Ok((preview, tile))
-        });
-        let zones = Reader::new(wake.clone(), |path: PathBuf| {
-            #[cfg(not(feature = "machine"))]
-            if path.is_relative() {
-                return None;
-            }
-            gcode::detect_zone(&path)
+            let zone = {
+                #[cfg(not(feature = "machine"))]
+                if path.is_relative() {
+                    None
+                } else {
+                    gcode::detect_zone(&path)
+                }
+                #[cfg(feature = "machine")]
+                {
+                    gcode::detect_zone(&path)
+                }
+            };
+            Ok((preview, tile, zone))
         });
         let listing = Reader::new(wake.clone(), list_files);
         let probe = Reader::new(wake.clone(), |dir: Option<PathBuf>| {
@@ -743,7 +747,6 @@ impl State {
             changing_files: false,
             renamed: None,
             previews,
-            zones,
             listing,
             probe,
             tile_window: 0..0,
@@ -791,7 +794,6 @@ impl State {
             self.osk = None;
         }
         self.previews.pending = None;
-        self.zones.pending = None;
         self.zone_manual = false;
         self.selected = None;
         self.batch_mode = false;
@@ -879,7 +881,6 @@ impl State {
         self.hold = None;
         self.zone_manual = false;
         self.previews.request((i, file.path.clone()));
-        self.zones.request(file.path.clone());
     }
     pub fn enter_batch(&mut self, i: usize) {
         if self.status.busy || self.files.get(i).is_none_or(|e| e.folder) {
@@ -970,7 +971,6 @@ impl State {
         self.tile_window = 0..0;
         self.tiles.clear();
         self.previews.pending = None;
-        self.zones.pending = None;
         self.zone_manual = false;
         self.batch_mode = false;
         self.selected = None;
@@ -1580,7 +1580,7 @@ impl State {
             }
         }
         #[cfg(not(target_os = "android"))]
-        if self.listing_files() || self.previews.pending.is_some() || self.zones.pending.is_some() {
+        if self.listing_files() || self.previews.pending.is_some() {
             tx.wake_after(Duration::from_millis(16));
         }
         if !self.status.busy
@@ -1605,24 +1605,20 @@ impl State {
             }
             dirty = true;
         }
-        if let Some(zone) = self.zones.take() {
-            if !self.zone_manual
-                && let Some(whole) = zone
-                && self.whole_bed != whole
-            {
-                self.whole_bed = whole;
-                dirty = true;
-            }
-        }
         if let Some(result) = self.previews.take() {
             self.previous_info = None;
             dirty = true;
             match result {
-                Ok((preview, tile)) => {
+                Ok((preview, tile, zone)) => {
                     if let Some(i) = self.selected
                         && (self.tile_window.is_empty() || self.tile_window.contains(&i))
                     {
                         self.tiles.insert(i, TilePreview::from_raw(tile));
+                    }
+                    if !self.zone_manual
+                        && let Some(whole) = zone
+                    {
+                        self.whole_bed = whole;
                     }
                     self.set_info(preview);
                 }
