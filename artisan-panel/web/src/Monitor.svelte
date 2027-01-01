@@ -1,20 +1,24 @@
 <script lang="ts">
   import { displayName, duration, type Panel, type Status } from './api'
   import HoldKey from './HoldKey.svelte'
+  import Icon from './Icon.svelte'
   import LiveZModal from './LiveZModal.svelte'
   import Printer from './Printer.svelte'
   import Temperatures from './Temperatures.svelte'
   import Thumbnail from './Thumbnail.svelte'
   import { notify } from './notifications.svelte'
+  import { swipeSelect } from './swipe'
 
   let { panel, status, connected }: {
     panel: Panel; status: Status; connected: boolean
   } = $props()
   let busy = $state('')
   let zModal = $state(false)
-  let lastJobMessage = ''
+  let printOptions = $state(false)
   let standbyBusy = $state(false)
   let pendingAutoStandby = $state<boolean | null>(null)
+  let standbyPreview = $state<boolean | null>(null)
+  let lastJobMessage = ''
 
   const machine = $derived(status.artisan)
   const job = $derived(status.print_stats)
@@ -29,11 +33,19 @@
   const phase: Record<string,string> = { paused: 'Paused', printing: 'Printing', complete:'Complete', cancelled:'Stopped', error:'Print failed' }
   const enabled = $derived(connected && !busy && !machine.busy)
   const canStandby = $derived(connected && !standbyBusy && machine.controls_ready && !machine.busy)
-  const displayAutoStandby = $derived(pendingAutoStandby ?? machine.auto_standby)
+  const committedAutoStandby = $derived(pendingAutoStandby ?? machine.auto_standby)
+  const displayAutoStandby = $derived(standbyPreview ?? committedAutoStandby)
 
   $effect(() => {
     if (pendingAutoStandby !== null && machine.auto_standby === pendingAutoStandby) {
       pendingAutoStandby = null
+    }
+  })
+
+  $effect(() => {
+    if (!active) {
+      printOptions = false
+      standbyPreview = null
     }
   })
 
@@ -53,9 +65,8 @@
     } finally { busy = '' }
   }
 
-  async function toggleAutoStandby() {
-    if (!canStandby) return
-    const next = !displayAutoStandby
+  async function setAutoStandby(next: boolean) {
+    if (!canStandby || next === committedAutoStandby) return
     pendingAutoStandby = next
     standbyBusy = true
     try {
@@ -74,26 +85,82 @@
         <span class="label row"><i class={{live:connected && !unavailable && !paused && job.state!=='error' && job.state!=='cancelled', paused:connected && !unavailable && paused, error:unavailable || job.state==='error' || job.state==='cancelled'}}></i>
           {unavailable ? status.webhooks.state : phase[job.state] || (machine.busy ? 'Busy' : 'Ready')}
         </span>
-        {#if active}
-          <button
-            type="button"
-            class={['standby-pill', { on: displayAutoStandby }]}
-            aria-pressed={displayAutoStandby}
-            disabled={!canStandby && !standbyBusy}
-            onclick={toggleAutoStandby}
-          >
-            <span>Auto standby</span>
-            <span class="pill-track" aria-hidden="true"></span>
-          </button>
-        {:else}
-          <span class="label muted">{job.filename ? (machine.usb?'USB':'Local') : 'FDM'} · {job.filename ? (machine.whole_bed?'Whole bed':'Inner bed') : 'Dual nozzle'}</span>
-        {/if}
+        <span class="label muted">{job.filename ? (machine.usb?'USB':'Local') : 'FDM'} · {job.filename ? (machine.whole_bed?'Whole bed':'Inner bed') : 'Dual nozzle'}</span>
       </div>
       <div class="oled-rule" aria-hidden="true"></div>
       <div class="job-info">
-        <div class="model">
-          {#if job.filename}<Thumbnail {panel} path={machine.usb?'':job.filename} size={66}/>
-          {:else}<Printer/>{/if}
+        <div class={['model', { interactive: active }]}>
+          {#if active}
+            <div class="preview-stage">
+              <div class={['stage-pane', 'preview-pane', { visible: !printOptions }]}>
+                <button
+                  type="button"
+                  class="preview-hit"
+                  aria-label="Open print options"
+                  tabindex={printOptions ? -1 : 0}
+                  onclick={() => { printOptions = true; standbyPreview = null }}
+                >
+                  <Thumbnail {panel} path={machine.usb ? '' : job.filename} size={66}/>
+                </button>
+              </div>
+              <div class={['stage-pane', 'options-pane', { visible: printOptions }]} aria-hidden={!printOptions}>
+                <span class="label options-title">PRINT OPTIONS</span>
+                <div class="option-card">
+                  <div class="option-meta">
+                    <strong>Auto standby</strong>
+                    <span class="label muted">AFTER COOLDOWN</span>
+                  </div>
+                  <div
+                    class={['rocker', { on: displayAutoStandby }]}
+                    role="group"
+                    aria-label="Auto standby"
+                    {@attach swipeSelect(() => ({
+                      disabled: !canStandby,
+                      preview: (i) => { standbyPreview = i !== null ? i === 1 : null },
+                      commit: (i) => { standbyPreview = null; void setAutoStandby(i === 1) },
+                    }))}
+                  >
+                    <span class={['rocker-thumb', { on: displayAutoStandby }]} aria-hidden="true"></span>
+                    <button
+                      type="button"
+                      class="rocker-half"
+                      aria-pressed={!displayAutoStandby}
+                      disabled={!canStandby && !standbyBusy}
+                      tabindex={printOptions ? 0 : -1}
+                      onclick={() => void setAutoStandby(false)}
+                    >OFF</button>
+                    <button
+                      type="button"
+                      class="rocker-half"
+                      aria-pressed={displayAutoStandby}
+                      disabled={!canStandby && !standbyBusy}
+                      tabindex={printOptions ? 0 : -1}
+                      onclick={() => void setAutoStandby(true)}
+                    >ON</button>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                class={['options-toggle', { open: printOptions }]}
+                aria-label={printOptions ? 'Close print options' : 'Open print options'}
+                aria-expanded={printOptions}
+                onclick={() => { printOptions = !printOptions; standbyPreview = null }}
+              >
+                <span class={['toggle-ico', 'sliders-ico', { shown: !printOptions }]} aria-hidden="true">
+                  <Icon name="sliders" size={20}/>
+                </span>
+                <span class={['toggle-ico', 'close-ico', { shown: printOptions }]} aria-hidden="true">
+                  <Icon name="close" size={20}/>
+                </span>
+                <span class={['toggle-dot', { shown: committedAutoStandby && !printOptions }]} aria-hidden="true"></span>
+              </button>
+            </div>
+          {:else if job.filename}
+            <Thumbnail {panel} path={machine.usb?'':job.filename} size={66}/>
+          {:else}
+            <Printer/>
+          {/if}
         </div>
         <div class="stack">
           {#if job.filename}
@@ -105,6 +172,19 @@
                 <div><span class="label muted">Remaining</span><strong>{duration(remaining)}</strong></div>
               {/if}
             </div>
+            {#if active && committedAutoStandby}
+              <button
+                type="button"
+                class="disarm-badge"
+                disabled={!canStandby && !standbyBusy}
+                onclick={() => void setAutoStandby(false)}
+              >
+                <Icon name="power" size={16}/>
+                <span class="disarm-text">Standby after cooldown</span>
+                <span class="disarm-sep" aria-hidden="true"></span>
+                <Icon name="close" size={14}/>
+              </button>
+            {/if}
           {:else}
             <h2 class="idle">{unavailable ? status.webhooks.state_message : machine.busy ? 'Printer busy' : 'Ready to print'}</h2>
             <p>{unavailable || machine.busy ? 'Check the printer panel.' : 'Choose a file below or upload a G-code job.'}</p>
@@ -114,12 +194,10 @@
       {#if job.filename}
         <div class="oled-rule" aria-hidden="true"></div>
         <progress class={{paused}} value={progress} max="1" aria-label="Print progress"></progress>
-        {#if active}
+        {#if active && !paused && finish}
           <div class="label muted spread row">
-            <span>{machine.usb ? 'USB' : 'Local'} · {machine.whole_bed ? 'Whole bed' : 'Inner bed'}</span>
-            {#if !paused && finish}
-              <span>Est. finish {finish.toLocaleString([], {weekday:'short',hour:'2-digit',minute:'2-digit'})}</span>
-            {/if}
+            <span>Estimated finish</span>
+            <span>{finish.toLocaleString([], {weekday:'short',hour:'2-digit',minute:'2-digit'})}</span>
           </div>
         {/if}
       {/if}
@@ -183,8 +261,8 @@
   .dashboard{display:grid;grid-template-columns:1.26fr 1fr;gap:18px}
   .monitor{display:flex;flex-direction:column;gap:12px}
   .job{flex:1;display:flex;flex-direction:column;gap:14px}
-  .job-info{display:grid;grid-template-columns:42% 1fr;align-items:center;gap:5%;flex:1}
-  .model{height:clamp(182px,18vw,235px);display:grid;place-items:center}
+  .job-info{display:grid;grid-template-columns:44% 1fr;align-items:center;gap:4%;flex:1}
+  .model{height:clamp(192px,19vw,240px);display:grid;place-items:center;position:relative}
   .job-info .stack{gap:12px}
   h2:not(.idle){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   h2.idle{font-size:clamp(28px,3vw,42px);line-height:1.05;letter-spacing:-.05em;overflow:hidden;display:-webkit-box;line-clamp:3;-webkit-line-clamp:3;-webkit-box-orient:vertical}
@@ -194,28 +272,89 @@
   .times{display:flex;gap:24px}
   .times strong{display:block;font:700 16px var(--mono);margin-top:5px}
 
-  .standby-pill{
-    min-height:28px;padding:4px 9px;border-radius:8px;gap:7px;
-    background:var(--oled-card);border:1px solid var(--oled-line);box-shadow:none;
-    color:var(--oled-ink);font:700 11px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;
+  /* Rune Print Options glide drawer inside preview slot */
+  .preview-stage{position:relative;width:100%;height:100%;overflow:hidden}
+  .stage-pane{
+    position:absolute;inset:0;
+    transition:transform 210ms var(--ease-glide),opacity 210ms ease;
+    pointer-events:none;opacity:0;
   }
-  .standby-pill:hover:not(:disabled){border-color:var(--oled-dim);filter:none}
-  .standby-pill:active:not(:disabled){transform:none;box-shadow:none}
-  .standby-pill[aria-pressed=true]{
-    background:var(--oled-card);color:var(--oled-ink);border-color:rgba(20,184,118,.55);
-    box-shadow:none;transform:none;
+  .preview-pane{transform:translateY(-18px);display:grid;place-items:center}
+  .options-pane{transform:translateY(24px);display:flex;flex-direction:column;gap:10px;padding-bottom:50px}
+  .stage-pane.visible{transform:translateY(0);opacity:1;pointer-events:auto}
+  .preview-hit{
+    width:100%;height:100%;min-height:0;padding:0;
+    background:transparent;border:0;box-shadow:none;border-radius:12px;
+    display:grid;place-items:center;
   }
-  .standby-pill:disabled{opacity:.5;background:var(--oled-card);color:var(--oled-dim);border-color:var(--oled-line);box-shadow:none}
-  .pill-track{
-    width:24px;height:13px;border-radius:999px;background:#2b303a;position:relative;
-    transition:background 140ms var(--ease);flex:none;
+  .preview-hit:hover,.preview-hit:active{background:transparent;box-shadow:none;transform:none;filter:none}
+
+  .options-title{color:var(--oled-ink);font-size:12px;letter-spacing:.05em}
+  .option-card{
+    background:var(--oled-card);border-radius:12px;padding:12px;
+    display:flex;flex-direction:column;gap:10px;
   }
-  .standby-pill.on .pill-track{background:var(--green)}
-  .pill-track::after{
-    content:"";position:absolute;top:2px;left:2px;width:9px;height:9px;border-radius:50%;
-    background:#fff;transition:transform 140ms var(--ease);
+  .option-meta{display:flex;flex-direction:column;gap:3px}
+  .option-meta strong{font-size:16px;font-weight:750;color:var(--oled-ink);line-height:1.15}
+  .option-meta .label{font-size:10px}
+
+  /* Rune OFF/ON spring rocker switch */
+  .rocker{
+    position:relative;display:grid;grid-template-columns:1fr 1fr;
+    height:42px;padding:3px;border-radius:10px;background:#0b0c0e;
+    touch-action:none;user-select:none;
   }
-  .standby-pill.on .pill-track::after{transform:translateX(11px)}
+  .rocker-thumb{
+    position:absolute;top:3px;left:3px;width:calc(50% - 3px);height:calc(100% - 6px);
+    border-radius:7px;background:#f3f2ed;
+    transition:transform 210ms var(--ease-snap),background-color 180ms var(--ease-glide);
+    pointer-events:none;
+  }
+  .rocker-thumb.on{transform:translateX(100%);background:var(--orange)}
+  .rocker-half{
+    position:relative;z-index:1;min-height:0;height:100%;padding:0;
+    background:transparent;border:0;box-shadow:none;border-radius:7px;
+    font:700 12px/1 var(--mono);letter-spacing:.04em;color:#a5a9b0;
+  }
+  .rocker-half:hover:not(:disabled),.rocker-half:active:not(:disabled){background:transparent;box-shadow:none;transform:none;filter:none}
+  .rocker-half:disabled{background:transparent;border:0;box-shadow:none;opacity:.5}
+  .rocker-half[aria-pressed=true]{background:transparent;border:0;box-shadow:none;transform:none;color:#141518}
+  .rocker.on .rocker-half[aria-pressed=true]{color:#fff}
+
+  /* Corner sliders/close toggle matching Rune options::preview */
+  .options-toggle{
+    position:absolute;left:0;bottom:0;z-index:2;
+    width:44px;height:44px;min-height:44px;padding:0;border-radius:11px;
+    background:#212327;border:0;box-shadow:none;color:#d0d2d7;
+  }
+  .options-toggle:hover{background:#2b2e34;filter:none}
+  .options-toggle:active{transform:none;box-shadow:none;background:#2f333a}
+  .toggle-ico{
+    position:absolute;inset:0;display:grid;place-items:center;
+    opacity:0;transition:transform 210ms var(--ease-glide),opacity 210ms var(--ease-glide);
+  }
+  .sliders-ico{transform:rotate(60deg)}
+  .close-ico{transform:rotate(-60deg)}
+  .toggle-ico.shown{transform:rotate(0deg);opacity:1}
+  .toggle-dot{
+    position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;
+    background:var(--orange);opacity:0;transition:opacity 210ms var(--ease-glide);
+  }
+  .toggle-dot.shown{opacity:1}
+
+  /* Rune disarm badge (options::badge) */
+  .disarm-badge{
+    align-self:flex-start;min-height:36px;padding:7px 12px;border-radius:10px;gap:8px;
+    background:#2a1b13;border:0;box-shadow:none;color:#ff854e;
+    font:700 12px/1 var(--mono);letter-spacing:.02em;
+    animation:badge-pop 180ms var(--ease-pop) both;
+  }
+  .disarm-badge:hover:not(:disabled){background:#362218;filter:none}
+  .disarm-badge:active:not(:disabled){transform:none;box-shadow:none}
+  .disarm-badge:disabled{background:#2a1b13;color:#ff854e;opacity:.55;box-shadow:none}
+  .disarm-badge :global(svg:first-child){color:var(--orange)}
+  .disarm-sep{width:1px;height:16px;background:#794329;flex:none}
+  @keyframes badge-pop{from{opacity:0;transform:scale(.82)}to{opacity:1;transform:scale(1)}}
 
   .controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;align-items:stretch}
   .deck-key{min-height:92px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;gap:10px}
@@ -226,7 +365,7 @@
   .deck-label{font-size:19px;font-weight:750;letter-spacing:-.03em;line-height:1.08}
   .deck-sub{font-size:12px;font-weight:500;opacity:.72;line-height:1.2}
   .z-val{font-family:var(--mono);font-weight:700;opacity:.85}
-  @media(max-width:850px){.dashboard{grid-template-columns:1fr}.model{height:190px}.job-info{grid-template-columns:38% 1fr}.percent{font-size:50px}}
-  @media(max-width:520px){.job-info{grid-template-columns:34% 1fr;gap:4%}.model{height:155px}.times{gap:12px}.times strong{font-size:13px}.job p{font-size:14px}.percent{font-size:40px}.job-info h2:not(.idle){font-size:18px}.job-info .stack{gap:8px}.controls{gap:8px}.deck-key{min-height:84px;padding:10px 10px}.deck-label{font-size:16px}.deck-sub{font-size:11px}}
+  @media(max-width:850px){.dashboard{grid-template-columns:1fr}.model{height:196px}.job-info{grid-template-columns:42% 1fr}.percent{font-size:50px}}
+  @media(max-width:520px){.job-info{grid-template-columns:40% 1fr;gap:4%}.model{height:175px}.times{gap:12px}.times strong{font-size:13px}.job p{font-size:14px}.percent{font-size:40px}.job-info h2:not(.idle){font-size:18px}.job-info .stack{gap:8px}.controls{gap:8px}.deck-key{min-height:84px;padding:10px 10px}.deck-label{font-size:16px}.deck-sub{font-size:11px}.disarm-text{display:none}}
   @media(max-width:375px){.times{flex-wrap:wrap;gap:4px 10px}.job .label{font-size:10px}}
 </style>

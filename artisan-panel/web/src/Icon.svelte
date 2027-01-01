@@ -18,6 +18,8 @@
     bed: 'M2 17h20M6 21h12M6 13c4-5-4-5 0-10m6 10c4-5-4-5 0-10m6 10c4-5-4-5 0-10',
     logout: 'M10 4H4v16h6M9 12h12m-5-5 5 5-5 5',
     back: 'M20 12H4m7-7-7 7 7 7',
+    sliders: 'M3 6H7M11 6H21M3 17H14M18 17H21M9 4a2 2 0 1 0 0 4a2 2 0 1 0 0 -4M16 15a2 2 0 1 0 0 4a2 2 0 1 0 0 -4',
+    power: 'M12 2V11M6 5a9 9 0 1 0 12 0',
   }
   let { name, size=20 }: {name: keyof typeof paths; size?: number} = $props()
 </script>
