@@ -2,6 +2,7 @@ use crate::{
     gcode::{self, Entry, Info},
     machine::{Command, Phase, Status},
     settings::{self, Saved},
+    sound::{Sound, SoundMode},
     view,
 };
 use rune::{App, AppSpec, Curve, Easing, Pixels, Tx};
@@ -446,6 +447,8 @@ pub enum Selector {
     Light,
     Jog(usize),
     Theme,
+    SoundMode,
+    SoundVolume,
     IdleTimeout,
     StandbyDelay,
 }
@@ -484,6 +487,9 @@ pub struct State {
     pub whole_bed: bool,
     zone_manual: bool,
     brightness: u8,
+    pub sound_mode: SoundMode,
+    pub sound_volume: u8,
+    pending_sounds: Vec<(Sound, f32)>,
     pub selector_preview: Option<(Selector, usize)>,
     pub pending_light: Option<u8>,
     restore_light: bool,
@@ -711,6 +717,9 @@ impl State {
             whole_bed: false,
             zone_manual: false,
             brightness: saved.brightness,
+            sound_mode: saved.sound_mode,
+            sound_volume: saved.sound_volume,
+            pending_sounds: Vec::new(),
             selector_preview: None,
             pending_light: None,
             restore_light: true,
@@ -1013,6 +1022,8 @@ impl State {
                 bed_temp: self.bed_temp,
                 jog_speed: self.jog_speed,
                 brightness: self.brightness,
+                sound_mode: self.sound_mode,
+                sound_volume: self.sound_volume,
                 idle_minutes: self.idle_minutes,
                 standby_default: self.standby_default,
                 standby_delay: self.standby_delay,
@@ -1049,6 +1060,22 @@ impl State {
                 self.save_settings();
             }
             Selector::Theme => self.set_dark(index == 1),
+            Selector::SoundMode => {
+                let next = SoundMode::from_index(index);
+                if self.sound_mode != next {
+                    self.sound_mode = next;
+                    self.save_settings();
+                    self.play(Sound::Tap);
+                }
+            }
+            Selector::SoundVolume => {
+                let level = (index as u8 * 20).min(100);
+                if self.sound_volume != level {
+                    self.sound_volume = level;
+                    self.save_settings();
+                    self.play_at(Sound::Tap, level);
+                }
+            }
             Selector::Jog(group) => {
                 self.set_jog_speed(group, crate::machine::JOG_SPEEDS[group][index])
             }
@@ -1225,6 +1252,45 @@ impl State {
             tx.instant();
         }
     }
+    pub fn play(&mut self, sound: Sound) {
+        if sound.should_play(self.sound_mode, self.sound_volume) {
+            self.play_at(sound, self.sound_volume);
+        }
+    }
+
+    pub fn play_at(&mut self, sound: Sound, volume: u8) {
+        if volume == 0 {
+            return;
+        }
+        if self.pending_sounds.len() < 8 {
+            self.pending_sounds.push((sound, f32::from(volume) / 100.));
+        }
+    }
+
+    pub fn play_toggle(&mut self, on: bool) {
+        self.play(if on { Sound::ToggleOn } else { Sound::ToggleOff });
+    }
+
+    pub fn play_selector_preview(&mut self, kind: Selector, index: usize) {
+        if kind == Selector::SoundVolume {
+            let level = (index as u8 * 20).min(100);
+            if level > 0 && self.sound_mode != SoundMode::Off {
+                self.play_at(Sound::Tick, level);
+            }
+        } else {
+            self.play(Sound::Tick);
+        }
+    }
+
+    pub fn has_pending_sound(&self) -> bool {
+        !self.pending_sounds.is_empty()
+    }
+
+    #[cfg(all(target_os = "android", feature = "machine"))]
+    pub fn take_sounds(&mut self) -> Vec<(Sound, f32)> {
+        std::mem::take(&mut self.pending_sounds)
+    }
+
     fn fire_hold(&mut self, action: HoldAction) {
         match action {
             HoldAction::StartPrint | HoldAction::PrintAgain => {
@@ -1233,6 +1299,7 @@ impl State {
                         "The controller did not confirm a clear, versioned fault report. Check for faults and install matching Reloaded controller firmware before using machine controls."
                             .into(),
                     );
+                    self.play(Sound::Fault);
                 } else {
                     let limited = self
                         .info
@@ -1245,6 +1312,7 @@ impl State {
             }
             HoldAction::Standby => {
                 if self.can_standby_now() && self.page == 4 && self.settings_cat == 3 {
+                    self.play(Sound::HoldConfirm);
                     self.send(Command::EnterStandby);
                 }
             }
@@ -1259,35 +1327,47 @@ impl State {
             }
             HoldAction::CalibrateZ => {
                 if self.status.ready() && self.status.phase == Phase::Idle {
+                    self.play(Sound::HoldConfirm);
                     self.send(Command::CalibrateZ);
                 }
             }
             HoldAction::Home => {
                 if self.status.ready() {
+                    self.play(Sound::HoldConfirm);
                     self.send(Command::Home);
                     self.homing = self.status.busy;
                 }
             }
-            HoldAction::DeleteSelected => self.delete_selected_files(),
-            HoldAction::ForgetWifi => self.forget_wifi(),
+            HoldAction::DeleteSelected => {
+                self.play(Sound::HoldConfirm);
+                self.delete_selected_files();
+            }
+            HoldAction::ForgetWifi => {
+                self.play(Sound::HoldConfirm);
+                self.forget_wifi();
+            }
             HoldAction::RotateKey => {
                 if self.remote_enabled && self.page == 4 && self.settings_cat == 5 {
+                    self.play(Sound::HoldConfirm);
                     self.rotate_key();
                 }
             }
             HoldAction::ClearOsk => {
                 if let Some(osk) = &mut self.osk {
                     osk.value.clear();
+                    self.play(Sound::HoldConfirm);
                 }
             }
             HoldAction::DiscardRecovery => {
                 if self.status.connected {
+                    self.play(Sound::HoldConfirm);
                     self.dismissed_error = None;
                     self.send(Command::DiscardRecovery);
                 }
             }
             HoldAction::RestartController => {
                 if self.status.connected {
+                    self.play(Sound::HoldConfirm);
                     self.dismissed_error = None;
                     self.send(Command::RestartController);
                 }
@@ -1722,6 +1802,7 @@ impl State {
         }
         let mut telemetry_changed = false;
         let previous = self.status.phase;
+        let previous_error = self.status.error.clone();
         #[cfg(feature = "machine")]
         {
             let next = self.updates.lock().unwrap();
@@ -1762,6 +1843,30 @@ impl State {
                 dirty = true;
                 telemetry_changed = true;
             }
+        }
+        if previous != self.status.phase {
+            match self.status.phase {
+                Phase::Starting | Phase::Heating | Phase::Printing
+                    if matches!(
+                        previous,
+                        Phase::Idle | Phase::Complete | Phase::Stopped | Phase::Failed
+                    ) =>
+                {
+                    self.play(Sound::PrintStart);
+                }
+                Phase::Complete => self.play(Sound::PrintComplete),
+                Phase::Paused => self.play(Sound::PrintPaused),
+                Phase::Stopped => self.play(Sound::PrintStopped),
+                Phase::Failed => self.play(Sound::Fault),
+                Phase::MeshReady | Phase::ZReady => self.play(Sound::CalibrationDone),
+                _ => {}
+            }
+        }
+        if self.status.error.is_some()
+            && self.status.error != previous_error
+            && self.status.phase != Phase::Failed
+        {
+            self.play(Sound::Fault);
         }
         #[cfg(target_os = "android")]
         if self.status.phase == Phase::Idle

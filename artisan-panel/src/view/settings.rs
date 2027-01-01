@@ -121,6 +121,9 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             item.key(format!("setcat-{i}"))
                 .role("button")
                 .on_press(move |s: &mut State, tx: &mut Tx| {
+                    if s.settings_cat != i {
+                        s.play(crate::sound::Sound::Tap);
+                    }
                     s.settings_cat = i;
                     // GLES crossfades retained frames instead of animating individual rows.
                     #[cfg(target_os = "android")]
@@ -159,14 +162,40 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     s.open_osk(OskField::MachineName, "Machine name", current);
                 },
             );
-            rows = rows.child(name_row).child(setting_row(
-                t,
-                right_w,
-                "Appearance",
-                "Bright aluminum or dark obsidian",
-                false,
-                selector(s, t, Selector::Theme),
-            ));
+            let sound_mode = match s.selector_preview {
+                Some((Selector::SoundMode, i)) => crate::sound::SoundMode::from_index(i),
+                _ => s.sound_mode,
+            };
+            let sound_vol = match s.selector_preview {
+                Some((Selector::SoundVolume, i)) => i as u8 * 20,
+                _ => s.sound_volume,
+            };
+            rows = rows
+                .child(name_row)
+                .child(setting_row(
+                    t,
+                    right_w,
+                    "Appearance",
+                    "Bright aluminum or dark obsidian",
+                    false,
+                    selector(s, t, Selector::Theme),
+                ))
+                .child(setting_row(
+                    t,
+                    right_w,
+                    "Sounds",
+                    sound_mode.subtitle(),
+                    false,
+                    selector(s, t, Selector::SoundMode),
+                ))
+                .child(setting_row(
+                    t,
+                    right_w,
+                    "Sound volume",
+                    &format!("{sound_vol}% volume"),
+                    false,
+                    selector(s, t, Selector::SoundVolume),
+                ));
         }
         1 => rows = wifi::rows(s, t, right_w, rows),
         2 => {
@@ -207,7 +236,10 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                         switch_pill(t, "standby-default", s.standby_default),
                     ),
                     "standby-default",
-                    State::toggle_standby_default,
+                    |s| {
+                        s.toggle_standby_default();
+                        s.play_toggle(s.standby_default);
+                    },
                 ))
                 .child(setting_row(
                     t,
@@ -245,7 +277,10 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     switch_pill(t, "moonraker", s.remote_enabled),
                 ),
                 "moonraker",
-                State::toggle_remote,
+                |s| {
+                    s.toggle_remote();
+                    s.play_toggle(s.remote_enabled);
+                },
             ));
             if s.remote_enabled {
                 let host = if !cfg!(feature = "machine") {

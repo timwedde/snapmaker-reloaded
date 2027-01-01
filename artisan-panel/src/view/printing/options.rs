@@ -131,13 +131,22 @@ fn rocker(s: &State) -> El {
                 s.standby_preview = None;
                 if !d.cancelled() {
                     if on {
+                        if !s.auto_standby {
+                            s.play_toggle(true);
+                        }
                         s.auto_standby = true;
                     } else {
+                        if s.auto_standby {
+                            s.play_toggle(false);
+                        }
                         s.cancel_standby();
                     }
                 }
             } else {
-                s.standby_preview = Some(on);
+                if s.standby_preview != Some(on) {
+                    s.standby_preview = Some(on);
+                    s.play(crate::sound::Sound::Tick);
+                }
             }
             tx.animated();
             tx.motion_curve(GLIDE);
@@ -166,6 +175,7 @@ pub(super) fn badge() -> El {
             Curve::tween(0.18, Easing::EASE),
         )
         .on_press(|s: &mut State, tx: &mut Tx| {
+            s.play_toggle(false);
             s.cancel_standby();
             tx.motion_curve(GLIDE);
         })

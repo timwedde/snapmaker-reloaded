@@ -22,6 +22,7 @@ mod sacp;
 mod remote;
 mod service;
 mod settings;
+mod sound;
 #[cfg(not(feature = "machine"))]
 mod simulator;
 #[cfg(any(target_os = "android", all(test, not(feature = "machine"))))]

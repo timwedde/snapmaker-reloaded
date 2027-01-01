@@ -1,4 +1,4 @@
-use crate::machine::JOG_SPEEDS;
+use crate::{machine::JOG_SPEEDS, sound::SoundMode};
 use std::{
     fs,
     io::Write,
@@ -19,6 +19,8 @@ pub struct Saved {
     pub standby_default: bool,
     pub standby_delay: u64,
     pub brightness: u8,
+    pub sound_mode: SoundMode,
+    pub sound_volume: u8,
     pub remote_enabled: bool,
     pub remote_key: String,
 }
@@ -32,6 +34,8 @@ impl Default for Saved {
             bed_temp: 70,
             jog_speed: [120, 40],
             brightness: 100,
+            sound_mode: SoundMode::All,
+            sound_volume: 80,
             remote_enabled: false,
             remote_key: String::new(),
             idle_minutes: 0,
@@ -155,6 +159,16 @@ pub fn load_from(path: &Path) -> Saved {
                     out.brightness = b;
                 }
             }
+            "sound_mode" => {
+                if let Ok(m @ 0..=2) = v.parse::<usize>() {
+                    out.sound_mode = SoundMode::from_index(m);
+                }
+            }
+            "sound_volume" => {
+                if let Ok(vol @ 0..=100) = v.parse() {
+                    out.sound_volume = vol;
+                }
+            }
             _ => {}
         }
     }
@@ -175,7 +189,7 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
         .take(36)
         .collect();
     let body = format!(
-        "dark={}\nmachine_name={}\ngrid={}\nbed_temp={}\njog_speed_xy={}\njog_speed_z={}\nbrightness={}\nstandby_default={}\nstandby_delay={}\nidle_minutes={}\nremote_enabled={}\nremote_key={}\n",
+        "dark={}\nmachine_name={}\ngrid={}\nbed_temp={}\njog_speed_xy={}\njog_speed_z={}\nbrightness={}\nsound_mode={}\nsound_volume={}\nstandby_default={}\nstandby_delay={}\nidle_minutes={}\nremote_enabled={}\nremote_key={}\n",
         saved.dark,
         clean_name.trim(),
         saved.grid,
@@ -183,6 +197,8 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
         saved.jog_speed[0],
         saved.jog_speed[1],
         saved.brightness,
+        saved.sound_mode.index(),
+        saved.sound_volume,
         saved.standby_default,
         saved.standby_delay,
         saved.idle_minutes,

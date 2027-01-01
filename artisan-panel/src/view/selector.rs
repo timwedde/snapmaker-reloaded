@@ -44,6 +44,14 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
             STANDBY_DELAYS.iter().position(|&v| v == s.standby_delay),
         ),
         Theme => ("appearance", 2, 118., 8., Some(usize::from(s.dark))),
+        SoundMode => ("sound-mode", 3, 100., 8., Some(s.sound_mode.index())),
+        SoundVolume => (
+            "sound-volume",
+            6,
+            52.,
+            8.,
+            Some(usize::from(s.sound_volume / 20)),
+        ),
         Jog(group) => (
             if group == 0 { "xy-speed" } else { "z-speed" },
             JOG_SPEEDS[group].len(),
@@ -72,11 +80,12 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
         Some((source, i)) if source == kind => Some(i),
         _ => selected,
     };
-    let first = if kind == Light { 68. } else { width };
+    let stepped = matches!(kind, Light | SoundVolume);
+    let first = if stepped { 68. } else { width };
     let show_enabled = kind != Light || enabled || s.pending_light.is_some();
     let mut track = row().key(key).gap(gap);
     for i in 0..count {
-        let style = if kind == Light && i > 0 && active.is_some_and(|end| i <= end) {
+        let style = if stepped && i > 0 && active.is_some_and(|end| i <= end) {
             KeyStyle::Orange
         } else if active == Some(i) {
             KeyStyle::Pressed
@@ -94,9 +103,10 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
                 n => format!("{} min", n / 60),
             },
             Theme => ["Bright", "Dark"][i].to_owned(),
+            SoundMode => ["Off", "Alerts", "All"][i].to_owned(),
             Jog(group) => JOG_SPEEDS[group][i].to_string(),
-            Light if i == 0 => "Off".to_owned(),
-            Light => String::new(),
+            Light | SoundVolume if i == 0 => "Off".to_owned(),
+            Light | SoundVolume => String::new(),
         };
         let face = if title.is_empty() {
             el()
@@ -127,7 +137,10 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
             let step = ((d.x - first - gap / 2.) / (width + gap)).floor() + 1.;
             let i = step.clamp(0., (count - 1) as f32) as usize;
             if d.phase != rune::Phase::Up {
-                s.selector_preview = Some((kind, i));
+                if s.selector_preview != Some((kind, i)) {
+                    s.selector_preview = Some((kind, i));
+                    s.play_selector_preview(kind, i);
+                }
             } else {
                 s.selector_preview = None;
                 if !d.cancelled() {

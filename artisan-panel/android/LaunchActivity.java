@@ -6,6 +6,8 @@ import android.app.AlarmManager;
 import android.app.AlertDialog;
 import android.app.NativeActivity;
 import android.content.Intent;
+import android.media.AudioAttributes;
+import android.media.SoundPool;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -41,6 +43,8 @@ public final class LaunchActivity extends Activity {
         private ConnectivityManager.NetworkCallback tzCallback;
         private final AtomicBoolean tzFetching = new AtomicBoolean(false);
         private volatile long tzLastNetwork = -1L;
+        private SoundPool soundPool;
+        private final int[] soundIds = new int[14];
 
         private final ArrayList<NsdManager.RegistrationListener> registrations = new ArrayList<>();
 
@@ -211,14 +215,64 @@ public final class LaunchActivity extends Activity {
             return null;
         }
 
+        private void initSounds() {
+            int[] rawIds = new int[]{
+                R.raw.snd_tap,
+                R.raw.snd_tick,
+                R.raw.snd_toggle_on,
+                R.raw.snd_toggle_off,
+                R.raw.snd_hold_confirm,
+                R.raw.snd_print_start,
+                R.raw.snd_print_complete,
+                R.raw.snd_print_paused,
+                R.raw.snd_print_stopped,
+                R.raw.snd_calibration_done,
+                R.raw.snd_slicer_upload,
+                R.raw.snd_pair_request,
+                R.raw.snd_remote_action,
+                R.raw.snd_fault,
+            };
+            try {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+                soundPool = new SoundPool.Builder()
+                    .setMaxStreams(4)
+                    .setAudioAttributes(attrs)
+                    .build();
+                for (int i = 0; i < rawIds.length; i++) {
+                    soundIds[i] = soundPool.load(this, rawIds[i], 1);
+                }
+            } catch (RuntimeException e) {
+                android.util.Log.w("ArtisanPanel", "SoundPool init failed", e);
+                soundPool = null;
+            }
+        }
+
+        public void playSound(int index, float volume) {
+            SoundPool pool = soundPool;
+            if (pool == null || index < 0 || index >= soundIds.length) return;
+            int id = soundIds[index];
+            if (id == 0) return;
+            float v = Math.max(0.0f, Math.min(1.0f, volume));
+            if (v <= 0.0f) return;
+            pool.play(id, v, v, 1, 0, 1.0f);
+        }
+
         @Override protected void onCreate(Bundle state) {
             super.onCreate(state);
             current = this;
+            initSounds();
             startTimezoneSync();
         }
 
         @Override protected void onDestroy() {
             if (current == this) current = null;
+            if (soundPool != null) {
+                soundPool.release();
+                soundPool = null;
+            }
             stopTimezoneSync();
             stopDiscovery();
             if (wifi != null) wifi.close();

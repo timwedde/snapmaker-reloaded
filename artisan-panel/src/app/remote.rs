@@ -279,6 +279,7 @@ impl State {
                 expires: Instant::now() + Duration::from_secs(60),
                 reply,
             });
+            self.play(crate::sound::Sound::PairRequest);
             tx.wake_after(Duration::from_secs(1));
             return;
         }
@@ -290,6 +291,7 @@ impl State {
         if let Action::Uploaded { path } = action {
             self.uploaded = Some((dir, path));
             self.files_revision = self.files_revision.wrapping_add(1);
+            self.play(crate::sound::Sound::SlicerUpload);
             let _ = reply.send(Ok(()));
             return;
         }
@@ -354,9 +356,17 @@ impl State {
                 issued,
                 phase,
             } => match self.control(operation, issued, phase) {
-                Ok(Some(command)) => command,
-                result => {
-                    let _ = reply.send(result.map(|_| ()).map_err(String::from));
+                Ok(Some(command)) => {
+                    self.play(crate::sound::Sound::RemoteAction);
+                    command
+                }
+                Ok(None) => {
+                    self.play(crate::sound::Sound::RemoteAction);
+                    let _ = reply.send(Ok(()));
+                    return;
+                }
+                Err(e) => {
+                    let _ = reply.send(Err(e.into()));
                     return;
                 }
             },

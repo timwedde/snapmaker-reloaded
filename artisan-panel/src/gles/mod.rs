@@ -201,6 +201,26 @@ fn standby_light(app: &AndroidApp, blank: bool) -> bool {
 }
 
 #[cfg(feature = "machine")]
+fn play_sound(app: &AndroidApp, sound: crate::sound::Sound, volume: f32) {
+    use jni::{JValue, JavaVM, jni_sig, jni_str, objects::JObject, refs::Global};
+    // SAFETY: AndroidApp owns both references for the lifetime of this call.
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    if let Err(e) = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let raw: jni::sys::jobject = app.activity_as_ptr().cast();
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+        env.call_method(
+            activity,
+            jni_str!("playSound"),
+            jni_sig!("(IF)V"),
+            &[JValue::Int(i32::from(sound as u8)), JValue::Float(volume)],
+        )?;
+        Ok(())
+    }) {
+        log(format!("Play sound: {e}"));
+    }
+}
+
+#[cfg(feature = "machine")]
 fn advertise(app: &AndroidApp, name: &str) {
     use jni::{JValue, JavaVM, jni_sig, jni_str, objects::JObject, refs::Global};
     // SAFETY: AndroidApp owns both references for the lifetime of this call.
@@ -335,6 +355,9 @@ fn run(app: &AndroidApp) -> Result<(), String> {
             }
             #[cfg(feature = "machine")]
             {
+                for (sound, volume) in rt.state.take_sounds() {
+                    play_sound(app, sound, volume);
+                }
                 let name = rt.state.discovery_name();
                 if name != advertised {
                     advertise(app, name);

@@ -289,7 +289,11 @@ pub(super) fn tap(e: El, key: impl Into<String>, action: impl Fn(&mut State) + '
                 s.osk.is_some(),
                 s.modal.is_some() || s.visible_error().is_some(),
             );
+            let had_sound = s.has_pending_sound();
             action(s);
+            if !had_sound && !s.has_pending_sound() {
+                s.play(crate::sound::Sound::Tap);
+            }
             let after = (
                 s.osk.is_some(),
                 s.modal.is_some() || s.visible_error().is_some(),
