@@ -21,7 +21,11 @@
   ] as const
   type Tab = typeof tabs[number]['name']
   let tab = $state<Tab>('Files')
+  function tabDisabled(name: Tab) {
+    return printing && (name === 'Filament' || name === 'Move')
+  }
   function openTab(next: Tab) {
+    if (tabDisabled(next)) return
     tab = next
     window.scrollTo({top:0})
   }
@@ -48,12 +52,19 @@
   let revision = $state(0)
 
   const displayMachineName = $derived(status?.artisan.machine_name || name)
+  const printing = $derived(['printing', 'paused'].includes(status?.print_stats.state ?? ''))
 
   $effect(() => {
     document.documentElement.dataset.theme = webDark ? 'dark' : 'bright'
     const meta = document.querySelector('meta[name="theme-color"]')
     if (meta) meta.setAttribute('content', webDark ? '#131417' : '#dcdbd5')
     try { localStorage.setItem(themeStorage, webDark ? 'dark' : 'bright') } catch { /* ignore */ }
+  })
+
+  $effect(() => {
+    if (printing && (tab === 'Filament' || tab === 'Move')) {
+      tab = 'Files'
+    }
   })
 
   $effect(() => {
@@ -237,7 +248,12 @@
     </div>
     <nav aria-label="Printer">
       {#each tabs as page}
-        <button aria-current={page.name===tab ? 'page' : undefined} style:--dock-dot={page.dot} onclick={() => openTab(page.name)}>
+        <button
+          aria-current={page.name===tab ? 'page' : undefined}
+          disabled={tabDisabled(page.name)}
+          style:--dock-dot={page.dot}
+          onclick={() => openTab(page.name)}
+        >
           <span>{page.name}</span>
           <span class="dot" aria-hidden="true"></span>
         </button>
@@ -317,7 +333,7 @@
 {/if}
 
 <style>
-  header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
+  header{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:14px}
   header .status{justify-self:end}
   .conn-pill{display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border-radius:10px;background:rgba(255,85,25,0.14);color:var(--orange);border:1px solid rgba(255,85,25,0.35)}
   .warn-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--orange)}
@@ -331,7 +347,8 @@
     box-shadow:0 2px 0 var(--pressed-edge),inset 0 2px 4px rgba(0,0,0,0.22);
   }
   nav [aria-current] .dot{background:var(--dock-dot)}
-  @media(max-width:900px){
+  nav button:disabled .dot{opacity:.4}
+  @media(max-width:960px){
     header{grid-template-columns:1fr auto;row-gap:14px}
     nav{grid-row:2;grid-column:span 2;grid-template-columns:repeat(5,1fr);gap:8px}
     nav button{padding:0 10px;font-size:14px}

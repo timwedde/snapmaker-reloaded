@@ -61,6 +61,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
+- Disable the web dashboard’s Filament and Move tabs while a print is active (returning to Files if a print starts) and fix header title truncation on medium-width screens like iPad Mini.
 - Match Rune’s active-print status indicator (`● PRINTING · INNER BED` in phase accent color without a divider), horizontal Auto standby Print Options card/rocker, and `[Z offset, Pause, Stop]` button order in the web dashboard.
 - Replace layout-shifting error, connection, and upload banners in the web dashboard with floating bottom-right OLED toasts (visible across all tabs for uploads), a header `Reconnecting…` status pill, and in-place OLED status badges.
 - Align the web dashboard’s Saved bed mesh view with the Rune touchscreen: side-by-side Heights and interactive draggable 3D surface views (with Front marker and Reset view), Range/Lowest/Highest OLED stats, and non-selectable height cells.
