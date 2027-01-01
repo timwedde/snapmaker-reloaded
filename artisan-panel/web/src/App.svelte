@@ -13,19 +13,16 @@
   import { notifications, notify } from './notifications.svelte'
 
   const tabs = [
-    { name: 'Files', dot: 'var(--orange)' },
-    { name: 'Filament', dot: 'var(--orange)' },
-    { name: 'Move', dot: 'var(--blue)' },
-    { name: 'History', dot: 'var(--green)' },
-    { name: 'Settings', dot: 'var(--pressed-ink)' },
+    { name: 'Files', dot: 'var(--orange)', icon: 'layers' },
+    { name: 'Filament', dot: 'var(--orange)', icon: 'spool' },
+    { name: 'Move', dot: 'var(--blue)', icon: 'move' },
+    { name: 'History', dot: 'var(--green)', icon: 'history' },
+    { name: 'Settings', dot: 'var(--pressed-ink)', icon: 'sliders' },
   ] as const
   type Tab = typeof tabs[number]['name']
   let tab = $state<Tab>('Files')
-  function tabDisabled(name: Tab) {
-    return printing && (name === 'Filament' || name === 'Move')
-  }
   function openTab(next: Tab) {
-    if (tabDisabled(next)) return
+    if (printing && (next === 'Filament' || next === 'Move')) return
     tab = next
     window.scrollTo({top:0})
   }
@@ -53,6 +50,10 @@
 
   const displayMachineName = $derived(status?.artisan.machine_name || name)
   const printing = $derived(['printing', 'paused'].includes(status?.print_stats.state ?? ''))
+  const visibleTabs = $derived(
+    printing ? tabs.filter((t) => t.name !== 'Filament' && t.name !== 'Move') : tabs
+  )
+  const tabLabel = (name: Tab) => (name === 'Files' && printing ? 'Print' : name)
 
   $effect(() => {
     document.documentElement.dataset.theme = webDark ? 'dark' : 'bright'
@@ -238,7 +239,7 @@
   })
 </script>
 
-<svelte:head><title>{restoring ? 'Artisan Panel' : displayMachineName + (connected ? ' · '+tab : ' · Connect')}</title></svelte:head>
+<svelte:head><title>{restoring ? 'Artisan Panel' : displayMachineName + (connected ? ' · '+tabLabel(tab) : ' · Connect')}</title></svelte:head>
 
 {#if panel && status}
   <header class="row spread">
@@ -246,15 +247,15 @@
       <Icon name="layers" size={31}/>
       <h1>{displayMachineName}</h1>
     </div>
-    <nav aria-label="Printer">
-      {#each tabs as page}
+    <nav aria-label="Printer" style:--tab-count={visibleTabs.length}>
+      {#each visibleTabs as page (page.name)}
         <button
           aria-current={page.name===tab ? 'page' : undefined}
-          disabled={tabDisabled(page.name)}
           style:--dock-dot={page.dot}
           onclick={() => openTab(page.name)}
         >
-          <span>{page.name}</span>
+          <span class="tab-ico" aria-hidden="true"><Icon name={page.icon} size={18}/></span>
+          <span class="tab-lbl">{tabLabel(page.name)}</span>
           <span class="dot" aria-hidden="true"></span>
         </button>
       {/each}
@@ -337,8 +338,9 @@
   header .status{justify-self:end}
   .conn-pill{display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border-radius:10px;background:rgba(255,85,25,0.14);color:var(--orange);border:1px solid rgba(255,85,25,0.35)}
   .warn-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--orange)}
-  nav{display:grid;grid-template-columns:repeat(5,auto);gap:10px}
+  nav{display:grid;grid-template-columns:repeat(var(--tab-count, 5),auto);gap:10px}
   nav button{min-height:48px;padding:0 16px;justify-content:space-between;font-size:15px;white-space:nowrap}
+  .tab-ico{display:none;line-height:0}
   nav [aria-current]{
     background:var(--pressed-bg);
     color:var(--pressed-ink);
@@ -347,15 +349,41 @@
     box-shadow:0 2px 0 var(--pressed-edge),inset 0 2px 4px rgba(0,0,0,0.22);
   }
   nav [aria-current] .dot{background:var(--dock-dot)}
-  nav button:disabled .dot{opacity:.4}
   @media(max-width:960px){
     header{grid-template-columns:1fr auto;row-gap:14px}
-    nav{grid-row:2;grid-column:span 2;grid-template-columns:repeat(5,1fr);gap:8px}
+    nav{grid-row:2;grid-column:span 2;grid-template-columns:repeat(var(--tab-count, 5),1fr);gap:8px}
     nav button{padding:0 10px;font-size:14px}
   }
   @media(max-width:540px){
-    nav{display:flex;flex-wrap:wrap;gap:8px}
-    nav button{flex:1 1 auto;min-width:calc(33.333% - 6px);padding:0 12px}
+    header{margin-bottom:14px}
+    nav{
+      position:fixed;left:0;right:0;bottom:0;z-index:35;
+      grid-template-columns:repeat(var(--tab-count, 5),minmax(0,1fr));
+      gap:6px;
+      padding:8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+      background:var(--chassis);
+      border-top:1.5px solid var(--seam);
+      box-shadow:0 -8px 24px rgba(0,0,0,0.14);
+    }
+    nav button{
+      position:relative;
+      flex-direction:column;
+      justify-content:center;
+      gap:4px;
+      min-height:52px;
+      padding:7px 4px 6px;
+      border-radius:13px;
+      font-size:10.5px;
+      letter-spacing:-0.02em;
+      box-shadow:0 3px 0 var(--key-edge),inset 0 1.5px 0 var(--key-hi);
+    }
+    nav [aria-current]{
+      transform:translateY(1px);
+      box-shadow:0 1.5px 0 var(--pressed-edge),inset 0 1.5px 3px rgba(0,0,0,0.22);
+    }
+    .tab-ico{display:inline-flex}
+    .tab-lbl{line-height:1;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+    nav button .dot{position:absolute;top:6px;right:6px;width:7px;height:7px}
   }
   .pair-code-oled{gap:12px;padding:18px 20px}
   .pair-tag{color:var(--orange)}

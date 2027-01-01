@@ -117,7 +117,11 @@
     to { opacity: 1; transform: translateY(0) scale(1); }
   }
 
-  @media (max-width: 520px) {
-    .toast-stack { right: 12px; bottom: 12px; width: calc(100vw - 24px); }
+  @media (max-width: 540px) {
+    .toast-stack {
+      right: 12px;
+      bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+      width: calc(100vw - 24px);
+    }
   }
 </style>

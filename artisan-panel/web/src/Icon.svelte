@@ -20,6 +20,9 @@
     back: 'M20 12H4m7-7-7 7 7 7',
     sliders: 'M3 6H7M11 6H21M3 17H14M18 17H21M9 4a2 2 0 1 0 0 4a2 2 0 1 0 0 -4M16 15a2 2 0 1 0 0 4a2 2 0 1 0 0 -4',
     power: 'M12 2V11M6 5a9 9 0 1 0 12 0',
+    spool: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16ZM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6Z',
+    move: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
+    history: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18ZM12 7v5l3 2',
   }
   let { name, size=20 }: {name: keyof typeof paths; size?: number} = $props()
 </script>

@@ -518,6 +518,10 @@ dialog::backdrop {
   dialog > section { padding: 18px 16px 22px; }
 }
 
+@media (max-width: 540px) {
+  main { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition: none !important;
