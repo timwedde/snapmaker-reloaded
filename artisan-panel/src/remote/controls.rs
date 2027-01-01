@@ -41,19 +41,21 @@ pub(super) async fn execute(
         .controls
         .try_acquire()
         .map_err(|_| ApiError::new(StatusCode::CONFLICT, "Another control is in progress"))?;
-    let phase = {
+    let (phase, controls_ready) = {
         let snapshot = api.printer.status.borrow();
-        if !snapshot.controls_ready {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "Printer controls unavailable",
-            ));
-        }
-        snapshot.status.phase
+        (snapshot.status.phase, snapshot.controls_ready)
     };
     let operation = timeout(Duration::from_secs(2), operation)
         .await
         .map_err(|_| ApiError::new(StatusCode::REQUEST_TIMEOUT, "Control request expired"))??;
+    if !controls_ready
+        && !(matches!(operation, Control::WakeNow {}) && phase == crate::machine::Phase::Standby)
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Printer controls unavailable",
+        ));
+    }
     api.request(Action::Control {
         operation,
         issued,

@@ -23,8 +23,17 @@ impl State {
     ) -> Result<Option<Command>, &'static str> {
         use Phase::*;
         let s = &self.status;
-        if !self.controls_ready() || s.phase != phase || issued.elapsed() >= Duration::from_secs(2)
-        {
+        if s.phase != phase || issued.elapsed() >= Duration::from_secs(2) {
+            return Err("Printer state changed or command expired");
+        }
+        if matches!(operation, Control::WakeNow {}) {
+            if s.phase == Standby && s.connected && !s.busy && s.error.is_none() && self.error.is_none() {
+                self.idle_input();
+                return Ok(Some(Command::Wake));
+            }
+            return Err("Printer is not in standby");
+        }
+        if !self.controls_ready() {
             return Err("Printer state changed or command expired");
         }
         let command = match operation {

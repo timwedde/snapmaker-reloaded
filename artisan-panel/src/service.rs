@@ -55,6 +55,7 @@ pub enum Control {
     StandbyDefault { enabled: bool },
     StandbyDelay { seconds: u64 },
     StandbyNow {},
+    WakeNow {},
     StartupVideo { enabled: bool },
 }
 

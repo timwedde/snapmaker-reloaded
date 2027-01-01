@@ -8,7 +8,6 @@
 
   type ControlCommand =
     | { action: 'machine_name'; name: string }
-    | { action: 'panel_theme'; dark: boolean }
     | { action: 'light'; brightness: number }
     | { action: 'jog_speed'; group: 0 | 1; speed: number }
     | { action: 'idle_timeout'; minutes: number }
@@ -16,6 +15,7 @@
     | { action: 'auto_standby'; enabled: boolean }
     | { action: 'standby_delay'; seconds: number }
     | { action: 'standby_now' }
+    | { action: 'wake_now' }
     | { action: 'startup_video'; enabled: boolean }
 
   let {
@@ -56,9 +56,10 @@
   let nameDraft = $state('')
   let pending = $state('')
   let issue = $state('')
+  let copied = $state('')
+  let copyTimer: ReturnType<typeof setTimeout> | undefined
 
   // Optimistic pending values so controls never flash grey during round-trips.
-  let pendingPanelDark = $state<boolean | null>(null)
   let pendingLight = $state<number | null>(null)
   let pendingXySpeed = $state<number | null>(null)
   let pendingZSpeed = $state<number | null>(null)
@@ -70,7 +71,6 @@
 
   // Swipe preview indices for multi-option selectors.
   let webThemePreview = $state<number | null>(null)
-  let panelThemePreview = $state<number | null>(null)
   let lightPreview = $state<number | null>(null)
   let xyPreview = $state<number | null>(null)
   let zPreview = $state<number | null>(null)
@@ -80,14 +80,14 @@
   const machine = $derived(status.artisan)
   const machineName = $derived(machine.machine_name || name)
   const activePrint = $derived(['printing', 'heating', 'paused'].includes(machine.phase))
+  const inStandby = $derived(machine.phase === 'standby' || machine.phase === 'waking')
   const controlsReady = $derived(connected && machine.controls_ready && !machine.busy)
   const canAdjust = $derived(controlsReady && !pending)
+  const showControls = $derived(
+    controlsReady || (pending !== '' && pending !== 'standby_now' && pending !== 'wake_now' && connected),
+  )
 
   const displayWebDark = $derived(webThemePreview !== null ? webThemePreview === 1 : webDark)
-  const panelDark = $derived(machine.panel_dark ?? false)
-  const displayPanelDark = $derived(
-    panelThemePreview !== null ? panelThemePreview === 1 : pendingPanelDark ?? panelDark,
-  )
   const displayBrightness = $derived(lightPreview ?? pendingLight ?? machine.brightness)
   const jogSpeed = $derived<[number, number]>(machine.jog_speed ?? [90, 30])
   const displayXySpeed = $derived(
@@ -145,16 +145,41 @@
     nameModal = true
   }
 
+  function copyText(key: string, text: string) {
+    if (!text) return
+    const done = () => {
+      copied = key
+      clearTimeout(copyTimer)
+      copyTimer = setTimeout(() => { if (copied === key) copied = '' }, 1500)
+    }
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done))
+    } else {
+      fallbackCopy(text, done)
+    }
+  }
+
+  function fallbackCopy(text: string, done: () => void) {
+    const el = document.createElement('textarea')
+    el.value = text
+    el.style.position = 'fixed'
+    el.style.opacity = '0'
+    document.body.appendChild(el)
+    el.select()
+    try { if (document.execCommand('copy')) done() } finally { el.remove() }
+  }
+
   async function send(command: ControlCommand) {
     if (!connected) return
     if (command.action === 'standby_now') {
       if (!machine.can_standby_now || pending) return
+    } else if (command.action === 'wake_now') {
+      if (machine.phase !== 'standby' || pending) return
     } else if (!canAdjust) {
       return
     }
     pending = command.action
     issue = ''
-    if (command.action === 'panel_theme') pendingPanelDark = command.dark
     if (command.action === 'light') pendingLight = command.brightness
     if (command.action === 'jog_speed') {
       if (command.group === 0) pendingXySpeed = command.speed
@@ -172,7 +197,6 @@
       issue = error instanceof Error ? error.message : 'Command failed. Check the printer before retrying.'
     } finally {
       pending = ''
-      pendingPanelDark = null
       pendingLight = null
       pendingXySpeed = null
       pendingZSpeed = null
@@ -237,13 +261,13 @@
 
       <div class="setting-row control-row">
         <div class="meta">
-          <strong>Web appearance</strong>
-          <span class="sub">This browser only · Bright aluminum or dark obsidian</span>
+          <strong>Appearance</strong>
+          <span class="sub">Bright aluminum or dark obsidian</span>
         </div>
         <div
           class="seg-bar"
           role="group"
-          aria-label="Web appearance"
+          aria-label="Appearance"
           {@attach swipeSelect(() => ({
             disabled: false,
             preview: (idx) => webThemePreview = idx,
@@ -264,41 +288,6 @@
           >Dark</button>
         </div>
       </div>
-
-      <div class="setting-row control-row">
-        <div class="meta">
-          <strong>Panel appearance</strong>
-          <span class="sub">Printer touchscreen · Bright aluminum or dark obsidian</span>
-        </div>
-        <div
-          class="seg-bar"
-          role="group"
-          aria-label="Panel appearance"
-          {@attach swipeSelect(() => ({
-            disabled: !canAdjust,
-            preview: (idx) => panelThemePreview = idx,
-            commit: (idx) => {
-              const dark = idx === 1
-              if (dark !== panelDark) void send({ action: 'panel_theme', dark })
-            },
-          }))}
-        >
-          <button
-            type="button"
-            class="compact seg-key"
-            aria-pressed={!displayPanelDark}
-            disabled={!controlsReady && pending !== 'panel_theme'}
-            onclick={() => send({ action: 'panel_theme', dark: false })}
-          >Bright</button>
-          <button
-            type="button"
-            class="compact seg-key"
-            aria-pressed={displayPanelDark}
-            disabled={!controlsReady && pending !== 'panel_theme'}
-            onclick={() => send({ action: 'panel_theme', dark: true })}
-          >Dark</button>
-        </div>
-      </div>
     {:else if cat === 1}
       <div class="setting-row">
         <div class="meta">
@@ -311,13 +300,19 @@
         </span>
       </div>
 
-      <div class="setting-row">
-        <div class="meta">
+      <button
+        type="button"
+        class="setting-row action-row"
+        onclick={() => copyText('ip', machine.wifi_ip || hostname)}
+      >
+        <span class="meta">
           <strong>IPv4 address</strong>
-          <span class="sub">Current printer network address</span>
-        </div>
-        <span class="mono-val">{machine.wifi_ip || hostname}</span>
-      </div>
+          <span class="sub">Current printer network address · Click to copy</span>
+        </span>
+        <span class={['mono-val', { 'fw-online': copied === 'ip' }]}>
+          {copied === 'ip' ? 'COPIED' : (machine.wifi_ip || hostname)}
+        </span>
+      </button>
     {:else if cat === 2}
       {#if machine.has_light}
         <div class="setting-row control-row">
@@ -342,7 +337,7 @@
               type="button"
               class="compact off-key"
               aria-pressed={displayBrightness === 0}
-              disabled={!controlsReady && pending !== 'light'}
+              disabled={!showControls}
               onclick={() => send({ action: 'light', brightness: 0 })}
             >Off</button>
             {#each lightLevels as level}
@@ -350,7 +345,7 @@
                 type="button"
                 class={['compact', 'level-key', { accent: (displayBrightness ?? 0) >= level }]}
                 aria-label={`${level}% brightness`}
-                disabled={!controlsReady && pending !== 'light'}
+                disabled={!showControls}
                 onclick={() => send({ action: 'light', brightness: level })}
               ></button>
             {/each}
@@ -381,7 +376,7 @@
               type="button"
               class="compact num-key"
               aria-pressed={displayXySpeed === speed}
-              disabled={!controlsReady && pendingXySpeed === null}
+              disabled={!showControls}
               onclick={() => send({ action: 'jog_speed', group: 0, speed })}
             >{speed}</button>
           {/each}
@@ -411,7 +406,7 @@
               type="button"
               class="compact num-key"
               aria-pressed={displayZSpeed === speed}
-              disabled={!controlsReady && pendingZSpeed === null}
+              disabled={!showControls}
               onclick={() => send({ action: 'jog_speed', group: 1, speed })}
             >{speed}</button>
           {/each}
@@ -523,15 +518,28 @@
         </div>
       </div>
 
-      <HoldKey
-        variant="dark"
-        tag="HOLD"
-        label="Standby now"
-        sub={standbySub}
-        disabled={!machine.can_standby_now || !connected}
-        busy={pending === 'standby_now'}
-        onconfirm={() => send({ action: 'standby_now' })}
-      />
+      {#if inStandby}
+        <HoldKey
+          variant="green"
+          tag={machine.phase === 'waking' || pending === 'wake_now' ? 'WAKING…' : 'HOLD'}
+          label="Wake now"
+          sub="Restart controller and wake panel"
+          disabled={!connected || machine.phase === 'waking' || !!pending}
+          busy={machine.phase === 'waking' || pending === 'wake_now'}
+          busyTag="WAKING…"
+          onconfirm={() => send({ action: 'wake_now' })}
+        />
+      {:else}
+        <HoldKey
+          variant="dark"
+          tag="HOLD"
+          label="Standby now"
+          sub={standbySub}
+          disabled={!machine.can_standby_now || !connected}
+          busy={pending === 'standby_now'}
+          onconfirm={() => send({ action: 'standby_now' })}
+        />
+      {/if}
     {:else if cat === 4}
       <button
         type="button"
@@ -570,13 +578,19 @@
         </span>
       </div>
     {:else}
-      <div class="setting-row">
-        <div class="meta">
+      <button
+        type="button"
+        class="setting-row action-row"
+        onclick={() => copyText('host', host)}
+      >
+        <span class="meta">
           <strong>Printer address</strong>
-          <span class="sub">Select Klipper in your slicer</span>
-        </div>
-        <span class="mono-val">{host}</span>
-      </div>
+          <span class="sub">Select Klipper in your slicer · Click to copy</span>
+        </span>
+        <span class={['mono-val', { 'fw-online': copied === 'host' }]}>
+          {copied === 'host' ? 'COPIED' : host}
+        </span>
+      </button>
 
       <div class="setting-row control-row">
         <div class="meta">
@@ -613,6 +627,7 @@
           disabled={savingName}
           placeholder="Artisan A400"
           required
+          {@attach (el) => { requestAnimationFrame(() => { el.focus(); el.select() }) }}
         />
       </div>
       <div class="row modal-actions">
