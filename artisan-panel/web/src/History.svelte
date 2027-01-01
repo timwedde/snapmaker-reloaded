@@ -87,8 +87,6 @@
   {#if results?.count}
     {#if ['complete','cancelled','error'].includes(printState)}
       <p class="guidance">Clear the bed and dismiss the print result on the touchscreen before reprinting.</p>
-    {:else if !ready}
-      <p>Reprinting requires an idle printer.</p>
     {/if}
     <div class="list" aria-busy={loading}>
       {#each results.jobs as job (job.job_id)}
