@@ -90,7 +90,6 @@
     {:else if !ready}
       <p>Reprinting requires an idle printer.</p>
     {/if}
-    <p>Filament is the slicer estimate for the full job. Actual use isn’t measured.</p>
     <div class="list" aria-busy={loading}>
       {#each results.jobs as job (job.job_id)}
         <article>
