@@ -6,7 +6,6 @@ import android.app.AlarmManager;
 import android.app.AlertDialog;
 import android.app.NativeActivity;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -41,6 +40,7 @@ public final class LaunchActivity extends Activity {
         private PanelWifi wifi;
         private ConnectivityManager.NetworkCallback tzCallback;
         private final AtomicBoolean tzFetching = new AtomicBoolean(false);
+        private volatile long tzLastNetwork = -1L;
 
         private final ArrayList<NsdManager.RegistrationListener> registrations = new ArrayList<>();
 
@@ -130,8 +130,6 @@ public final class LaunchActivity extends Activity {
 
 
         private void startTimezoneSync() {
-            SharedPreferences prefs = getSharedPreferences("panel_system", MODE_PRIVATE);
-            if (prefs.getBoolean("timezone_synced", false)) return;
             ConnectivityManager cm = getSystemService(ConnectivityManager.class);
             if (cm == null) return;
             NetworkRequest req = new NetworkRequest.Builder()
@@ -139,18 +137,20 @@ public final class LaunchActivity extends Activity {
                 .build();
             tzCallback = new ConnectivityManager.NetworkCallback() {
                 @Override public void onAvailable(Network network) {
+                    long handle = network.getNetworkHandle();
+                    if (handle == tzLastNetwork) return;
                     if (!tzFetching.compareAndSet(false, true)) return;
                     new Thread(() -> {
                         try {
                             String tz = fetchTimezone();
                             if (tz != null) {
-                                AlarmManager am = getSystemService(AlarmManager.class);
-                                if (am != null) {
-                                    am.setTimeZone(tz);
-                                    prefs.edit().putBoolean("timezone_synced", true).apply();
-                                    android.util.Log.i("ArtisanPanel", "Auto-synced timezone: " + tz);
-                                    stopTimezoneSync();
-                                    return;
+                                tzLastNetwork = handle;
+                                if (!tz.equals(TimeZone.getDefault().getID())) {
+                                    AlarmManager am = getSystemService(AlarmManager.class);
+                                    if (am != null) {
+                                        am.setTimeZone(tz);
+                                        android.util.Log.i("ArtisanPanel", "Auto-synced timezone: " + tz);
+                                    }
                                 }
                             }
                         } catch (RuntimeException e) {
