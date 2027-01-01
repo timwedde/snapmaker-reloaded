@@ -61,7 +61,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
-- Match Rune’s active-print Print Options flow in the web dashboard: corner sliders/close toggle on the preview thumbnail, gliding Print Options drawer with swipeable `OFF / ON` Auto standby rocker, and the orange `Standby after cooldown` disarm badge.
+- Match Rune’s active-print status indicator (`● PRINTING · INNER BED` in phase accent color without a divider), horizontal Auto standby Print Options card/rocker, and `[Z offset, Pause, Stop]` button order in the web dashboard.
 - Replace layout-shifting error, connection, and upload banners in the web dashboard with floating bottom-right OLED toasts (visible across all tabs for uploads), a header `Reconnecting…` status pill, and in-place OLED status badges.
 - Align the web dashboard’s Saved bed mesh view with the Rune touchscreen: side-by-side Heights and interactive draggable 3D surface views (with Front marker and Reset view), Range/Lowest/Highest OLED stats, and non-selectable height cells.
 - Require holding the Pause button to pause an active print on both the Rune touchscreen and web dashboard, matching Stop.

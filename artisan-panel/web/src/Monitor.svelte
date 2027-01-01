@@ -30,7 +30,34 @@
   const remaining = $derived(machine.remaining_time ?? null)
   const finish = $derived(remaining != null ? new Date(Date.now() + remaining * 1000) : null)
   const unavailable = $derived(status.webhooks.state !== 'ready')
-  const phase: Record<string,string> = { paused: 'Paused', printing: 'Printing', complete:'Complete', cancelled:'Stopped', error:'Print failed' }
+  const dual = $derived(status.extruder.target > 0 && status.extruder1.target > 0)
+  const phaseTitles: Record<string,string> = {
+    starting: 'Starting',
+    heating: 'Heating',
+    printing: 'Printing',
+    pausing: 'Pausing',
+    paused: 'Paused',
+    resuming: 'Resuming',
+    stopping: 'Stopping',
+    complete: 'Print complete',
+    stopped: 'Print stopped',
+    failed: 'Print failed',
+  }
+  const jobPhase = $derived(
+    unavailable ? status.webhooks.state
+    : phaseTitles[machine.phase] || (job.state === 'complete' ? 'Print complete'
+      : job.state === 'cancelled' ? 'Print stopped'
+      : job.state === 'error' ? 'Print failed'
+      : machine.busy ? 'Busy' : 'Ready')
+  )
+  const bedZone = $derived(machine.whole_bed ? 'Whole bed' : 'Inner bed')
+  const statusTone = $derived<'green' | 'orange' | 'blue' | 'red'>(
+    !connected || unavailable || job.state === 'error' || machine.phase === 'failed' ? 'red'
+    : paused ? 'blue'
+    : active || machine.busy || job.state === 'cancelled' || machine.phase === 'stopped' ? 'orange'
+    : 'green'
+  )
+  const nozzleLabel = $derived(dual ? 'Dual nozzle' : tool === 0 ? 'Left nozzle' : 'Right nozzle')
   const enabled = $derived(connected && !busy && !machine.busy)
   const canStandby = $derived(connected && !standbyBusy && machine.controls_ready && !machine.busy)
   const committedAutoStandby = $derived(pendingAutoStandby ?? machine.auto_standby)
@@ -81,13 +108,13 @@
 <div class="dashboard">
   <section class="monitor" aria-label="Print monitor">
     <div class="screen job">
-      <div class="row spread">
-        <span class="label row"><i class={{live:connected && !unavailable && !paused && job.state!=='error' && job.state!=='cancelled', paused:connected && !unavailable && paused, error:unavailable || job.state==='error' || job.state==='cancelled'}}></i>
-          {unavailable ? status.webhooks.state : phase[job.state] || (machine.busy ? 'Busy' : 'Ready')}
+      <div class="row spread job-top-bar">
+        <span class={['label', 'row', 'status-badge', statusTone]}>
+          <i class={{live: statusTone === 'green', paused: statusTone === 'blue', error: statusTone === 'red'}}></i>
+          {active ? `${jobPhase} · ${bedZone}` : jobPhase}
         </span>
-        <span class="label muted">{job.filename ? (machine.usb?'USB':'Local') : 'FDM'} · {job.filename ? (machine.whole_bed?'Whole bed':'Inner bed') : 'Dual nozzle'}</span>
+        <span class="label muted">{job.filename ? `${machine.usb ? 'USB' : 'Local'} · ${nozzleLabel}` : 'FDM · Dual nozzle'}</span>
       </div>
-      <div class="oled-rule" aria-hidden="true"></div>
       <div class="job-info">
         <div class={['model', { interactive: active }]}>
           {#if active}
@@ -204,6 +231,16 @@
     </div>
     {#if active}
       <div class="controls" role="group" aria-label="Print controls">
+        <button class="deck-key" disabled={!connected || unavailable} onclick={() => zModal = true}>
+          <span class="deck-top">
+            <span class="dot" style:background="var(--blue)" aria-hidden="true"></span>
+            <span class="label deck-tag muted-dark">LIVE Z</span>
+          </span>
+          <span class="deck-bottom">
+            <strong class="deck-label">Z offset</strong>
+            <span class="deck-sub z-val">{offset >= 0 ? '+' : ''}{offset.toFixed(2)} mm</span>
+          </span>
+        </button>
         {#if paused}
           <button class="dark deck-key" disabled={!enabled || unavailable} onclick={() => command('resume')}>
             <span class="deck-top">
@@ -227,16 +264,6 @@
             onconfirm={() => command('pause')}
           />
         {/if}
-        <button class="deck-key" disabled={!connected || unavailable} onclick={() => zModal = true}>
-          <span class="deck-top">
-            <span class="dot" style:background="var(--blue)" aria-hidden="true"></span>
-            <span class="label deck-tag muted-dark">LIVE Z</span>
-          </span>
-          <span class="deck-bottom">
-            <strong class="deck-label">Z offset</strong>
-            <span class="deck-sub z-val">{offset >= 0 ? '+' : ''}{offset.toFixed(2)} mm</span>
-          </span>
-        </button>
         <HoldKey
           variant="stop"
           tag="HOLD"
@@ -261,7 +288,13 @@
   .dashboard{display:grid;grid-template-columns:1.26fr 1fr;gap:18px}
   .monitor{display:flex;flex-direction:column;gap:12px}
   .job{flex:1;display:flex;flex-direction:column;gap:14px}
-  .job-info{display:grid;grid-template-columns:44% 1fr;align-items:center;gap:4%;flex:1}
+  .job-top-bar{min-height:20px}
+  .status-badge{gap:8px}
+  .status-badge.green{color:var(--green)}
+  .status-badge.orange{color:var(--orange)}
+  .status-badge.blue{color:var(--blue)}
+  .status-badge.red{color:var(--red)}
+  .job-info{display:grid;grid-template-columns:46% 1fr;align-items:center;gap:4%;flex:1}
   .model{height:clamp(192px,19vw,240px);display:grid;place-items:center;position:relative}
   .job-info .stack{gap:12px}
   h2:not(.idle){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -280,7 +313,10 @@
     pointer-events:none;opacity:0;
   }
   .preview-pane{transform:translateY(-18px);display:grid;place-items:center}
-  .options-pane{transform:translateY(24px);display:flex;flex-direction:column;gap:10px;padding-bottom:50px}
+  .options-pane{
+    transform:translateY(24px);display:flex;flex-direction:column;gap:12px;
+    padding-bottom:52px;container-type:inline-size;
+  }
   .stage-pane.visible{transform:translateY(0);opacity:1;pointer-events:auto}
   .preview-hit{
     width:100%;height:100%;min-height:0;padding:0;
@@ -289,19 +325,19 @@
   }
   .preview-hit:hover,.preview-hit:active{background:transparent;box-shadow:none;transform:none;filter:none}
 
-  .options-title{color:var(--oled-ink);font-size:12px;letter-spacing:.05em}
+  .options-title{color:var(--oled-ink);font-size:13px;letter-spacing:.05em}
   .option-card{
-    background:var(--oled-card);border-radius:12px;padding:12px;
-    display:flex;flex-direction:column;gap:10px;
+    background:var(--oled-card);border-radius:14px;padding:12px 13px;
+    display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:10px;
   }
-  .option-meta{display:flex;flex-direction:column;gap:3px}
-  .option-meta strong{font-size:16px;font-weight:750;color:var(--oled-ink);line-height:1.15}
-  .option-meta .label{font-size:10px}
+  .option-meta{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .option-meta strong{font-size:16px;font-weight:750;color:var(--oled-ink);line-height:1.12;white-space:nowrap}
+  .option-meta .label{font-size:10px;font-weight:600;white-space:nowrap}
 
   /* Rune OFF/ON spring rocker switch */
   .rocker{
     position:relative;display:grid;grid-template-columns:1fr 1fr;
-    height:42px;padding:3px;border-radius:10px;background:#0b0c0e;
+    width:96px;height:46px;flex:none;padding:3px;border-radius:10px;background:#0b0c0e;
     touch-action:none;user-select:none;
   }
   .rocker-thumb{
@@ -314,12 +350,18 @@
   .rocker-half{
     position:relative;z-index:1;min-height:0;height:100%;padding:0;
     background:transparent;border:0;box-shadow:none;border-radius:7px;
-    font:700 12px/1 var(--mono);letter-spacing:.04em;color:#a5a9b0;
+    font:700 13px/1 var(--mono);letter-spacing:.04em;color:#a5a9b0;
   }
   .rocker-half:hover:not(:disabled),.rocker-half:active:not(:disabled){background:transparent;box-shadow:none;transform:none;filter:none}
   .rocker-half:disabled{background:transparent;border:0;box-shadow:none;opacity:.5}
   .rocker-half[aria-pressed=true]{background:transparent;border:0;box-shadow:none;transform:none;color:#141518}
   .rocker.on .rocker-half[aria-pressed=true]{color:#fff}
+  .rocker-half:focus:not(:focus-visible){outline:none}
+  .rocker-half:focus-visible{outline:2px solid var(--oled-ink);outline-offset:-2px}
+  @container (max-width: 215px){
+    .option-card{flex-direction:column;align-items:stretch}
+    .rocker{width:100%;height:42px}
+  }
 
   /* Corner sliders/close toggle matching Rune options::preview */
   .options-toggle{
