@@ -52,6 +52,10 @@ impl Session<'_> {
             }
             match self.commands.try_recv() {
                 Ok(Command::Wake) => break,
+                Ok(Command::Confirm(cmd, reply)) if matches!(*cmd, Command::Wake) => {
+                    let _ = reply.send(Ok(()));
+                    break;
+                }
                 Err(TryRecvError::Disconnected) => return Ok(SessionEnd::Shutdown),
                 _ => {}
             }
