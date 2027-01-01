@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Serve a rolling 5-minute server-side temperature history (`/server/temperature_store`) and interactive hover inspection on the web dashboard’s temperature chart.
 - Replicate the 2-column Rune Settings screen in the web dashboard (`General`, `Wi-Fi`, `Hardware`, `Standby`, `System`, `Remote access`) with independent per-browser Bright/Dark (OP-XY) appearance and remote controls for machine name, panel theme, jog speeds, standby settings, and startup video.
 - Home all axes, set heater targets and dim the enclosure light from Home Assistant’s Moonraker integration.
 - Expose job totals, idle state, host load and memory to Moonraker clients.

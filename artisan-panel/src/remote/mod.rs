@@ -22,7 +22,7 @@ use axum::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     net::{Ipv4Addr, SocketAddr, UdpSocket},
     sync::{Arc, atomic::AtomicUsize},
     time::{Duration, Instant},
@@ -33,6 +33,10 @@ use tokio::{net::TcpListener, sync::Semaphore, time::timeout};
 pub const PORT: u16 = 7125;
 const SOCKET_LIMIT: usize = 8;
 const REQUEST_LIMIT: usize = 64 * 1024;
+const TEMP_WINDOW: Duration = Duration::from_secs(5 * 60);
+const TEMP_CAPACITY: usize = 160;
+
+type TempHistory = Arc<std::sync::Mutex<VecDeque<(Instant, [f32; 3])>>>;
 
 #[derive(Clone)]
 struct Api {
@@ -45,6 +49,7 @@ struct Api {
     previews: Arc<std::sync::Mutex<files::Previews>>,
     sockets: Arc<Semaphore>,
     next_id: Arc<AtomicUsize>,
+    temps: TempHistory,
 }
 
 #[derive(Debug)]
@@ -110,6 +115,33 @@ pub async fn serve(printer: Printer, key: String) -> Result<(), String> {
 }
 
 fn routes(printer: Printer, key: String) -> Router {
+    let temps: TempHistory = Default::default();
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        let mut watch = printer.status.clone();
+        let store = temps.clone();
+        handle.spawn(async move {
+            let mut ticker = tokio::time::interval(Duration::from_secs(2));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                ticker.tick().await;
+                let snap = watch.borrow_and_update().clone();
+                if snap.status.connected {
+                    let now = Instant::now();
+                    let mut buf = store.lock().unwrap();
+                    while buf
+                        .front()
+                        .is_some_and(|(at, _)| now.saturating_duration_since(*at) > TEMP_WINDOW)
+                    {
+                        buf.pop_front();
+                    }
+                    if buf.len() >= TEMP_CAPACITY {
+                        buf.pop_front();
+                    }
+                    buf.push_back((now, snap.status.actual));
+                }
+            }
+        });
+    }
     let api = Api {
         printer,
         key: key.into(),
@@ -120,6 +152,7 @@ fn routes(printer: Printer, key: String) -> Router {
         previews: Default::default(),
         sockets: Arc::new(Semaphore::new(SOCKET_LIMIT)),
         next_id: Arc::new(AtomicUsize::new(1)),
+        temps,
     };
     let mut router = Router::new();
     for method in [
@@ -159,6 +192,7 @@ fn routes(printer: Printer, key: String) -> Router {
         )
         .route("/printer/controls", post(controls::apply))
         .route("/printer/mesh", get(controls::mesh))
+        .route("/server/temperature_store", get(temperature_store))
         .route("/api/version", get(octoprint_version))
         .route("/printer/objects/query", get(query).post(query_json))
         .layer(DefaultBodyLimit::max(REQUEST_LIMIT))
@@ -170,6 +204,24 @@ fn routes(printer: Printer, key: String) -> Router {
         .merge(dashboard::routes())
         .layer(middleware::from_fn(check_origin))
         .with_state(api)
+}
+
+async fn temperature_store(State(api): State<Api>) -> Json<Value> {
+    let now = Instant::now();
+    let samples: Vec<Value> = api
+        .temps
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(at, _)| now.saturating_duration_since(*at) <= TEMP_WINDOW)
+        .map(|(at, values)| {
+            json!({
+                "age_ms": now.saturating_duration_since(*at).as_millis() as u64,
+                "values": values,
+            })
+        })
+        .collect();
+    Json(json!({"result": {"samples": samples}}))
 }
 
 // Snapmaker Orca checks the OctoPrint prefix before offering a local upload.

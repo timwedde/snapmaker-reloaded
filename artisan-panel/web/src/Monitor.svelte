@@ -110,7 +110,7 @@
       </div>
     {/if}
   </section>
-  <Temperatures {status} {connected}/>
+  <Temperatures {panel} {status} {connected}/>
 </div>
 {#if issue || job.message}
   <div class="notice row spread" role="alert">{issue || job.message}

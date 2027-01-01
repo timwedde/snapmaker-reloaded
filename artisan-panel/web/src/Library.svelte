@@ -94,7 +94,6 @@
       <button class="square" title="Refresh files" aria-label="Refresh files" disabled={busy} onclick={() => refresh(folder)}>
         <Icon name="refresh"/>
       </button>
-      <button class="accent upload" disabled={busy} onclick={() => picker.click()}><Icon name="upload"/>Upload</button>
       <input hidden type="file" accept=".gcode,.gco" multiple bind:this={picker} onchange={() => upload(picker.files)}/>
     </div>
   </div>
@@ -145,7 +144,7 @@
   {#if loading && !content}<p role="status">Reading files…</p>{/if}
 </section>
 {#if dragging}
-  <div class="overlay"><div class="stack"><Icon name="upload" size={48}/>Drop to upload to {folder || 'Local'}</div></div>
+  <div class="overlay"><div class="stack"><Icon name="upload" size={48}/>{folder ? 'Drop to upload to ' + folder : 'Drop G-code to upload'}</div></div>
 {/if}
 {#if selected}
   <FileDialog {panel} {status} {connected} entry={selected} file={path(selected.filename)}
@@ -157,7 +156,7 @@
   .library{margin-top:27px;border-top:1.5px solid var(--seam);padding-top:21px}
   .title{gap:15px;align-items:baseline}
   .title .label{color:var(--dim)}
-  .toolbar button,.upload{min-height:50px}
+  .toolbar button{min-height:50px}
   nav{flex-wrap:wrap}
   .link{min-height:36px;padding:4px 8px;border-radius:8px;box-shadow:none;background:none;border:0;text-align:left;overflow-wrap:anywhere}
   .link:hover:not(:disabled){background:var(--well)}
