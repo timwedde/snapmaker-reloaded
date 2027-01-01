@@ -477,17 +477,18 @@ mod tests {
         std::fs::hard_link(&job, root.join("alias.gcode")).unwrap();
         std::fs::write(root.join("other.gcode"), "G90").unwrap();
         let entries = gcode::entries(&root, std::path::Path::new("")).unwrap();
-        let edit = |index: usize| {
+        let index = |name: &str| entries.iter().position(|e| e.name == name).unwrap();
+        let edit = |name: &str| {
             let mut s = State::new();
             s.reset_files();
             s.status.phase = Phase::Paused;
-            s.selected = Some(1);
+            s.selected = Some(index("job.gcode"));
             s.files = entries.clone();
             let (reply, result) = oneshot::channel();
             s.handle_remote(
                 Request {
                     action: Action::Edit {
-                        entry: entries[index].clone(),
+                        entry: entries[index(name)].clone(),
                         destination: None,
                     },
                     dir: PathBuf::new(),
@@ -500,9 +501,9 @@ mod tests {
             assert!(s.uploaded.is_some() && s.changing_files);
             (s, result)
         };
-        let (_panel, alias) = edit(0);
+        let (_panel, alias) = edit("alias.gcode");
         assert!(alias.await.unwrap().is_err());
-        let (_panel, other) = edit(2);
+        let (_panel, other) = edit("other.gcode");
         other.await.unwrap().unwrap();
         assert!(
             job.exists() && root.join("alias.gcode").exists() && !root.join("other.gcode").exists()

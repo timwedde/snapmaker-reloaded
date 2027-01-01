@@ -112,7 +112,15 @@ pub fn entries(root: &Path, dir: &Path) -> Result<Vec<Entry>, String> {
             });
         }
     }
-    items.sort_by_cached_key(|e| (!e.folder, e.name.to_lowercase(), e.name.clone()));
+    items.sort_by_cached_key(|e| {
+        let modified = if e.folder { None } else { e.modified };
+        (
+            e.folder,
+            std::cmp::Reverse(modified),
+            e.name.to_lowercase(),
+            e.name.clone(),
+        )
+    });
     Ok(items)
 }
 
@@ -471,17 +479,22 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn library_excludes_links_and_parent_traversal() {
+    fn library_orders_jobs_newest_first_and_excludes_unsafe_paths() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         fs::create_dir(root.join("folder")).unwrap();
         fs::write(root.join("A.GCO"), "G28").unwrap();
+        File::open(root.join("A.GCO"))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        fs::write(root.join("Z.gcode"), "G28").unwrap();
         fs::write(root.join("mill.cnc"), "G28").unwrap();
         std::os::unix::fs::symlink("..", root.join("escape")).unwrap();
         let items = entries(root, Path::new("")).unwrap();
         assert_eq!(
             items.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
-            ["folder", "A.GCO"]
+            ["Z.gcode", "A.GCO", "folder"]
         );
         for path in ["..", "escape", "/"] {
             assert!(entries(root, Path::new(path)).is_err());

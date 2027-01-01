@@ -2058,11 +2058,22 @@ mod tests {
         assert!(rt.state.jogs.is_empty() && rt.state.continuous.is_none());
     }
 
+    fn jobs_with_same_timestamp(first: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, code) in [("a.gcode", first), ("b.gcode", "G28")] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, code).unwrap();
+            std::fs::File::open(path)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH)
+                .unwrap();
+        }
+        dir
+    }
+
     #[test]
     fn rapid_selection_only_displays_the_latest_preview() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.gcode"), "M3").unwrap();
-        std::fs::write(dir.path().join("b.gcode"), "G28").unwrap();
+        let dir = jobs_with_same_timestamp("M3");
         let (wake, events) = mpsc::channel();
         let mut state = State::with_wake(move || {
             let _ = wake.send(());
@@ -2112,10 +2123,7 @@ mod tests {
 
     #[test]
     fn rename_invalidates_old_actions_and_reselects_by_path_after_sorting() {
-        let dir = tempfile::tempdir().unwrap();
-        for name in ["a.gcode", "b.gcode"] {
-            std::fs::write(dir.path().join(name), "G28").unwrap();
-        }
+        let dir = jobs_with_same_timestamp("G28");
         let mut state = State::new();
         state.listing = Reader::new(
             || {},
