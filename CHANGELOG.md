@@ -132,6 +132,8 @@ The first Artifex release pairs touchscreen 1.0.0 with controller V3.0.0 for the
 
 ### Fixed
 
+- Show each bed mesh height to three decimal places on the web dashboard, including 9×9 grids and narrow screens.
+
 - Show the most recently modified G-code file at the top left of Artifex Panel’s Local and USB grids, with folders after files.
 - Keep each axis at its full configured speed during multi-axis hold jogging (including independent XY and Z speeds) instead of dividing speed across axes or throttling XY down to Z.
 - Allow step-mode jogging (on both the touchscreen and web dashboard) and web hold-mode jogging to travel across the controller’s full homed soft-endstop range (including negative X/Y home offsets) instead of clamping at `0..400 mm`.

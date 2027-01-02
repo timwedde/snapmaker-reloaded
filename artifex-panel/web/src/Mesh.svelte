@@ -390,7 +390,7 @@
     height: min(100%, 416px);
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: var(--mesh-gap, 5px);
     background: var(--oled-card);
     border: 1px solid #2a2e38;
     border-radius: 12px;
@@ -400,7 +400,7 @@
   .samples {
     flex: 1;
     display: flex;
-    gap: 5px;
+    gap: var(--mesh-gap, 5px);
     min-height: 0;
   }
 
@@ -416,11 +416,10 @@
     user-select: none;
   }
 
-  @container (width < 52px) {
-    .cell { font-size: 11px; }
-  }
-  @container (width < 42px) {
-    .cell span { display: none; }
+  .cell span {
+    /* Fit a signed height such as -0.123 in a 9×9 grid. */
+    font-size: min(13px, 27cqw);
+    white-space: nowrap;
   }
 
   .surface-stage {
@@ -522,6 +521,11 @@
     .mesh-left { order: 3; }
     .close-key { order: 4; }
     .viewport { flex: 0 0 300px; height: 300px; }
-    .grid { width: min(100%, 296px); height: min(100%, 296px); }
+    .grid {
+      --mesh-gap: 2px;
+      padding: 4px;
+      width: min(100%, 296px);
+      height: min(100%, 296px);
+    }
   }
 </style>
