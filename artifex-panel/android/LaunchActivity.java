@@ -39,6 +39,8 @@ public final class LaunchActivity extends Activity {
 
     // Both activities run on the main thread in the same process.
     public static final class Panel extends NativeActivity {
+        public Object updateService() { return new PanelUpdates(getApplicationContext()); }
+
         private static Panel current;
         private boolean dark;
         private PanelWifi wifi;

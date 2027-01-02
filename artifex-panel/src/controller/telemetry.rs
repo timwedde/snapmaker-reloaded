@@ -207,7 +207,7 @@ impl Session<'_> {
         self.require_state_since(mode, Instant::now())
     }
 
-    fn require_state_since(&mut self, mode: u8, after: Instant) -> Result<(), String> {
+    pub(super) fn require_state_since(&mut self, mode: u8, after: Instant) -> Result<(), String> {
         while self
             .state
             .is_none_or(|(_, _, t)| t < after || t.elapsed() >= Duration::from_secs(1))

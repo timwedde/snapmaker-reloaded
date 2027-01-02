@@ -1,4 +1,6 @@
-//! Only a signed controller-only SM3 from this repository is eligible for flashing.
+//! Release authentication shared by online, USB, ADB and recovery paths.
+pub mod platform;
+pub mod release;
 use ed25519_dalek::{Signature, VerifyingKey, pkcs8::DecodePublicKey};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -11,23 +13,25 @@ use std::{
 const KEY: &str = include_str!("../../packaging/keys/release-ed25519.pub");
 const MAX_BODY: usize = 448 * 1024;
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize, PartialEq, Eq)]
 struct Manifest {
     schema: u8,
     repository: String,
     target: String,
     commit: String,
     controller: Controller,
+    tag: Option<String>,
+    touchscreen: Option<release::Panel>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize, PartialEq, Eq)]
 struct Controller {
     version: String,
     bundle: Asset,
     image: Asset,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize, PartialEq, Eq)]
 struct Asset {
     name: String,
     size: usize,
@@ -64,34 +68,41 @@ fn read(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+fn authenticate(signed: &[u8], signature: &[u8]) -> Result<Manifest, String> {
+    let key = VerifyingKey::from_public_key_pem(KEY).map_err(|_| "Invalid embedded release key")?;
+    let sig = Signature::try_from(signature).map_err(|_| "Invalid signature length")?;
+    key.verify_strict(signed, &sig)
+        .map_err(|_| "Update signature verification failed")?;
+    let manifest: Manifest =
+        serde_json::from_slice(signed).map_err(|_| "Invalid release manifest")?;
+    let c = &manifest.controller;
+    if manifest.schema != 1
+        || manifest.repository != "timwedde/artifex"
+        || manifest.target != "A400"
+        || manifest.commit.len() != 40
+        || !manifest.commit.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("Not an Artifex A400 release".into());
+    }
+    let (version, date) = bundle_name(&c.bundle.name).ok_or("Invalid SM3 filename")?;
+    if version != c.version {
+        return Err("Controller version mismatch".into());
+    }
+    if c.image.name != format!("A400_MC_{}_{date}.bin", c.version) {
+        return Err("Controller filenames disagree".into());
+    }
+    if c.bundle.size > 48 + 256 + MAX_BODY || c.bundle.size != c.image.size.saturating_add(48) {
+        return Err("Invalid controller asset size".into());
+    }
+    Ok(manifest)
+}
+
 impl Package {
     pub fn load(dir: &Path) -> Result<Self, String> {
         let signed = read(&dir.join("manifest.json"), 16 * 1024)?;
         let signature = read(&dir.join("manifest.json.sig"), 64)?;
-        let key =
-            VerifyingKey::from_public_key_pem(KEY).map_err(|_| "Invalid embedded release key")?;
-        let sig =
-            Signature::try_from(signature.as_slice()).map_err(|_| "Invalid signature length")?;
-        key.verify_strict(&signed, &sig)
-            .map_err(|_| "Update signature verification failed")?;
-        let manifest: Manifest =
-            serde_json::from_slice(&signed).map_err(|_| "Invalid release manifest")?;
+        let manifest = authenticate(&signed, &signature)?;
         let c = &manifest.controller;
-        if manifest.schema != 1
-            || manifest.repository != "timwedde/artifex"
-            || manifest.target != "A400"
-            || manifest.commit.len() != 40
-            || !manifest.commit.bytes().all(|b| b.is_ascii_hexdigit())
-        {
-            return Err("Not an Artifex A400 release".into());
-        }
-        let (version, date) = bundle_name(&c.bundle.name).ok_or("Invalid SM3 filename")?;
-        if version != c.version {
-            return Err("Controller version mismatch".into());
-        }
-        if c.image.name != format!("A400_MC_{}_{date}.bin", c.version) {
-            return Err("Controller filenames disagree".into());
-        }
         let bundle = read(&dir.join(&c.bundle.name), 48 + 256 + MAX_BODY)?;
         if bundle.len() < 48 + 256 + 10
             || !c.bundle.matches(&bundle)
@@ -134,6 +145,12 @@ impl Package {
         }
     }
 
+    pub fn matches_panel(&self, code: i64) -> bool {
+        self.manifest
+            .touchscreen
+            .as_ref()
+            .is_some_and(|p| p.version_code == code && p.version == env!("CARGO_PKG_VERSION"))
+    }
     pub fn image(&self) -> &[u8] {
         &self.bundle[48..]
     }
@@ -223,6 +240,9 @@ fn validate(bundle: &[u8], version: &str, name: &str) -> Result<(), String> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Update {
+    Menu,
+    Working(&'static str),
+    Offer(release::Offer),
     Review {
         product: crate::flash::Product,
         target: String,

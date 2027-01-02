@@ -57,6 +57,9 @@ fn light_level(s: &State) -> Option<u8> {
 pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
     let cat_w = SETTINGS_RAIL;
     let right_w = w - cat_w - 14.;
+    let system = "Boot & firmware";
+    #[cfg(feature = "machine")]
+    let system = if s.status.update_available { "Update available" } else { system };
     let cats: [(&str, u32, String); 6] = [
         ("General", ORANGE, s.machine_name.clone()),
         ("Wi-Fi", BLUE, s.wifi.summary().into()),
@@ -74,7 +77,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                 format!("After {} min idle", s.idle_minutes)
             },
         ),
-        ("System", 0xf4f4f0, "Boot & firmware".into()),
+        ("System", 0xf4f4f0, system.into()),
         (
             "Remote access",
             BLUE,

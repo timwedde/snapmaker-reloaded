@@ -247,6 +247,8 @@ fn advertise(app: &AndroidApp, name: &str) {
 }
 
 fn run(app: &AndroidApp) -> Result<(), String> {
+    #[cfg(feature = "machine")]
+    crate::firmware::platform::init(app)?;
     app.set_window_flags(
         android_activity::WindowManagerFlags::KEEP_SCREEN_ON,
         android_activity::WindowManagerFlags::empty(),

@@ -1,6 +1,7 @@
 //! One UART owner. Every blocking exchange pumps controller requests, including
 //! indexed G-code pulls. Never retry a write with an uncertain outcome.
 mod print;
+pub(crate) mod software;
 mod standby;
 mod telemetry;
 mod update;
@@ -46,6 +47,7 @@ pub(crate) struct Session<'a> {
 enum SessionEnd {
     Wake,
     Shutdown,
+    Installing,
     Restart(Result<(), String>),
 }
 
@@ -64,19 +66,29 @@ pub fn run(
     } else {
         None
     };
+    let mut software = software::Manager::default();
+    if report.is_none() {
+        report = software.reconcile(updates)?;
+    }
     let mut waking = None;
     loop {
         let failure = match connect(&path, &commands, updates) {
             Ok(mut session) => {
                 waking = None;
                 session.status.update = report.take();
+                software.connected(&mut session);
                 session.publish();
-                match serve(&mut session) {
+                match serve(&mut session, &mut software) {
                     Ok(SessionEnd::Wake) => {
                         waking = Some(Instant::now());
                         continue;
                     }
                     Ok(SessionEnd::Shutdown) => return Ok(()),
+                    Ok(SessionEnd::Installing) => {
+                        drop(session);
+                        report = software.reconcile(updates)?;
+                        continue;
+                    }
                     Ok(SessionEnd::Restart(result)) => {
                         drop(session);
                         report = Some(update::reconnect(&path, &commands, updates, result)?);
@@ -175,10 +187,13 @@ fn connect<'a>(
     Ok(s)
 }
 
-fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
+fn serve(s: &mut Session<'_>, software: &mut software::Manager) -> Result<SessionEnd, String> {
     loop {
         if s.status.phase == Standby {
             return s.wait_for_wake();
+        }
+        if software.tick(s) {
+            return Ok(SessionEnd::Installing);
         }
         // Pump UART events first, but don't sleep on a queued command.
         let queued = if std::mem::take(&mut s.stop_requested) {
@@ -245,7 +260,7 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
                     Some(crate::firmware::Update::Review { .. })
                 ) =>
             {
-                match update::begin(s) {
+                match software.install_controller(s) {
                     Ok(end) => return Ok(end),
                     Err(e) => {
                         s.status.update = None;
@@ -253,22 +268,34 @@ fn serve(s: &mut Session<'_>) -> Result<SessionEnd, String> {
                     }
                 }
             }
+            Command::Software(_) if s.status.phase != Idle || s.job.is_some() => {
+                Err("Finish the current job before updating".into())
+            }
+            Command::Software(action) => {
+                if let Err(message) = software.action(s, action) {
+                    s.status.update = Some(crate::firmware::Update::Report(message));
+                }
+                Ok(())
+            }
             Command::Finish if s.status.update.is_some() => {
+                software.close();
                 s.status.update = None;
                 Ok(())
             }
             Command::ClearError => s.execute(command),
-            Command::RestartController if s.job.is_none() => {
+            Command::RestartController if s.job.is_none() && s.status.update.is_none() => {
                 match s.restart_controller() {
                     Ok(()) => return Ok(SessionEnd::Wake),
                     Err(e) => Err(e),
                 }
             }
-            _ if reply.is_some() && s.status.error.is_some() && !matches!(command, Command::Stop) => {
+            _ if reply.is_some()
+                && s.status.error.is_some()
+                && !matches!(command, Command::Stop) =>
+            {
                 Err(s.status.error.clone().unwrap())
             }
             _ if s.status.update.is_some() => Err("Close the firmware review first".into()),
-            Command::ReviewUpdate => update::review(s),
             _ => s.execute(command),
         };
         if let Err(e) = &result {

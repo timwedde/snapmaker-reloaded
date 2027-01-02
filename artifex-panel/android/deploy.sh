@@ -47,4 +47,4 @@ for file in "$bundle" manifest.json.sig manifest.json; do
     adb push "$file" "$remote/$file.part"
     adb shell "mv -f $remote/$file.part $remote/$file"
 done
-jq -r '"Staged \(.controller.version) (\(.commit[:10])). Open Settings → Review update on the printer."' manifest.json
+jq -r '"Staged \(.controller.version) (\(.commit[:10])). Open Settings → System → Software updates → Review ADB bundle on the printer."' manifest.json

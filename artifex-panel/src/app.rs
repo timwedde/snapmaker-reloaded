@@ -562,7 +562,7 @@ fn local_storage_ready() -> bool {
         || std::path::Path::new("/sdcard/Android/data").is_dir()
 }
 
-fn library(usb: bool) -> PathBuf {
+pub(crate) fn library(usb: bool) -> PathBuf {
     if cfg!(target_os = "android") {
         return PathBuf::from(if usb {
             "/mnt/media_rw"

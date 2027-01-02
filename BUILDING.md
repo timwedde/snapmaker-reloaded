@@ -63,7 +63,8 @@ openssl pkey -in "$BACKUP_PEM" -pubout | cmp - packaging/keys/release-ed25519.pu
 Use an idle Artisan A400 with stable power. Keep ADB access and known-good recovery media available. Verify the six release files before installing anything.
 
 1. Install the verified APK with `adb install -r /path/to/Artifex-v1.0.0.apk`, substituting the release tag. Launch Artifex Panel and check the version in Settings, retained preferences and controller connection.
-2. Follow the [controller update guide](artifex-panel/README.md#local-controller-updates) to stage the verified controller bundle over ADB. Check the target serial, version and commit on the panel before confirming.
-3. Check the running controller version after reconnecting. Test rollback with a known-good signed bundle and recheck calibration and interlocks before use.
+2. Test [software updates](artifex-panel/README.md#software-updates) with a newer signed release on USB. Check that the offered components match the installed versions. Repeat with the latest stable GitHub release when available.
+3. For a combined upgrade, confirm that Panel relaunches with its settings intact and waits for a separate controller confirmation. Verify the target serial, version and commit before proceeding. Check the reported controller version after reconnecting.
+4. Use the [ADB staging procedure](artifex-panel/README.md#local-controller-updates) to test controller rollback with a known-good signed bundle. Recheck calibration and interlocks before use.
 
 If a transfer is interrupted, keep power connected and follow the panel’s recovery prompt. Recovery requires the matching bootloader and a verified local copy. There is no automatic rollback.

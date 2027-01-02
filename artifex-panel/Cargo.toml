@@ -4,12 +4,13 @@ version = "1.0.0"
 edition = "2024"
 
 [features]
-machine = ["dep:md-5", "dep:ed25519-dalek", "dep:sha2"]
+machine = ["dep:semver", "dep:md-5", "dep:ed25519-dalek", "dep:sha2"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+semver = { version = "1", optional = true }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "multipart", "query", "tokio", "ws"] }
 getrandom = "0.4"
 hex = "0.4"

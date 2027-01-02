@@ -117,6 +117,16 @@ The installer turns the startup video off by default on a fresh install. Updates
 
 Before uninstalling, turn the video back on to restore the stock animation. If the panel is unavailable and `adb shell getprop persist.sys.customanim.boot` points to the panel ZIP, run `adb shell 'setprop persist.sys.customanim.boot ""'`.
 
+## Software updates
+
+Install a platform-signed machine build with the updater once using ADB. For later releases, finish any job, turn off both nozzles and the bed, clear faults and open **Settings → System → Software updates**. Keep the printer powered throughout installation.
+
+- **Check GitHub** checks the latest public stable Artifex release, including release notes and the total size of available updates.
+- **Check USB** reads one signed release from the root of a USB drive or its `Update/` folder. Copy `manifest.json`, `manifest.json.sig` and the matching APK and/or `SM3_*.bin` for the components you want to install. Keep their original filenames.
+- **Daily checks** are off by default. When enabled, Panel checks GitHub while idle and marks available updates under System. It never schedules an installation.
+
+Panel verifies the signature and checks each component independently. Android updates require a higher version code and the same package and platform signer. Controller updates require a newer firmware version. Select one component or **Install both**. A combined update verifies and stages both files, restarts Panel first, then asks you to review the controller serial, target version and commit. The controller is only written after you confirm on the touchscreen.
+
 ## Local controller updates
 
 With the machine APK installed, connect one printer over ADB or set `ANDROID_SERIAL`. Choose one command from this directory. Both require jq, sha256sum and OpenSSL 3 or newer.
@@ -131,6 +141,6 @@ android/deploy.sh --controller
 
 The build command requires a clean controller tree and the [release signing key](../BUILDING.md#signing-and-verification) stored as a base64-encoded PKCS#8 PEM in the macOS Keychain service `snapmaker-reloaded.release.ed25519`. Only the signed controller files go to the printer. Staging leaves the APK and running firmware untouched.
 
-On an idle printer with heaters off and stable power, open **Settings → Review update**. Check the serial, versions and commit before confirming. Local installs allow same-version builds and downgrades. Keep the panel open and powered until it reconnects. Completion requires an acknowledged transfer and the expected running version and serial. The controller cannot report the running commit. After a confirmed transfer, the panel removes older staged bundles and keeps the current signed release.
+On an idle printer with heaters off and stable power, open **Settings → System → Software updates → Review ADB bundle**. Check the serial, versions and commit before confirming. ADB-staged controller installs allow same-version builds and downgrades. Keep the panel open and powered until it reconnects. Completion requires an acknowledged transfer and the expected running version and serial. The controller cannot report the running commit. After a confirmed transfer, the panel removes older staged bundles and keeps the current signed release.
 
 After an interruption the panel checks the controller against its private recovery copy. If the matching bootloader is waiting, tap **Recover controller** to retry. An unconfirmed result requires review even if the version matches. There is no automatic rollback.

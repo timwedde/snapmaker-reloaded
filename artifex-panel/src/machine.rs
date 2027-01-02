@@ -74,6 +74,10 @@ pub struct Mesh {
 pub struct Status {
     #[cfg(feature = "machine")]
     pub update: Option<crate::firmware::Update>,
+    #[cfg(feature = "machine")]
+    pub daily_updates: bool,
+    #[cfg(feature = "machine")]
+    pub update_available: bool,
     pub connected: bool,
     pub read_only: bool,
     pub busy: bool,
@@ -147,7 +151,7 @@ pub enum Command {
     #[cfg(feature = "machine")]
     Confirm(Box<Command>, crate::service::Reply),
     #[cfg(feature = "machine")]
-    ReviewUpdate,
+    Software(crate::controller::software::Action),
     #[cfg(feature = "machine")]
     InstallUpdate,
     #[cfg(feature = "machine")]

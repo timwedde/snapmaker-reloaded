@@ -28,7 +28,7 @@ python -m pip install -r controller/docker/requirements.txt
 pio run -d controller
 ```
 
-Controller images go to `controller/release/`. See the [Docker build instructions](BUILDING.md#controller) and [signed controller update guide](artifex-panel/README.md#local-controller-updates).
+Controller images go to `controller/release/`. See the [Docker build instructions](BUILDING.md#controller) and [Panel and controller update guide](artifex-panel/README.md#software-updates).
 
 ## License
 

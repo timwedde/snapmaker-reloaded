@@ -6,7 +6,7 @@ use crate::{
 };
 use std::{fs, path::Path, thread::sleep};
 
-fn staging() -> PathBuf {
+pub(super) fn staging() -> PathBuf {
     #[cfg(target_os = "android")]
     return "/sdcard/Android/data/dev.snapmaker.artisanpanel.machine/files/Update".into();
     #[cfg(not(target_os = "android"))]
@@ -19,8 +19,9 @@ pub(super) fn pending() -> PathBuf {
     PathBuf::from("./controller-update")
 }
 
-fn preflight(s: &mut Session) -> Result<Product, String> {
-    if s.status.read_only
+pub(super) fn preflight(s: &mut Session) -> Result<Product, String> {
+    if s.status.error.is_some()
+        || s.status.read_only
         || s.status.phase != Idle
         || s.job.is_some()
         || s.pending.is_some()
@@ -28,6 +29,7 @@ fn preflight(s: &mut Session) -> Result<Product, String> {
     {
         return Err("A connected idle printer is required".into());
     }
+    let started = Instant::now();
     let product = flash::product(&s.request(1, 0x21, &[])?)
         .filter(|p| !p.bootloader && p.hardware != 255)
         .ok_or("Unknown A400 controller")?;
@@ -42,20 +44,12 @@ fn preflight(s: &mut Session) -> Result<Product, String> {
     if s.status.targets != [0; 3] {
         return Err("Turn off both nozzles and the bed first".into());
     }
-    s.require_state(0)?;
+    s.require_state_since(0, started)?;
     s.safe()?;
     Ok(product)
 }
 
-pub(super) fn review(s: &mut Session) -> Result<(), String> {
-    let package = Package::load(&staging())?;
-    let product = preflight(s)?;
-    s.status.update = Some(package.review(product));
-    Ok(())
-}
-
-pub(super) fn begin(s: &mut Session) -> Result<SessionEnd, String> {
-    let package = Package::load(&staging())?;
+pub(super) fn begin(s: &mut Session, package: &Package) -> Result<SessionEnd, String> {
     let product = preflight(s)?;
     if s.status.update != Some(package.review(product.clone())) {
         return Err("Update or printer changed. Review it again.".into());
@@ -66,7 +60,7 @@ pub(super) fn begin(s: &mut Session) -> Result<SessionEnd, String> {
     // After committing the journal we must reconnect, even on a lost ACK.
     Ok(SessionEnd::Restart(s.ok(1, 7, &[2]).and_then(|_| {
         s.safe()?;
-        write(&mut s.link, &product, &package, s.updates)
+        write(&mut s.link, &product, package, s.updates)
     })))
 }
 
