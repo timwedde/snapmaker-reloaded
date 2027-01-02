@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Print jobs now start with a short, soft two-note sound.
+
 ### Added
 
 #### Artifex Panel
