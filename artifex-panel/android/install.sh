@@ -9,7 +9,7 @@ rm -f "$out/$file"
 (cd android/boot && zip -0 -X "../../$out/$file" desc.txt part0/0000.png)
 adb push "$out/$file" "/data/local/tmp/$file.new"
 adb shell "cd /data/local/tmp && chmod 644 $file.new && mv $file.new $file"
-adb install -r "$out/ArtisanPanel.apk"
+adb install -r "$out/ArtifexPanel.apk"
 
 # An empty override on an existing installation means the user chose the video.
 if [[ -z "$installed" ]]; then

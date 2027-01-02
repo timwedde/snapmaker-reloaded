@@ -36,7 +36,7 @@ internal data class ReleaseInfo(val tag: String, val notes: String, val versionN
 internal class ReleaseUnavailableException : IOException("No public release available")
 internal class ReleaseVerificationException(cause: Throwable? = null) : SecurityException("Invalid release", cause)
 
-private const val REPOSITORY = "timwedde/snapmaker-reloaded"
+private const val REPOSITORY = "timwedde/artifex"
 private const val LATEST = "https://api.github.com/repos/$REPOSITORY/releases/latest"
 private const val DOWNLOADS = "https://github.com/$REPOSITORY/releases/download"
 private const val MANIFEST_LIMIT = 64 * 1024
@@ -163,7 +163,7 @@ internal class ReleaseClient(
         val code = screen.get("versionCode")
         require(code is Int && code > 0)
         val apk = screen.getJSONObject("apk").asset(128 * 1024 * 1024)
-        require(apk.name == "Snapmaker-Reloaded-$tag.apk")
+        require(apk.name == "Artifex-$tag.apk")
         val controller = manifest.getJSONObject("controller")
         val version = controller.getString("version")
         val image = controller.getJSONObject("image").asset(1024 * 1024)
@@ -271,7 +271,7 @@ private fun githubStream(url: String): InputStream {
             connectTimeout = 15_000
             readTimeout = 30_000
             useCaches = false
-            setRequestProperty("User-Agent", "Snapmaker-Reloaded")
+            setRequestProperty("User-Agent", "Artifex")
             setRequestProperty("Accept-Encoding", "identity")
         }
         try {

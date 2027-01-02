@@ -88,7 +88,7 @@ jobs:
         run: |
           release=touchscreen/app/build/outputs/apk/machine/release
           mkdir dist
-          apk="dist/Snapmaker-Reloaded-$GITHUB_REF_NAME.apk"
+          apk="dist/Artifex-$GITHUB_REF_NAME.apk"
           packaging/sign-apk.sh "$release/app-machine-release-unsigned.apk" "$apk"
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
           code=$(jq -er '.elements[0].versionCode' "$release/output-metadata.json")
@@ -158,7 +158,7 @@ jobs:
         run: |
           sha256sum -c SHA256SUMS
           tag="$GITHUB_REF_NAME"
-          assets=(A400_MC_*.bin SM3_*.bin Snapmaker-Reloaded-*.apk manifest.json manifest.json.sig SHA256SUMS)
+          assets=(A400_MC_*.bin SM3_*.bin Artifex-*.apk manifest.json manifest.json.sig SHA256SUMS)
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
             if [[ "$draft" != true ]]; then
               echo "Release $tag is already published." >&2

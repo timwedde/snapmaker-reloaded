@@ -63,6 +63,8 @@ The first Artifex release pairs touchscreen 1.0.0 with controller V3.0.0 for the
 
 ### Changed
 
+- Move the repository to `timwedde/artifex` and the panel to `artifex-panel/`. Install the updated app manually before using signed updates from the new repository.
+
 - Rename Snapmaker Reloaded to Artifex and Artisan Panel to Artifex Panel. Both Android apps keep their existing package IDs.
 
 - Increase the hold time for multi-select in Artifex Panel’s Files view from 420 to 800 ms to reduce accidental selections.

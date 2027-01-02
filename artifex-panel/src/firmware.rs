@@ -78,7 +78,7 @@ impl Package {
             serde_json::from_slice(&signed).map_err(|_| "Invalid release manifest")?;
         let c = &manifest.controller;
         if manifest.schema != 1
-            || manifest.repository != "timwedde/snapmaker-reloaded"
+            || manifest.repository != "timwedde/artifex"
             || manifest.target != "A400"
             || manifest.commit.len() != 40
             || !manifest.commit.bytes().all(|b| b.is_ascii_hexdigit())

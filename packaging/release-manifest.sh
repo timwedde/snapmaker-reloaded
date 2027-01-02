@@ -25,14 +25,14 @@ bundle_info=$(artifact "$bundle")
 if [[ ${1:-} == --controller-only ]]; then
     jq -n --arg commit "${GITHUB_SHA:?}" --arg version "$controller_version" \
         --argjson image "$image_info" --argjson bundle "$bundle_info" \
-        '{schema: 1, repository: "timwedde/snapmaker-reloaded", commit: $commit, target: "A400",
+        '{schema: 1, repository: "timwedde/artifex", commit: $commit, target: "A400",
          controller: {version: $version, image: $image, bundle: $bundle}}' > manifest.json
     exit 0
 fi
 
 tag=${GITHUB_REF_NAME:?}
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-apk="Snapmaker-Reloaded-$tag.apk"
+apk="Artifex-$tag.apk"
 code=$(jq -er --arg version "${tag#v}" '
     select(.applicationId == "dev.snapmaker.reloaded" and .variantName == "machineRelease"
            and .elements[0].versionName == $version)

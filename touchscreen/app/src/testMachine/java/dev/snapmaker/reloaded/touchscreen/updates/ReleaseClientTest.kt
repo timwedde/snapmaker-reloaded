@@ -19,9 +19,9 @@ import org.robolectric.annotation.Config
 class ReleaseClientTest {
     @get:Rule val folder = TemporaryFolder()
     private val key = KeyPairGenerator.getInstance("Ed25519", "SunEC").generateKeyPair()
-    private val api = "https://api.github.com/repos/timwedde/snapmaker-reloaded/releases/latest"
-    private val base = "https://github.com/timwedde/snapmaker-reloaded/releases/download/v1.2.3/"
-    private val apk = "Snapmaker-Reloaded-v1.2.3.apk"
+    private val api = "https://api.github.com/repos/timwedde/artifex/releases/latest"
+    private val base = "https://github.com/timwedde/artifex/releases/download/v1.2.3/"
+    private val apk = "Artifex-v1.2.3.apk"
     private val bundle = "SM3_V2.3.4_20261228.bin"
     private val files = mutableMapOf(
         api to """{"tag_name":"v1.2.3","draft":false,"prerelease":false,"body":"Notes"}""".toByteArray(),
@@ -39,7 +39,7 @@ class ReleaseClientTest {
             return JSONObject().put("name", name).put("size", bytes.size)
                 .put("sha256", MessageDigest.getInstance("SHA-256").digest(bytes).toHexString())
         }
-        val manifest = JSONObject().put("schema", 1).put("repository", "timwedde/snapmaker-reloaded")
+        val manifest = JSONObject().put("schema", 1).put("repository", "timwedde/artifex")
             .put("target", "A400").put("tag", "v1.2.3").put("commit", "a".repeat(40))
             .put("touchscreen", JSONObject().put("applicationId", "dev.snapmaker.reloaded")
                 .put("version", "1.2.3").put("versionCode", 63).put("apk", asset(apk)))

@@ -15,7 +15,7 @@
         <activity android:directBootAware="true" android:name=".LaunchActivity$Panel" android:exported="false"
             android:launchMode="singleTask" android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden">
-            <meta-data android:name="android.app.lib_name" android:value="artisan_panel" />
+            <meta-data android:name="android.app.lib_name" android:value="artifex_panel" />
         </activity>
         <activity android:directBootAware="true" android:name=".LaunchActivity" android:exported="true" android:screenOrientation="landscape">
             <intent-filter>

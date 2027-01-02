@@ -61,7 +61,7 @@ rune android build --release --abi armeabi-v7a --strip symbols --compile-sdk 36 
 NativeActivity loads the library directly. Rune signs locally with the debug key. On an idle test device, install the simulator and place G-code in its external files directory.
 
 ```sh
-adb install -r target/android/simulator/artisan-panel-armeabi-v7a.apk
+adb install -r target/android/simulator/artifex-panel-armeabi-v7a.apk
 adb shell am start -n dev.snapmaker.artisanpanel/android.app.NativeActivity
 adb shell mkdir -p /sdcard/Android/data/dev.snapmaker.artisanpanel/files/Gcode
 adb push /path/to/file.gcode /sdcard/Android/data/dev.snapmaker.artisanpanel/files/Gcode/

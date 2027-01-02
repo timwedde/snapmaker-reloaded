@@ -69,18 +69,18 @@ public final class LaunchActivity extends Activity {
                         public void onServiceRegistered(NsdServiceInfo service) {}
                         public void onServiceUnregistered(NsdServiceInfo service) {}
                         public void onRegistrationFailed(NsdServiceInfo service, int code) {
-                            android.util.Log.w("ArtisanPanel", "Could not register " + type + ": " + code);
+                            android.util.Log.w("ArtifexPanel", "Could not register " + type + ": " + code);
                             runOnUiThread(() -> registrations.remove(this));
                         }
                         public void onUnregistrationFailed(NsdServiceInfo service, int code) {
-                            android.util.Log.w("ArtisanPanel", "Could not withdraw " + type + ": " + code);
+                            android.util.Log.w("ArtifexPanel", "Could not withdraw " + type + ": " + code);
                         }
                     };
                     try {
                         nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener);
                         registrations.add(listener);
                     } catch (RuntimeException e) {
-                        android.util.Log.w("ArtisanPanel", "Discovery unavailable", e);
+                        android.util.Log.w("ArtifexPanel", "Discovery unavailable", e);
                     }
                 }
             });
@@ -92,7 +92,7 @@ public final class LaunchActivity extends Activity {
                 try {
                     nsd.unregisterService(listener);
                 } catch (RuntimeException e) {
-                    android.util.Log.w("ArtisanPanel", "Could not withdraw discovery", e);
+                    android.util.Log.w("ArtifexPanel", "Could not withdraw discovery", e);
                 }
             }
             registrations.clear();
@@ -123,10 +123,10 @@ public final class LaunchActivity extends Activity {
                 if (result != 0) throw new IllegalStateException("Light service returned " + result);
                 dark = blank;
                 setAudioKeepAlive(!blank);
-                android.util.Log.i("ArtisanPanel", "Standby backlight " + brightness);
+                android.util.Log.i("ArtifexPanel", "Standby backlight " + brightness);
                 return true;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-                android.util.Log.e("ArtisanPanel", "Backlight control failed", e);
+                android.util.Log.e("ArtifexPanel", "Backlight control failed", e);
                 return false;
             }
         }
@@ -163,12 +163,12 @@ public final class LaunchActivity extends Activity {
                                     AlarmManager am = getSystemService(AlarmManager.class);
                                     if (am != null) {
                                         am.setTimeZone(tz);
-                                        android.util.Log.i("ArtisanPanel", "Auto-synced timezone: " + tz);
+                                        android.util.Log.i("ArtifexPanel", "Auto-synced timezone: " + tz);
                                     }
                                 }
                             }
                         } catch (RuntimeException e) {
-                            android.util.Log.w("ArtisanPanel", "Timezone sync failed", e);
+                            android.util.Log.w("ArtifexPanel", "Timezone sync failed", e);
                         } finally {
                             tzFetching.set(false);
                         }
@@ -179,7 +179,7 @@ public final class LaunchActivity extends Activity {
                 cm.registerNetworkCallback(req, tzCallback);
             } catch (RuntimeException e) {
                 tzCallback = null;
-                android.util.Log.w("ArtisanPanel", "Could not watch network for timezone sync", e);
+                android.util.Log.w("ArtifexPanel", "Could not watch network for timezone sync", e);
             }
         }
 
@@ -205,7 +205,7 @@ public final class LaunchActivity extends Activity {
                     conn = (HttpURLConnection) new URL(endpoint).openConnection();
                     conn.setConnectTimeout(5000);
                     conn.setReadTimeout(5000);
-                    conn.setRequestProperty("User-Agent", "ArtisanPanel/0.1");
+                    conn.setRequestProperty("User-Agent", "ArtifexPanel/0.1");
                     if (conn.getResponseCode() != 200) continue;
                     try (BufferedReader reader = new BufferedReader(
                         new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)
@@ -217,7 +217,7 @@ public final class LaunchActivity extends Activity {
                         }
                     }
                 } catch (Exception e) {
-                    android.util.Log.w("ArtisanPanel", "Timezone probe failed: " + endpoint, e);
+                    android.util.Log.w("ArtifexPanel", "Timezone probe failed: " + endpoint, e);
                 } finally {
                     if (conn != null) conn.disconnect();
                 }
@@ -256,7 +256,7 @@ public final class LaunchActivity extends Activity {
                 }
                 initAudioKeepAlive(attrs);
             } catch (RuntimeException e) {
-                android.util.Log.w("ArtisanPanel", "SoundPool init failed", e);
+                android.util.Log.w("ArtifexPanel", "SoundPool init failed", e);
                 soundPool = null;
             }
         }
@@ -286,7 +286,7 @@ public final class LaunchActivity extends Activity {
                     track.release();
                 }
             } catch (RuntimeException e) {
-                android.util.Log.w("ArtisanPanel", "Audio keep-alive init failed", e);
+                android.util.Log.w("ArtifexPanel", "Audio keep-alive init failed", e);
             }
         }
 
@@ -302,7 +302,7 @@ public final class LaunchActivity extends Activity {
                     track.pause();
                 }
             } catch (RuntimeException e) {
-                android.util.Log.w("ArtisanPanel", "Audio keep-alive toggle failed", e);
+                android.util.Log.w("ArtifexPanel", "Audio keep-alive toggle failed", e);
             }
         }
 
@@ -388,7 +388,7 @@ public final class LaunchActivity extends Activity {
             stop.invoke(manager, RELOADED);
             showPanel();
         } catch (ReflectiveOperationException | RuntimeException e) {
-            android.util.Log.e("ArtisanPanel", "Handover failed", e);
+            android.util.Log.e("ArtifexPanel", "Handover failed", e);
             new AlertDialog.Builder(this).setMessage("Unable to take over printer controls.")
                 .setPositiveButton("Close", (dialog, which) -> finish())
                 .setOnCancelListener(dialog -> finish()).show();

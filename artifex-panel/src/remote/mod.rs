@@ -371,7 +371,7 @@ impl Api {
                 "klippy_connected":s.connected,"klippy_state":state,"components":["file_manager"],
                 "failed_components":[],"registered_directories":["gcodes"],"warnings":[],
                 "websocket_count":SOCKET_LIMIT-self.sockets.available_permits(),
-                "moonraker_version":concat!("artisan-panel-", env!("CARGO_PKG_VERSION")),
+                "moonraker_version":concat!("artifex-panel-", env!("CARGO_PKG_VERSION")),
                 "api_version":[1,4,0],"api_version_string":"1.4.0"
             }),
             "printer.info" => {

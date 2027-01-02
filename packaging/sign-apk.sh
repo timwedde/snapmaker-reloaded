@@ -25,7 +25,7 @@ HASHES
 grep -Fx 'Number of signers: 1' "$work/verification"
 grep -F 'certificate SHA-256 digest: c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8' "$work/verification"
 "$tools/aapt" dump badging "$work/signed.apk" > "$work/badging"
-if [[ ${3:-} == artisan-panel ]]; then
+if [[ ${3:-} == artifex-panel ]]; then
     grep -F "package: name='dev.snapmaker.artisanpanel.machine' " "$work/badging"
     cp "$work/signed.apk" "$output"
     exit 0

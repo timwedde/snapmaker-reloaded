@@ -85,7 +85,7 @@
     return () => { cancelled = true }
   })
 
-  // Exact port of Heights::surface in artisan-panel/src/view/calibrate/surface.rs.
+  // Exact port of Heights::surface in artifex-panel/src/view/calibrate/surface.rs.
   function buildSurface(
     mesh: { nx: number; ny: number; heights: number[]; low: number; high: number; mid: number; span: number },
     [yaw, tilt]: [number, number],

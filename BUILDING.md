@@ -52,7 +52,7 @@ Keep a protected recovery copy outside Git. To restore the **same key** from a s
 
 ```sh
 openssl pkey -in "$BACKUP_PEM" -pubout | cmp - touchscreen/app/src/machine/assets/release-ed25519.pub &&
-  openssl base64 -A -in "$BACKUP_PEM" | gh secret set RELEASE_ED25519_KEY_B64 --repo timwedde/snapmaker-reloaded
+  openssl base64 -A -in "$BACKUP_PEM" | gh secret set RELEASE_ED25519_KEY_B64 --repo timwedde/artifex
 ```
 
 ## Testing the updater

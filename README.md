@@ -3,7 +3,7 @@
 Artifex (formerly Snapmaker Reloaded) provides community firmware and two Android touchscreen apps for the Snapmaker Artisan A400. This project is unaffiliated with Snapmaker.
 
 - [Touchscreen](touchscreen/) supports 3D printing, CNC, laser workflows, calibration, file management and remote connections. The simulator runs without a machine.
-- [Artifex Panel](artisan-panel/) is an alternative FDM touchscreen with a built-in web dashboard.
+- [Artifex Panel](artifex-panel/) is an alternative FDM touchscreen with a built-in web dashboard.
 - [Controller](controller/) contains the A400 Marlin application and bootloader.
 
 ## Run the simulator

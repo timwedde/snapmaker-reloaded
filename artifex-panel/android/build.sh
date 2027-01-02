@@ -5,4 +5,4 @@ out=target/android/machine
 rune android build --release --features machine --abi armeabi-v7a --strip symbols \
     --compile-sdk 36 --res res --android-manifest android/AndroidManifest.xml \
     --source android/LaunchActivity.java --source android/PanelWifi.java --skip-so-check -o "$out"
-../packaging/sign-apk.sh "$out/artisan-panel-armeabi-v7a.apk" "$out/ArtisanPanel.apk" artisan-panel
+../packaging/sign-apk.sh "$out/artifex-panel-armeabi-v7a.apk" "$out/ArtifexPanel.apk" artifex-panel

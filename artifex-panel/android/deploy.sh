@@ -35,7 +35,7 @@ else
 fi
 
 openssl pkeyutl -verify -rawin -pubin -inkey "$key" -in manifest.json -sigfile manifest.json.sig
-bundle=$(jq -er 'select(.schema == 1 and .target == "A400" and .repository == "timwedde/snapmaker-reloaded")
+bundle=$(jq -er 'select(.schema == 1 and .target == "A400" and .repository == "timwedde/artifex")
     | .controller.bundle.name | select(test("^SM3_V[0-9]+\\.[0-9]+\\.[0-9]+_[0-9]{8}\\.bin$"))' manifest.json)
 digest=$(sha256sum "$bundle")
 [[ ${digest%% *} == "$(jq -er .controller.bundle.sha256 manifest.json)" ]] ||
