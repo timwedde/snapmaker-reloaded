@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<!-- Open directly, or append #updates, #wifi, #camera or #mesh for a demo. No device I/O.
+<!-- Open directly, or append #notifications, #updates, #wifi, #camera or #mesh for a demo. No device I/O.
      Layout and theme follow src/view.rs and src/view/*.rs at 1280 × 800.
      Keep shared controls here in sync with those views and defaults in src/settings.rs.
      Toolbar actions are demo shortcuts. Reset clears the simulated session. -->
@@ -923,12 +923,58 @@
     @media (prefers-reduced-motion: reduce) {
       #panel .key, .te-bar > div, .te-switch, .te-switch i { transition: none; }
     }
+
+    /* Inline update review and notification playground */
+    .choices { padding:0 22px 14px; flex-shrink:0; }
+    .upgrade,.foot { display:flex; align-items:center; gap:18px; width:100%; height:90px; border:0; border-bottom:2px solid #292c30; background:transparent; color:#eee; font-size:22px; font-weight:700; text-align:left; padding:0; }
+    .upgrade small { display:block; color:#a6aab1; font-size:17px; margin-top:4px; }
+    .upgrade b { margin-left:auto; font: bold 20px var(--mono); }
+    .tick { width:36px; height:36px; line-height:32px; text-align:center; border-radius:8px; border:2px solid #65676a; }
+    .tick:not(:empty) { background:var(--orange); border-color:var(--orange); color:white; }
+    .foot { justify-content:space-between; font-size:17px; border:none; height:76px; padding-top:14px; color:#bbb; }
+    body.lab-open .toolbar,body:not(.lab-open) #lab { display:none; }
+    .found { font:700 16px var(--mono); margin-left:10px; color:var(--dim); }
+    .versions { font-size:18px; }
+    .versions b { font:700 18px var(--mono); color:var(--ink); }
+    .dock .k-sub { font-size:16px; }
+    .notice {
+      position:absolute; z-index:5; right:40px; top:82px;
+      display:flex; align-items:center; gap:18px; padding:0 22px;
+      height:96px; max-width:600px; text-align:left; font-size:23px; font-weight:700;
+      color:var(--oled-ink); background:#1b1d21; border:2px solid #414348;
+      border-radius:17px; box-shadow:0 10px 24px #0008;
+    }
+    .notice b { margin-left:12px; color:#ff763e; font-size:21px; }
+    .notice small { display:block; color:#b8bbc2; font:700 16px var(--mono); margin-top:5px; }
+    .notice i {
+      display:grid; place-items:center; width:42px; height:42px; border-radius:50%;
+      color:#111; background:var(--green);
+    }
+    .notice[data-a="showRelease"] i { background:var(--orange); }
+    #lab { max-width:1280px; margin:14px auto 0; color:var(--foreground,CanvasText); font:500 13px var(--font-sans,sans-serif); }
+    #lab button,#lab select { font-size:13px; font-family:inherit; font-weight:600; background:var(--secondary,#8882); color:inherit; border:1px solid var(--border,#8885); padding:9px 12px; border-radius:8px; cursor:pointer; min-height:36px; }
+    #lab button:hover { border-color:#ff642a; }
+    #lab button.sel { background:#ff591d; color:#181818; border-color:#ff591d; }
+    #lab .tools,#lab #groups,#lab #events,#extra { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px; }
+    #lab .tools span { flex:1; }
+    #ab { display:flex; }
+    #ab button:first-child { border-radius:8px 0 0 8px; }
+    #ab button:last-child { border-radius:0 8px 8px 0; }
+    #lab #groups { gap:4px; border-bottom:1px solid var(--border,#8885); margin:8px 0 12px; }
+    #lab #groups button { padding:9px 10px; border:none; border-bottom:3px solid transparent; border-radius:0; background:transparent; color:inherit; opacity:.65; }
+    #lab #groups button.sel { opacity:1; border-color:#ff591d; }
+    #lab #events button { font-weight:500; }
+    #lab #extra[hidden] { display:none; }
+    #lab select { min-width:0; max-width:100%; flex:1; }
+    #lab #faults { flex:2; }
+    #hint { font-size:13px; line-height:1.55; color:var(--muted-foreground,inherit); padding:2px 0 5px; }
   </style>
 </head>
 <body>
   <div id="study">
     <div id="glass"><div id="panel"></div></div>
     <div class="toolbar">
+      <button class="act" id="openLab">Notifications</button>
       <div class="grp" role="group" aria-label="Theme">
         <button data-a="theme:0" id="t-light" class="on">Bright</button>
         <button data-a="theme:1" id="t-dark">Dark</button>
@@ -947,6 +993,36 @@
       <button class="act" data-a="demodual">Dual print</button>
       <button class="act" data-a="finish">Finish print</button>
     </div>
+  </div>
+
+  <div id="lab">
+    <div class="tools">
+      <div id="ab">
+        <button id="now">Current</button>
+        <button id="new">Proposed</button>
+      </div>
+      <button id="theme">Dark</button>
+      <button id="sound">Sound off</button>
+      <span></span>
+      <button id="replay">↻ Replay</button>
+      <button id="reset">Reset</button>
+      <button id="exitLab">Exit</button>
+    </div>
+    <div id="groups"></div>
+    <div id="events"></div>
+    <div id="extra">
+      <select id="faults" aria-label="Controller fault"></select>
+      <select id="context" aria-label="Machine state">
+        <option>Idle</option>
+        <option>Printing</option>
+        <option>Paused</option>
+        <option>Busy</option>
+      </select>
+      <select id="block" aria-label="Restrictions">
+        <option>No restrictions</option>
+      </select>
+    </div>
+    <div id="hint"></div>
   </div>
 
   <script>
@@ -1025,7 +1101,7 @@
       network: 0, scanning: false,
       lightLevel: 5, soundMode: 2, soundVolume: 4, xy: 3, z: 2, speed: 2, jogMode: 0,
       remoteEnabled: false, keyVisible: false, apiKey: "",
-      update: null, panelVersion: "1.0.0", firmware: "V3.0.0", available: false, daily: false, checkDue: false,
+      startup: true, update: null, panelVersion: "1.0.0", firmware: "V3.0.0", available: false, daily: false, checkDue: false,
       camera: true,
       camFull: false,
       camRotate: 0,
@@ -1061,7 +1137,7 @@
       s.batchSel = [];
       s.page = 4;
       s.setCat = 5;
-      s.update = {screen:"menu", target:release.controller};
+      s.update = proposed ? null : { screen: "menu", target: release.controller };
     }
 
     function later(fn, ms = 1400) {
@@ -1159,6 +1235,32 @@
       </svg>`;
     }
 
+    // Remove only the overlay so file gestures and print holds keep their targets.
+    function clearToast() {
+      clearTimeout(expiry);
+      s.notify = false;
+      panel.querySelector(".notice")?.remove();
+    }
+
+    panel.addEventListener("pointerdown", event => {
+      if (s.notify && !event.target.closest(".notice")) clearToast();
+    });
+
+    function notificationToast() {
+      if (!s.notify || s.modal || s.osk || s.camFull) return "";
+      const action = s.available ? "showRelease" : "clearToast";
+      return `<button class="notice" data-a="${action}">
+        <i><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="${s.available ? "M12 20V4m-7 7 7-7 7 7" : "M4 12l5 5L20 6"}"/>
+        </svg></i>
+        <span>${s.available ? "Updates available" : escapeHtml(s.toast)}
+          <small>${s.available ? `Panel ${release.panel} · Controller ${release.controller}` : escapeHtml(s.detail)}</small>
+        </span>
+        ${s.available ? "<b>Review ›</b>" : ""}
+      </button>`;
+    }
+
     function dock() {
       const items = [
         ["Files", "#ff5519"],
@@ -1167,9 +1269,11 @@
         ["Calibrate", "#14b876"],
         ["Settings", "#f4f4f0"],
       ];
-      return `<nav class="dock" aria-label="Modes">${items
+      return `${notificationToast()}<nav class="dock" aria-label="Modes">${items
         .map(([label, dotColor], i) => {
           const on = s.page === i;
+          if (proposed && i === 4 && s.available) return key("page:4",
+            '<div><div class="k-title">Settings</div><div class="k-sub">Update available</div></div><i class="dot" style="background:#ff5519"></i>',"row-key "+(on?"pressed":""));
           return key(
             "page:" + i,
             `<span class="k-title">${label}</span><i class="dot" style="background:${on ? dotColor : "#8d8c84"}"></i>`,
@@ -1307,7 +1411,7 @@
     function jobView() {
       const m = f() || s.models[0];
       const paused = s.job === "Paused";
-      const done = s.job === "Complete" || s.job === "Stopped";
+      const done = s.job === "Complete" || ["Stopped","Failed"].includes(s.job);
       const total = (Number(m.time.match(/(\d+)h/)?.[1]) || 0) * 60 + Number(m.time.match(/(\d+)m/)[1]);
       const rem = Math.round(total * (1 - s.amt / 100));
       const elapsed = total - rem;
@@ -1321,7 +1425,7 @@
         const ok = s.job === "Complete";
         return `<div class="col fill">
           <section class="oled fill" style="gap:18px">
-            <div class="oled-top"><span style="color:${ok ? "#14b876" : "#ff5519"}">${ok ? "● PRINT COMPLETE" : "■ PRINT STOPPED"}</span><span>${escapeHtml(m.name)}</span></div>
+            <div class="oled-top"><span style="color:${ok ? "#14b876" : "#ff5519"}">${ok ? "● PRINT COMPLETE" : "■ PRINT "+s.job.toUpperCase()}</span><span>${escapeHtml(m.name)}</span></div>
             <div class="row fill" style="align-items:center;gap:32px">
               <div style="width:500px">${preview(m.art, 300)}</div>
               <div class="col fill" style="gap:14px">
@@ -1839,6 +1943,10 @@
       const res = CAM_RES[s.camRes];
       const night = s.lightLevel === 0;
       const orient = camOrientationLabel();
+      if (s.camProblem) return `<section class="oled cam-oled center" style="gap:12px">
+        <b class="mono" style="color:#ff5519">${s.camProblem}</b>
+        <span style="font-size:18px;color:#aaa">${s.cameraDetail || ""}</span>
+      </section>`;
       if (!s.camera) {
         return `<section class="oled cam-oled">
           <div class="oled-top"><span>USB CAMERA</span><span style="color:#8b909c">NOT CONNECTED</span></div>
@@ -1957,7 +2065,13 @@
         later(next, 1100);
       };
       switch (action) {
-        case "back": s.update = null; break;
+        case "back":
+          s.update = null;
+          if (proposed && s.available) {
+            s.available = s.panelVersion !== release.panel || s.firmware !== release.controller;
+            if (!s.available) s.result = "Up to date · Checked just now";
+          }
+          break;
         case "daily":
           s.daily = !s.daily;
           s.checkDue = s.daily;
@@ -2007,6 +2121,58 @@
       }
     }
 
+
+    function systemUpdates() {
+      if (!proposed)
+        return (
+          setting(
+            "Software updates",
+            s.available ? "Update available · Review before installing" : "Artifex Panel and controller firmware",
+            key("review", "Updates", "center-key orange", false, "height:58px;width:220px;font-size:19px")
+          ) +
+          setting("Panel build", "Artifex Panel · TE Field · GLES 3", `<strong>v${s.panelVersion}</strong>`) +
+          setting("Controller firmware", "Online", `<b class="mono" style="color:var(--green)">${s.firmware}</b>`)
+        );
+
+      const app = s.panelVersion !== release.panel,
+        ctrl = s.firmware !== release.controller;
+      const available = s.available && (app || ctrl);
+      const expanded = s.expanded && available;
+      const button = (act, label, lit = false) =>
+        key(act, label, "center-key " + (lit ? "orange" : ""), false, "width:210px;height:62px;font-size:20px");
+      let html = setting(
+        "Software updates" +
+          (available ? ' <span class="found">' + (app && ctrl ? "2 available" : "1 available") + "</span>" : ""),
+        `<span class="versions">Panel <b>${s.panelVersion}</b>　 ·　 Controller <b>${s.firmware}</b></span>` +
+          (s.result && !available && !s.scanning ? "　" + s.result : ""),
+        button(
+          expanded ? "fold" : available ? "expand" : "checkRelease",
+          expanded ? "Close" : available ? "Review" : s.scanning ? "Checking…" : "Check now",
+          available && !expanded
+        )
+      );
+      if (expanded) {
+        const line = (id, name, from, to, change) =>
+          `<button data-a="${id}" class="upgrade"><span class="tick">${s[id] ? "✓" : ""}</span><div>${name}<small>${change}</small></div><b>${from} → ${to}</b></button>`;
+        const both = s.pickApp && s.pickCtrl;
+        html +=
+          '<div class="oled choices">' +
+          (app ? line("pickApp", "Artifex Panel", s.panelVersion, release.panel, "New file browser and 3D bed mesh") : "") +
+          (ctrl ? line("pickCtrl", "Controller", s.firmware, release.controller, "Improved fault reporting") : "") +
+          '<div class="foot"><div>' +
+          (s.pickApp ? "Panel will restart. " : "") +
+          (both ? "Confirm firmware after restart." : s.pickCtrl ? "Confirm firmware before writing." : "") +
+          "</div>" +
+          (s.pickApp || s.pickCtrl
+            ? button("proceed", both ? "Install both" : s.pickApp ? "Install Panel" : "Continue", true)
+            : "Select an update") +
+          "</div></div>";
+      }
+      return (
+        html +
+        setting("Check on startup", "Notify me when an update is available.", switchPill(s.startup), "toggle:startup")
+      );
+    }
     function settingsView() {
       const cats = [
         ["General", "orange", escapeHtml(s.machineName)],
@@ -2063,12 +2229,9 @@
           break;
         }
         case 5:
-          rows = setting("Startup video", "Play the Snapmaker animation and sound on the next boot.",
+          rows = setting("Startup video", "Play animation and sound on startup.",
             switchPill(s.startupVideo), "toggle:startupVideo")
-            + setting("Software updates", s.available ? "Update available · Review before installing" : "Artifex Panel and controller firmware",
-              key("review", "Updates", "center-key orange", false, "height:58px;width:220px;font-size:19px"))
-            + setting("Panel build", "Artifex Panel · TE Field · GLES 3", `<strong>v${s.panelVersion}</strong>`)
-            + setting("Controller firmware", "Online", `<b class="mono" style="color:var(--green)">${s.firmware}</b>`);
+            + systemUpdates();
           break;
         case 6:
           rows = setting("Moonraker", "Allow printing over HTTP on trusted networks only",
@@ -2100,6 +2263,7 @@
     function wifiView() {
       let html = setting("Wi-Fi", s.wifiEnabled ? "Wireless network" : "Wireless radio off",
         switchPill(s.wifiEnabled), "radio");
+      if (s.netError) html += '<b style="font-size:18px;color:var(--red)">Wi-Fi scan failed</b>';
       if (!s.wifiEnabled) return html;
       const connected = WIFIS.find(([name]) => name === s.wifi);
       html += `<div class="spread"><b class="mono" style="font-size:16px;color:var(--dim)">NETWORKS</b>
@@ -2205,7 +2369,7 @@
       </div>`;
     }
 
-    /* ==================== MODALS (Tap Outside to Dismiss — Zero Cancel/Done Clutter) ==================== */
+    /* ==================== MODALS ==================== */
     function camTuneRows() {
       return setting("Brightness", `UVC brightness (${CAM_BRIGHT[s.camBright] >= 0 ? "+" : ""}${CAM_BRIGHT[s.camBright]})`,
           selector("camBright", ["-32", "-16", "0", "+16", "+32"]))
@@ -2281,13 +2445,7 @@
           ${key("close", `<span class="k-title">Decline</span>`, "center-key fill")}
           ${key("close", `<span class="k-title">Approve</span>`, "center-key green fill")}
         </div></div></div>`;
-      if (s.modal === "fault") return `<div class="scrim"><div class="dialog" style="width:640px">
-        <section class="oled" style="gap:12px;height:200px">
-          <div class="oled-top"><span style="color:#ff5519">PANEL MESSAGE</span></div>
-          <div style="font-size:24px;font-weight:600;color:#f4f4f0">Left nozzle heating fault</div>
-        </section>
-        ${holdKey("close", "HOLD", "Restart controller", "orange compact-hold", "height:96px")}
-        <div style="color:var(--dim);font-size:17px;font-weight:600">Tap outside to dismiss</div></div></div>`;
+      if (s.modal === "fault") return alertView();
       if (s.modal === "temperature") {
         const i = s.edit;
         const bed = i === 2;
@@ -2550,13 +2708,17 @@
       const oldTab = panel.dataset.tab;
       const tab = s.page === 4 && !s.sleep && !s.job ? String(s.setCat) : "";
       panel.dataset.tab = tab;
-      const body = s.update ? updateView() : s.sleep ? standbyView() : s.job
+      const body = s.lost ? `<section class="oled center fill" style="gap:22px">
+        <b style="font-size:38px">Printer disconnected</b>
+        <div style="font-size:22px;color:#999">Check the printer before restarting the panel. Controls and live readings are unavailable.</div>
+      </section>` : s.update ? updateView() : s.sleep ? standbyView() : s.job
         ? jobView()
         : [filesView, filamentView, moveView, calibrateView, settingsView][s.page]();
-      panel.innerHTML = s.update || s.sleep ? body : body + (!s.job && !s.mode ? dock() : "") + dialogView();
+      panel.innerHTML = s.lost || s.update || s.sleep ? body : body + (!s.job && !s.mode ? dock() : "") + dialogView();
       const slide = { duration:220, easing:"cubic-bezier(.22,1,.36,1)" };
       if (!wasKeyboard) panel.querySelector(".osk-deck")?.animate([{ transform:"translateY(480px)" }, {}], slide);
-      if (!wasDialog) panel.querySelector(".dialog")?.animate([{ transform:"translateY(760px)" }, {}], slide);
+
+      if (!wasDialog && !document.body.classList.contains("lab-open")) panel.querySelector(".dialog")?.animate([{ transform:"translateY(760px)" }, {}], slide);
       if (!wasTuneSheet) panel.querySelector(".cam-tune-sheet")?.animate([{ transform:"translateY(380px)" }, {}], slide);
       const categories = panel.querySelector(".cat-scroll");
       if (categories) {
@@ -2660,7 +2822,8 @@
     }
 
     function fireHold(action) {
-      if (action === "start") { clearTimeout(timer); begin(false); }
+      if (action === "resolve") { s.modal = ""; s.msg = ""; }
+      else if (action === "start") { clearTimeout(timer); begin(false); }
       else if (action === "zcal") { s.fromLeveling = false; beginZ(); }
       else if (action === "standby" && cool()) sleep();
       else if (action === "rotateKey") rotateKey();
@@ -2770,6 +2933,8 @@
       switch (k) {
         case "theme": s.dark = n === 1; break;
         case "reset": {
+          clearTimeout(expiry);
+          audio?.pause();
           clearTimeout(standbyTimer);
           clearTimeout(scanTimer);
           clearTimeout(keyTimer);
@@ -2781,7 +2946,22 @@
           s.dark = keepDark;
           break;
         }
-        case "page": s.tool = s.active; s.page = n; s.batchMode = false; s.batchSel = []; break;
+        case "clearToast": return clearToast();
+        case "showRelease":
+          openUpdates();
+          s.notify = false;
+          s.expanded = true;
+          s.pickApp = s.panelVersion !== release.panel;
+          s.pickCtrl = s.firmware !== release.controller;
+          break;
+        case "page":
+          s.notify = false;
+          if (proposed && n === 4 && s.available) s.setCat = 5;
+          s.tool = s.active;
+          s.page = n;
+          s.batchMode = false;
+          s.batchSel = [];
+          break;
         case "setcat": s.setCat = n; break;
         case "source": s.path = n ? "USB" : "Local"; selectFile(dirFiles()[0] ?? null); break;
         case "folder": s.path += "/" + v; selectFile(dirFiles()[0] ?? null); break;
@@ -2900,7 +3080,41 @@
         case "connect": connect(); break;
         case "password": password(); break;
         case "reveal": s.osk.secret = !s.osk.secret; break;
-        case "review": case "updatesDemo": openUpdates(); break;
+        case "checkRelease":
+          if (s.scanning) break;
+          s.scanning = true;
+          s.result = "Checking GitHub…";
+          scanTimer = setTimeout(() => {
+            s.scanning = false;
+            s.available =
+              s.wifiEnabled && !!s.wifi && (s.panelVersion !== release.panel || s.firmware !== release.controller);
+            s.result = s.wifiEnabled && s.wifi ? "Up to date · Checked just now" : "Wi-Fi disconnected";
+            if (s.available) click("expand");
+            else render();
+          }, 800);
+          break;
+        case "expand":
+          s.expanded = true;
+          s.pickApp = s.panelVersion !== release.panel;
+          s.pickCtrl = s.firmware !== release.controller;
+          break;
+        case "fold":
+          s.expanded = false;
+          break;
+        case "pickApp":
+        case "pickCtrl":
+          s[a] = !s[a];
+          break;
+        case "proceed":
+          s.expanded = false;
+          s.result = "";
+          s.update = { target: release.controller };
+          updateAction(s.pickApp ? (s.pickCtrl ? "both" : "app") : "controller");
+          break;
+        case "review":
+        case "updatesDemo":
+          openUpdates();
+          break;
         case "update": updateAction(v); break;
         case "showKey":
           s.keyVisible = !s.keyVisible;
@@ -3065,9 +3279,507 @@
       }
     });
 
-    if (location.hash === "#updates") openUpdates();
-    if (location.hash === "#mesh") { s.page = 3; s.grid = 2; s.saved = {grid:2,temp:70}; s.mode = "Saved mesh"; }
-    render();
+    // Named controller faults and restrictions from src/faults.rs.
+    const titles = [
+        "Toolhead not detected",
+        "Machine model unknown",
+        "Controller overheated",
+        "Controller settings missing",
+        "Homing failed",
+        "Toolhead change detected",
+        "System power fault",
+        "Motion power fault",
+        "Power loss reported",
+        "Input shaping error",
+        "Linear module disconnected",
+        "No linear module detected",
+        "X axis not detected",
+        "Y axis not detected",
+        "Z axis not detected",
+        "Z axis reached lowest limit",
+        "Spindle stalled",
+        "Toolhead plugged into wrong socket",
+        "Toolhead disconnected",
+        "CNC motor protection triggered",
+        "CNC motor overcurrent",
+        "CNC driver board overheated",
+        "Spindle overheated",
+        "Abnormal spindle voltage",
+        "Rotary module plugged into wrong socket",
+        "Toolhead orientation sensor fault",
+        "Laser emitter overheated",
+        "Toolhead tilted",
+        "Laser emitter fault",
+        "Laser cooling fault",
+        "Visible flames detected",
+        "Laser emitter temperature too low",
+        "Laser control board overheated",
+        "Enclosure not detected",
+        "Left nozzle heating fault",
+        "Right nozzle heating fault",
+        "Left nozzle temperature control fault",
+        "Right nozzle temperature control fault",
+        "Left nozzle temperature too low (MINTEMP)",
+        "Right nozzle temperature too low (MINTEMP)",
+        "Left nozzle overheated (MAXTEMP)",
+        "Right nozzle overheated (MAXTEMP)",
+        "Hotend fault",
+        "Filament runout",
+        "Calibration sensor triggered unexpectedly",
+        "Calibration failed",
+        "Right extruder failed to home",
+        "Toolhead communication fault",
+        "Extruder remains pushed up",
+        "Bed heating fault",
+        "Bed temperature control fault",
+        "Bed temperature too low",
+        "Bed overheated",
+        "Toolhead and platform mismatch",
+        "Heated bed not detected",
+        "Bed self-test failed",
+        "Filament dryer overheated",
+        "Dryer heating paused",
+        "Filament dryer disconnected",
+        "Enclosure disconnected",
+        "Air purifier disconnected"
+      ],
+      bans = [
+        "Motion power",
+        "Toolhead power",
+        "Motor power",
+        "Accessory power",
+        "Bed power",
+        "Touchscreen power",
+        "Movement",
+        "Job execution",
+        "Hot end heating",
+        "Bed heating",
+        "Laser output",
+        "Spindle operation",
+        "Homing"
+      ];
+    // Playground controls are outside the simulated touchscreen.
+    const el = (id) => document.getElementById(id);
+    let proposed = false,
+      audible = false,
+      group = "Floating",
+      picked = "Slicer upload",
+      expiry,
+      audio;
+    const scenarios = {
+      Floating: ["Slicer upload", "Remote action", "Update available"],
+      Machine: [
+        "Controller fault",
+        "Runout during print",
+        "Saved recovery",
+        "Multiple faults",
+        "Restriction only",
+        "Inventory failed",
+        "Unknown fault",
+        "Printer disconnected",
+        "Connection closed",
+        "Firmware mismatch",
+        "Action unconfirmed"
+      ],
+      Panel: [
+        "Invalid filename",
+        "Storage offline",
+        "Settings failed",
+        "Key generation failed",
+        "Remote unavailable",
+        "File operation failed",
+        "Panel error during print"
+      ],
+      Printing: [
+        "Started",
+        "Paused",
+        "Resumed",
+        "Complete",
+        "Stopped",
+        "Failed",
+        "Standby armed",
+        "Cooling down",
+        "Standby countdown",
+        "Idle timeout",
+        "Sleeping",
+        "Mesh ready",
+        "Z calibration ready"
+      ],
+      Devices: [
+        "Pair request",
+        "Pair expiry",
+        "Slicer upload",
+        "Remote action",
+        "Wi-Fi joining",
+        "Wrong password",
+        "Scan failed",
+        "Camera missing",
+        "Camera starting",
+        "Camera error"
+      ],
+      Updates: [
+        "Update available",
+        "USB missing",
+        "Offline",
+        "Up to date",
+        "Release found",
+        "Verify package",
+        "Confirm firmware",
+        "Writing",
+        "Interrupted",
+        "Recovery",
+        "Installed",
+        "Panel interrupted",
+        "Heaters on",
+        "Invalid signature"
+      ]
+    };
+    const msgs = {
+      "Invalid filename": "Invalid filename.",
+      "Storage offline": "Storage writer stopped.",
+      "Settings failed": "Settings not saved: No space left on device",
+      "Key generation failed": "Unable to generate a secure API key",
+      "Remote unavailable": "Remote access unavailable: Address already in use",
+      "File operation failed": "Could not rename file. File already exists.",
+      "Panel error during print": "Storage writer stopped.",
+      "Connection closed": "Connection closed. Restart the panel to reconnect.",
+      "Firmware mismatch":
+        "The controller did not confirm a clear, versioned fault report. Check for faults and install matching Artifex controller firmware before using machine controls."
+    };
+    function alertView() {
+      const stop = !!s.job,
+        action = stop ? "Stop print" : s.recover ? "Discard saved recovery" : s.controller ? "Restart controller" : "";
+      const hold = action ? holdKey(stop ? "stop" : "resolve", "HOLD", action,
+        (stop ? "stop-key" : "orange") + " compact-hold fill", "height:96px", "", s.busyFault) : "";
+      return `<div class="scrim"><div class="dialog" style="width:640px" role="alertdialog">
+        <section class="oled" style="min-height:210px;gap:14px">
+          <div class="oled-top"><span style="color:#ff5519">PANEL MESSAGE</span></div>
+          <div style="font-size:20px;line-height:1.28;font-weight:600;overflow-wrap:anywhere">${escapeHtml(s.msg)}</div>
+        </section>
+        ${hold}
+      </div></div>`;
+    }
+
+    function cue(id) {
+      if (!audible || !id) return;
+      audio = new Audio(`../res/raw/snd_${id}.wav`);
+      audio.volume = 0.45;
+      audio.play().catch(error => {
+        if (error.name !== "AbortError") el("hint").textContent = "Audio playback unavailable in this viewer.";
+      });
+    }
+    function buttons(id, items, sel, fn) {
+      el(id).replaceChildren(
+        ...items.map((name) => {
+          const b = document.createElement("button");
+          b.textContent = name;
+          b.className = name === sel ? "sel" : "";
+          b.onclick = () => fn(name);
+          return b;
+        })
+      );
+    }
+    function controls() {
+      buttons("groups", Object.keys(scenarios), group, (name) => {
+        group = name;
+        showScenario(scenarios[group][0]);
+      });
+      buttons("events", scenarios[group], picked, showScenario);
+      el("extra").hidden = picked !== "Controller fault";
+      for (const id of ["new", "now"]) el(id).className = (id === "new") === proposed ? "sel" : "";
+      el("theme").textContent = s.dark ? "Bright" : "Dark";
+      el("sound").textContent = audible ? "Sound on" : "Sound off";
+    }
+    function showScenario(event) {
+      click("reset");
+      s.usb = true;
+      s.page = 0;
+      picked = event;
+      controls();
+      let sound = "",
+        desc = "",
+        timerSec = 0;
+      const job = () => {
+        selectFile(0);
+        begin(true);
+      };
+      const settings = (i) => {
+        s.page = 4;
+        s.setCat = i;
+      };
+      const showMessage = (msg, controller = true) => {
+        s.controller = controller;
+        s.msg = msg;
+        s.modal = "fault";
+        sound = "fault";
+        desc = "Available hold actions depend on machine state.";
+      };
+      const update = (screen, message) => {
+        settings(5);
+        s.update = { screen, message, source: "GITHUB", target: release.controller };
+        desc = "Dedicated software update screen.";
+      };
+      const toast = (name, detail) => {
+        s.notify = true;
+        s.toast = name;
+        s.detail = detail;
+        timerSec = 7;
+      };
+      if (msgs[event]) {
+        if (event === "Panel error during print") job();
+        showMessage(msgs[event], false);
+      } else if (group === "Printing" && event) {
+        if (event === "Idle timeout") countdown("idle");
+        else if (event === "Sleeping") sleep();
+        else if (event.includes("ready")) {
+          s.page = 3;
+          s.mode = event === "Mesh ready" ? "Level complete" : "Auto complete";
+          s.grid = 2;
+          s.cal = 2;
+          sound = "calibration_done";
+        } else {
+          job();
+          if (event === "Standby armed") s.armed = true;
+          if (["Complete", "Stopped", "Failed", "Cooling down", "Standby countdown"].includes(event)) {
+            s.job = ["Stopped", "Failed"].includes(event) ? event : "Complete";
+            s.targets = [0, 0, 0];
+            if (s.job === "Complete") s.amt = 100;
+            if (event === "Cooling down") {
+              s.armed = true;
+              s.sleep = "cooling";
+              later(() => {
+                s.actual = [30, 30, 37];
+                countdown("finished");
+              }, 5000);
+            }
+            if (event === "Standby countdown") {
+              s.actual = [30, 30, 37];
+              countdown("finished");
+            }
+          }
+          if (event === "Paused") s.job = "Paused";
+          if (event === "Started") s.amt = 0;
+          sound = {
+            Started: "print_start",
+            Paused: "print_paused",
+            Complete: "print_complete",
+            Stopped: "print_stopped",
+            Failed: "fault"
+          }[event];
+        }
+        desc = "The active screen carries the status. No extra dialog is needed.";
+      } else
+        switch (event) {
+          case "Controller fault":
+            if (["Printing", "Paused"].includes(el("context").value)) {
+              job();
+              s.job = el("context").value;
+            }
+            s.busyFault = el("context").value === "Busy";
+            showMessage(el("faults").value + (el("block").selectedIndex ? " (blocked: " + el("block").value + ")" : ""));
+            break;
+          case "Runout during print":
+            job();
+            s.job = "Paused";
+            showMessage("Filament runout");
+            break;
+          case "Saved recovery":
+            s.recover = true;
+            showMessage("Resolve saved recovery first");
+            break;
+          case "Restriction only":
+            showMessage("Controller restriction active: Movement, Job execution");
+            break;
+          case "Inventory failed":
+            showMessage("Unverified controller fault inventory");
+            break;
+          case "Multiple faults":
+            showMessage("Left nozzle heating fault · Bed heating fault (blocked: Hot end heating, Bed heating)");
+            break;
+          case "Unknown fault":
+            showMessage("Controller fault (module 947, code 31)");
+            break;
+          case "Action unconfirmed":
+            job();
+            showMessage("Print action unconfirmed. Check machine or stop");
+            break;
+          case "Printer disconnected":
+            s.lost = true;
+            desc = "Full-screen state when a connection drops during a job.";
+            break;
+          case "Pair request":
+          case "Pair expiry":
+            click("pairDemo");
+            if (event === "Pair expiry") s.pairSeconds = 4;
+            sound = "pair_request";
+            desc = "A time-limited approval request. The dialog closes on expiry.";
+            break;
+          case "Slicer upload":
+          case "Remote action": {
+            const upload = event === "Slicer upload";
+            sound = upload ? "slicer_upload" : "remote_action";
+            if (upload) {
+              s.models[0].name = "Helix vase · Rev B";
+              selectFile(0);
+            } else s.lightLevel = 5;
+            if (proposed)
+              toast(
+                upload ? "File received" : "Remote command received",
+                upload ? `${s.models[0].name}   /   OrcaSlicer` : "Workshop browser   /   Light on"
+              );
+            desc = proposed
+              ? "Brief confirmation with the event source."
+              : "Sound cue and the resulting state change only. Enable sound and replay.";
+            break;
+          }
+          case "Wi-Fi joining":
+          case "Wrong password":
+          case "Scan failed":
+            settings(1);
+            s.wifi = "";
+            s.network = 1;
+            if (event === "Scan failed") s.netError = true;
+            else if (event === "Wrong password") s.modal = "failed";
+            else connect(false);
+            desc = "Wi-Fi feedback appears within network settings.";
+            break;
+          case "Camera missing":
+          case "Camera starting":
+          case "Camera error":
+            settings(3);
+            s.camera = event !== "Camera missing";
+            if (s.camera) {
+              s.camProblem = event === "Camera starting" ? "STARTING CAMERA…" : "CAMERA ERROR";
+              if (event === "Camera error") s.cameraDetail = "Unable to open USB camera";
+            }
+            desc = "The camera preview carries the status.";
+            break;
+          case "Update available":
+            s.available = true;
+            if (proposed) {
+              s.notify = true;
+              timerSec = 14;
+            } else settings(5);
+            desc = proposed
+              ? "Startup toast with a persistent Settings indicator."
+              : "Only the System category and software update row indicate a new release.";
+            break;
+          case "Release found":
+            if (proposed) {
+              s.available = true;
+              click("showRelease");
+              desc = "Inline review in System settings.";
+            } else update("offer");
+            break;
+          case "Verify package":
+            update("offer");
+            updateAction("both");
+            break;
+          case "Confirm firmware":
+            update("review");
+            break;
+          case "Writing":
+            update("review");
+            updateAction("write");
+            break;
+          case "Interrupted":
+            update("retry", "Controller connection interrupted. Check the connection and try again.");
+            break;
+          case "Recovery":
+            update("recovery");
+            break;
+          case "Up to date":
+            s.panelVersion = release.panel;
+            s.firmware = release.controller;
+            if (proposed) {
+              settings(5);
+              s.result = "Up to date";
+            } else update("offer");
+            break;
+          case "Panel interrupted":
+            update("report", "Panel installation failed or was interrupted. Check for updates again.");
+            break;
+          case "Installed":
+            s.panelVersion = release.panel;
+            s.firmware = release.controller;
+            update("report", "Transfer complete · Controller reports V3.1.0 · Sent 91f3dbe020");
+            break;
+          case "USB missing":
+            s.usb = false;
+            update("report", "No manifest.json found at the USB root or in Update/.");
+            break;
+          case "Offline":
+            s.wifi = "";
+            update("report", "Wi-Fi disconnected");
+            break;
+          case "Heaters on":
+            s.targets = [210, 0, 60];
+            update("report", "Turn off both nozzles and the bed first");
+            break;
+          case "Invalid signature":
+            update("report", "Release signature verification failed.");
+            break;
+          default:
+            desc = "Reset to idle with USB connected. Pick an event or replay the last one.";
+        }
+      if (timerSec) expiry = setTimeout(clearToast, timerSec * 1000);
+      el("hint").textContent = desc + (sound ? "   ·   ♪ " + sound.replaceAll("_", " ") : "");
+      if (event) last = event;
+      render();
+      cue(sound);
+    }
+    let last = picked;
+    for (const t of titles) el("faults").add(new Option(t, t));
+    el("faults").value = "Left nozzle heating fault";
+    for (const b of bans) el("block").add(new Option(b, b));
+    for (const id of ["faults", "context", "block"]) el(id).onchange = () => showScenario("Controller fault");
+    el("now").onclick = () => {
+      proposed = false;
+      showScenario(last);
+    };
+    el("new").onclick = () => {
+      proposed = true;
+      showScenario(last);
+    };
+    el("reset").onclick = () => {
+      el("block").selectedIndex = el("context").selectedIndex = 0;
+      showScenario("");
+    };
+    el("replay").onclick = () => showScenario(last);
+    el("theme").onclick = () => {
+      s.dark = !s.dark;
+      controls();
+      render();
+    };
+    el("sound").onclick = () => {
+      audible = !audible;
+      audio?.pause();
+      controls();
+      if (audible) showScenario(last);
+    };
+    function toggleLab(open) {
+      document.body.classList.toggle("lab-open", open);
+      if (open) {
+        proposed = true;
+        showScenario(last);
+      } else {
+        proposed = false;
+        click("reset");
+      }
+    }
+    el("openLab").onclick = () => toggleLab(true);
+    el("exitLab").onclick = () => toggleLab(false);
+    if (location.hash === "#notifications") toggleLab(true);
+    else {
+      if (location.hash === "#updates") openUpdates();
+      if (location.hash === "#mesh") {
+        s.page = 3;
+        s.grid = 2;
+        s.saved = { grid: 2, temp: 70 };
+        s.mode = "Saved mesh";
+      }
+      render();
+    }
   </script>
 </body>
 </html>
