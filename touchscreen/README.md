@@ -1,4 +1,6 @@
-# Snapmaker Reloaded
+# Artifex touchscreen
+
+![Artifex](../branding/artifex.svg)
 
 Independent English-only Kotlin/Compose touchscreen application (**1.0.0 / versionCode 62**) for the Snapmaker Artisan A400. It covers FDM printing, local/USB file management, Luban and Snapmaker Orca remote integration, idle controls, calibration (auto/manual bed, dual-nozzle Z, XY), hotend/module replacement, emergency-stop recovery, firmware bundle inspection, and CNC/laser/rotary/camera workflows.
 
@@ -96,7 +98,7 @@ adb -s "$serial" shell dumpsys package dev.snapmaker.reloaded | grep 'status='
 adb -s "$serial" shell pidof com.snapmaker.fabscreena400
 ```
 
-Look for `arm: [status=speed-profile] [reason=install-dm]` immediately after installation. The stock app should have no PID. Verify Reloaded is connected and idle in Overview.
+Look for `arm: [status=speed-profile] [reason=install-dm]` immediately after installation. The stock app should have no PID. Verify Artifex is connected and idle in Overview.
 
 ### Restore the stock app
 
@@ -116,7 +118,7 @@ adb -s "$serial" shell am start -n com.snapmaker.fabscreena400/com.snapmaker.fab
 
 ## Simulator & Synthetic Flash Checkpoint (v8)
 
-`Snapmaker Reloaded Simulator` (`dev.snapmaker.reloaded.simulator`) exercises the full SACP codec, `JobSession`, and `ControllerSession` over synthetic `ByteTransport` peers (`Scenario` profiles for dashboard; `JobScenario` profiles `NORMAL`, `REJECT_START`, `MISSING_COMPLETION`, `DROP_LINK_ON_START`, `EARLY_COMPLETION`, `REPEATED_BATCH`, `NOTIFICATIONS`, etc. for `SimulatedJobController`). It models wire state/guards, not G-code kinematics or thermal physics; `advance()`, `repeatLastBatch()`, and `powerLoss()` are explicit. USB fixtures read `files/usb`.
+`Artifex Simulator` (`dev.snapmaker.reloaded.simulator`) exercises the full SACP codec, `JobSession`, and `ControllerSession` over synthetic `ByteTransport` peers (`Scenario` profiles for dashboard; `JobScenario` profiles `NORMAL`, `REJECT_START`, `MISSING_COMPLETION`, `DROP_LINK_ON_START`, `EARLY_COMPLETION`, `REPEATED_BATCH`, `NOTIFICATIONS`, etc. for `SimulatedJobController`). It models wire state/guards, not G-code kinematics or thermal physics; `advance()`, `repeatLastBatch()`, and `powerLoss()` are explicit. USB fixtures read `files/usb`.
 
 `SimulatedRecoveryStore` persists synthetic flash state in format **`ARTISAN-SIMULATED-RECOVERY-8`** (no migration). To discard an incompatible simulator checkpoint without erasing `files/jobs` or app journals, stop the simulator app and delete only:
 

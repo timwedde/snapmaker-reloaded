@@ -359,7 +359,7 @@ public final class LaunchActivity extends Activity {
     }
 
     private boolean controllerInUse() {
-        // Reloaded claims the UART with TIOCEXCL. Stock may not use exclusive mode.
+        // Artifex claims the UART with TIOCEXCL. Stock may not use exclusive mode.
         ActivityManager manager = getSystemService(ActivityManager.class);
         var processes = manager.getRunningAppProcesses();
         if (processes != null) {

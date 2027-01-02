@@ -563,7 +563,7 @@
       <div class="setting-row">
         <div class="meta">
           <strong>Panel build</strong>
-          <span class="sub">Artisan Panel · TE Field · GLES 3</span>
+          <span class="sub">Artifex Panel · TE Field · GLES 3</span>
         </div>
         <span class="mono-val">v1.0.0</span>
       </div>

@@ -40,7 +40,7 @@
   let pairTimer: ReturnType<typeof setInterval> | undefined
   let panel = $state.raw<Panel>()
   let status = $state.raw<Status>()
-  let name = $state('Artisan Panel')
+  let name = $state('Artifex Panel')
   let restoring = $state(true)
   let pending = $state(false)
   let connected = $state(false)
@@ -79,7 +79,7 @@
     panel = undefined
     restoring = connected = pending = false
     status = undefined
-    name = 'Artisan Panel'
+    name = 'Artifex Panel'
     tab = 'Files'
     key = ''
     message = reason
@@ -112,7 +112,7 @@
     try {
       const info = await client.request<{hostname:string}>('/printer/info')
       if (panel !== client) return
-      name = info.hostname || 'Artisan Panel'
+      name = info.hostname || 'Artifex Panel'
       client.subscribe(next => {
         if (panel !== client) return
         if (pending) {
@@ -239,7 +239,9 @@
   })
 </script>
 
-<svelte:head><title>{restoring ? 'Artisan Panel' : displayMachineName + (connected ? ' · '+tabLabel(tab) : ' · Connect')}</title></svelte:head>
+<svelte:head>
+  <title>{restoring ? 'Artifex Panel' : (connected ? displayMachineName + ' · ' + tabLabel(tab) + ' · Artifex' : 'Artifex Panel · Connect')}</title>
+</svelte:head>
 
 {#if panel && status}
   <header class="row spread">
@@ -304,7 +306,7 @@
       <div class="screen pairing">
         <div class="stack">
           <img src="/favicon.svg" width="36" height="36" alt=""/>
-          <strong>Artisan<br/>Panel</strong>
+          <strong>artifex<br/>panel</strong>
           <span class="label">Remote access</span>
         </div>
         <Printer/>

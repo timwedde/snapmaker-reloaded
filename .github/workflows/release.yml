@@ -168,6 +168,6 @@ jobs:
             gh release upload "$tag" "${assets[@]}" --clobber
             gh release edit "$tag" --notes-file release-notes.md --draft=false --latest
           else
-            gh release create "$tag" --verify-tag --latest --title "Snapmaker Reloaded ${tag#v}" \
+            gh release create "$tag" --verify-tag --latest --title "Artifex ${tag#v}" \
               --notes-file release-notes.md "${assets[@]}"
           fi

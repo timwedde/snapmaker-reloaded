@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="452" viewBox="0 0 720 226">
+  <title>Artifex — Snapmaker Artisan A400</title>
+  <desc>A wide machine control panel with print, CNC and laser toolheads.</desc>
+  <defs>
+    <linearGradient id="metal" x2="0.8" y2="1">
+      <stop stop-color="#dfded8"/><stop offset="1" stop-color="#d5d4ce"/>
+    </linearGradient>
+    <pattern id="vents" width="7" height="7" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3.6" r="1.25" fill="#fff"/><circle cx="3" cy="3" r="1.25" fill="#575750"/>
+    </pattern>
+    <g id="bolt">
+      <circle r="5" fill="#bfbdb4" stroke="#f4f3ee"/>
+      <path d="M-3 2.5 3-2.5" stroke="#626260" stroke-width="1.4"/>
+    </g>
+    <g id="key">
+      <rect y="4" width="108" height="41" rx="8" fill="#000" opacity=".12"/>
+      <rect y="2" width="108" height="41" rx="8" fill="#aaa99f"/>
+      <rect width="108" height="39" rx="8" fill="#f4f3ee" stroke="#fff"/>
+    </g>
+  </defs>
+  <rect width="720" height="226" rx="15" fill="#aaa99f"/>
+  <rect width="720" height="222" rx="15" fill="url(#metal)"/>
+  <use xlink:href="#bolt" x="17" y="17"/><use xlink:href="#bolt" x="703" y="17"/>
+  <use xlink:href="#bolt" x="17" y="206"/><use xlink:href="#bolt" x="703" y="206"/>
+  <rect x="31" y="26" width="658" height="118" rx="13" fill="#0b0c0e" stroke="#bdbbb2" stroke-width="3"/>
+  <g transform="translate(52 49) scale(1.1)">
+    <path fill="#ff5519" d="M5 53 23 11H41L59 53H46L32 19 18 53Z"/>
+    <path fill="#f6f4eb" d="M27 37H37L40 44 32 51 24 44Z"/>
+  </g>
+  <text x="131" y="108" font-family="Helvetica Neue,Arial,sans-serif" font-weight="bold" font-size="70" letter-spacing="-5" fill="#f5f4ed">artifex</text>
+  <path d="M491 45V124M578 45V124" stroke="#25272c"/>
+  <g fill="#f4f4f0">
+    <g transform="translate(447 85) scale(.87)" color="#ff631f">
+      <path d="M-15-39h30v14h-30zM-20-21h40v15h-40zM-11-3H11L3 6H-3Z"/>
+      <path d="M0 6v5h-25m0 6h50m-50 6h50" stroke="currentColor" fill="none" stroke-width="3"/>
+      <circle cy="36" r="3" fill="currentColor"/>
+    </g>
+    <g transform="translate(534 85) scale(.87)" color="#3295ff">
+      <path d="M-3-4V19l6-4V-4ZM-3 8l6-4M-25 12v11h50V12" stroke="currentColor" stroke-width="3" fill="none"/>
+      <path d="M-15-39h30v22l-6 7H-9l-6-7zM-8-7H8v6H-8z"/>
+      <circle cy="36" r="3" fill="currentColor"/>
+    </g>
+    <g transform="translate(621 85) scale(.87)" color="#19cf86">
+      <path d="M-21-39h42v22h-42zM-14-14h28l-5 8H-9z"/>
+      <path d="M0-3v20m-26 6h52M-15 9l8 6m14 0 9-6M-17 18h6m22 0h6" stroke="currentColor" stroke-width="3"/>
+      <circle cy="36" r="3" fill="currentColor"/>
+    </g>
+  </g>
+  <g font-family="Menlo,monospace" font-size="11" font-weight="bold" fill="#17181a">
+    <rect x="33" y="166" width="44" height="17" rx="3" fill="none" stroke="#17181a"/>
+    <text x="38" y="178">A–400</text>
+    <text x="88" y="178">snapmaker artisan</text>
+    <rect x="217" y="161" width="84" height="28" fill="url(#vents)"/>
+    <g transform="translate(431 155)" font-size="13" text-anchor="middle">
+      <rect y="3" width="79" height="41" rx="8" fill="#ac3408"/>
+      <rect width="79" height="40" rx="8" fill="#ff5519" stroke="#ff905f"/>
+      <use xlink:href="#key" transform="translate(89 0) scale(.73 1)"/>
+      <use xlink:href="#key" transform="translate(178 0) scale(.73 1)"/>
+      <text x="39" y="24">print</text><text x="128" y="24">cnc</text><text x="217" y="24">laser</text>
+    </g>
+  </g>
+</svg>

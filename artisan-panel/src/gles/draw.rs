@@ -1,4 +1,4 @@
-//! GLES 3 painter for Artisan Panel. Each surface owns a dedicated
+//! GLES 3 painter for Artifex Panel. Each surface owns a dedicated
 //! context, so bindings stay live and context teardown releases all GL objects.
 use super::programs::Programs;
 use crate::trees::Tree;

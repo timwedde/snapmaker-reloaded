@@ -1,15 +1,15 @@
-# Snapmaker Reloaded changelog
+# Artifex changelog
 
 ## Unreleased
 
-The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.0.0 for the Artisan A400.
+The first Artifex release pairs touchscreen 1.0.0 with controller V3.0.0 for the Artisan A400.
 
 ### Added
 
-- Give Artisan Panel a shared launcher icon, dashboard favicon, and matching artwork on the pairing screen and dashboard header.
-- Add tactile UI and machine notification sound design to Artisan Panel (preloaded via Android `SoundPool`) covering key taps, swipe ticks, toggles, hold locks, print milestones, calibration, slicer uploads, pairing prompts, remote actions, and faults, with persisted `Sounds` (`Off | Alerts | All`) and stepped `Sound volume` controls in Settings → General.
+- Give Artifex Panel a shared launcher icon, dashboard favicon, and matching artwork on the pairing screen and dashboard header.
+- Add tactile UI and machine notification sound design to Artifex Panel (preloaded via Android `SoundPool`) covering key taps, swipe ticks, toggles, hold locks, print milestones, calibration, slicer uploads, pairing prompts, remote actions, and faults, with persisted `Sounds` (`Off | Alerts | All`) and stepped `Sound volume` controls in Settings → General.
 - Add Approve-on-Screen pairing between the web dashboard and Rune touchscreen (replacing manual API key entry on the browser sign-in screen) plus one-click API key copy in Settings → Remote access for OrcaSlicer and Home Assistant.
-- Automatically detect and apply the local IANA timezone on startup and Wi-Fi network changes in Artisan Panel so print finish times match local time without manual setup.
+- Automatically detect and apply the local IANA timezone on startup and Wi-Fi network changes in Artifex Panel so print finish times match local time without manual setup.
 - Show the estimated local finish time (`Done HH:MM` or `Done Day HH:MM`) next to elapsed time on the Rune touchscreen’s active print screen.
 - Serve a rolling 5-minute server-side temperature history (`/server/temperature_store`) and interactive hover inspection on the web dashboard’s temperature chart.
 - Replicate the 2-column Rune Settings screen in the web dashboard (`General`, `Wi-Fi`, `Hardware`, `Standby`, `System`, `Remote access`) with independent per-browser Bright/Dark (OP-XY) appearance and remote controls for machine name, panel theme, jog speeds, standby settings, and startup video.
@@ -19,30 +19,30 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Inspect individual bed mesh heights on the dashboard by touch or keyboard, including dense grids on smaller screens.
 - Use the dashboard’s Machine tab to home and jog, manage nozzles, filament, heaters and lights, view the bed mesh, and adjust live Z and Auto standby during a print.
 - Review print outcomes, elapsed time and slicer estimates in dashboard history, and reprint unchanged local files.
-- Open the Artisan Panel dashboard in a browser or slicer to manage G-code files, monitor temperatures and progress, and start, pause, resume or stop prints.
+- Open the Artifex Panel dashboard in a browser or slicer to manage G-code files, monitor temperatures and progress, and start, pause, resume or stop prints.
 - Preview Orca thumbnails and rename or delete local G-code files remotely while keeping the active print file protected.
-- Discover Artisan Panel by machine name in slicers over mDNS while remote access is enabled.
-- Connect Snapmaker Orca or OrcaSlicer using **Octo/Klipper** to upload or start prints with the existing Artisan Panel address and API key.
+- Discover Artifex Panel by machine name in slicers over mDNS while remote access is enabled.
+- Connect Snapmaker Orca or OrcaSlicer using **Octo/Klipper** to upload or start prints with the existing Artifex Panel address and API key.
 - Show the desktop simulator’s active private LAN address in Remote access and accept Moonraker connections there when enabled.
-- Enable Moonraker access in Artisan Panel to upload, start, monitor and control prints over a trusted LAN. Remote starts choose the heated bed zone automatically.
-- Manage Wi-Fi from Artisan Panel, including scanning, connecting, viewing the current IP address and forgetting saved networks.
+- Enable Moonraker access in Artifex Panel to upload, start, monitor and control prints over a trusted LAN. Remote starts choose the heated bed zone automatically.
+- Manage Wi-Fi from Artifex Panel, including scanning, connecting, viewing the current IP address and forgetting saved networks.
 - Hold **Standby now** in Settings → Standby or choose an idle timeout of 5, 15, 30 or 60 minutes. Idle standby is off by default.
 - Set Auto standby defaults for new prints and choose a countdown from 15 seconds to 5 minutes. Defaults are off and 30 seconds.
 - Enable Auto standby for a single print from the preview. After cooldown and a cancellable countdown, the printer turns off peripherals and the backlight. Tap to wake.
 - Drag the 3D bed mesh to rotate and tilt it, with a front-edge marker and a reset button.
 - Slide across the Move screen’s step distances or hold speeds to preview a value and release to select it.
 - Switch between Step and Hold below the coordinates in Move. Hold supports continuous multi-axis jogging at four speed levels with a controller watchdog.
-- Jog X, Y and Z together with simultaneous touches on Artisan Panel. Each direction accepts one pending repeat and stale taps expire.
-- Set enclosure brightness in Artisan Panel’s Hardware settings and restore it on reconnect.
+- Jog X, Y and Z together with simultaneous touches on Artifex Panel. Each direction accepts one pending repeat and stale taps expire.
+- Set enclosure brightness in Artifex Panel’s Hardware settings and restore it on reconnect.
 - See the connected controller’s firmware version below Panel build in System settings.
 
-- Stage signed controller firmware over ADB and confirm installation or recovery in Artisan Panel.
-- Turn the printer’s startup video and sound on or off in Artisan Panel settings.
-- Install Artisan Panel alongside Reloaded with optional Home support, controller handover, idle reconnect, USB access and enclosure lighting. Controls stay locked without a clear versioned fault report.
+- Stage signed controller firmware over ADB and confirm installation or recovery in Artifex Panel.
+- Turn the printer’s startup video and sound on or off in Artifex Panel settings.
+- Install Artifex Panel alongside Artifex with optional Home support, controller handover, idle reconnect, USB access and enclosure lighting. Controls stay locked without a clear versioned fault report.
 - Read measured bed heights from the controller before or after saving an automatic leveling run.
-- Try the Files-first Artisan Panel FDM prototype with Orca thumbnails, print controls, step jogging, filament handling, heated leveling and automatic nozzle calibration. Simulator and controller builds are separate.
+- Try the Files-first Artifex Panel FDM prototype with Orca thumbnails, print controls, step jogging, filament handling, heated leveling and automatic nozzle calibration. Simulator and controller builds are separate.
 - Benchmark G-code previews and job preparation.
-- Install Reloaded alongside the stock touchscreen app on the Snapmaker Artisan A400.
+- Install Artifex alongside the stock touchscreen app on the Snapmaker Artisan A400.
 - Manage local and USB files, start jobs and monitor 3D printing, laser and CNC workflows.
 - Follow guided bed leveling, nozzle calibration and tool setup.
 - Connect through Luban or send print files from Snapmaker Orca.
@@ -52,7 +52,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Review third-party machining files with missing toolhead or rotary declarations. Check clearance explicitly for flat work with a rotary module attached.
 - Unlock supported lasers, aim with a timed weak beam, calibrate 1.6 W focus and use the 10 W camera to measure stock thickness.
 - Engrave a camera target and save calibration for each camera.
-- Review interrupted flat CNC and laser jobs before resuming from a verified Reloaded controller checkpoint.
+- Review interrupted flat CNC and laser jobs before resuming from a verified Artifex controller checkpoint.
 - Get setup prompts for new laser and CNC toolheads and rotary configurations, and handle print interruptions from Home.
 - Export recent controller and touchscreen diagnostics to USB and clear cached diagnostics.
 - Reset controller and touchscreen settings across tool types, including saved Wi-Fi networks and trusted clients.
@@ -63,7 +63,9 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Changed
 
-- Increase the hold time for multi-select in Artisan Panel’s Files view from 420 to 800 ms to reduce accidental selections.
+- Rename Snapmaker Reloaded to Artifex and Artisan Panel to Artifex Panel. Both Android apps keep their existing package IDs.
+
+- Increase the hold time for multi-select in Artifex Panel’s Files view from 420 to 800 ms to reduce accidental selections.
 - Make Print history cards more compact on mobile (`≤ 540px`) and display the filament material inline next to the gram estimate.
 - Hide the web dashboard’s Filament and Move tabs while a print is active (showing `Print · History · Settings`), switch phone screens (`≤ 540px`) to a fixed single-row bottom hardware dock with icons, and fix header title truncation on medium-width screens like iPad Mini.
 - Match Rune’s active-print status indicator (`● PRINTING · INNER BED` in phase accent color without a divider), horizontal Auto standby Print Options card/rocker, and `[Z offset, Pause, Stop]` button order in the web dashboard.
@@ -76,15 +78,15 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Automatically pre-select Inner bed or Whole bed on the Rune touchscreen from first-layer contact when selecting a G-code file, while preserving manual overrides.
 - Add hold-and-swipe selection (preview while dragging, commit on release) to the web dashboard’s Step/Hold, jog step, hold speed, Live Z step, and Enclosure light selectors.
 - Add a Heated Bed target strip to the Rune Filament screen, lock nozzle switching while a switch is in progress, clamp step jogs to remaining travel distance (`0..400 mm`) on both the touchscreen and web UI, and stream smooth continuous Hold-mode jogging over WebSocket.
-- Align the Artisan Panel web dashboard with the Rune touchscreen UI: 5-tab dock (`Files`, `Filament`, `Move`, `History`, `Settings`), `IBM Plex Mono`, hold-to-act controls for Print, Stop, Delete, Home and Reprint, square XY/Z jog pad, dual-nozzle Filament screen, Settings rows for Enclosure light, Auto standby and Bed mesh, and 3-stop diverging bed mesh heatmap.
-- Artisan Panel builds now use Node.js and npm to bundle the dashboard into the simulator and APK.
+- Align the Artifex Panel web dashboard with the Rune touchscreen UI: 5-tab dock (`Files`, `Filament`, `Move`, `History`, `Settings`), `IBM Plex Mono`, hold-to-act controls for Print, Stop, Delete, Home and Reprint, square XY/Z jog pad, dual-nozzle Filament screen, Settings rows for Enclosure light, Auto standby and Bed mesh, and 3-stop diverging bed mesh heatmap.
+- Artifex Panel builds now use Node.js and npm to bundle the dashboard into the simulator and APK.
 - Generate 32-character hexadecimal API keys for Home Assistant’s Moonraker integration. Existing keys stay valid until regenerated.
 - Shortened the Standby now button’s prompt to “Hold”.
 - Simplified Standby settings to match the other settings pages.
 - Print options glide into the preview. Tap or drag the Auto standby switch to select on release, and tap the animated standby indicator to cancel.
 - Hold to start standalone Z offset calibration and release early to cancel the gesture.
 - Calibration Save buttons expand into the progress strip. Both Z calibration workflows omit the cancel button during measurement and show Save and Discard once both nozzles are measured.
-- Artisan Panel opens the saved mesh from memory, keeps results visible while saving and removes repeated temperatures from the probing grid.
+- Artifex Panel opens the saved mesh from memory, keeps results visible while saving and removes repeated temperatures from the probing grid.
 - Offer 20, 30 and 40 mm/s for Z jogging, default to 40 mm/s and start Hold at 50%. The matching controller supports Hold down to 2 mm/s.
 - Disable the opposite Step direction on each axis while its moves are queued or running.
 - Store panel preferences privately from boot and sync each save to disk. Existing installations start with defaults.
@@ -93,33 +95,33 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Tap or slide across the theme and XY and Z jog speed selectors to preview a choice, then release to apply it.
 - Tap or drag the enclosure light selector and release to apply the brightness.
 
-- Start Artisan Panel with the inner bed selected.
+- Start Artifex Panel with the inner bed selected.
 - Align Home with the step selector and show coordinates beside the jog pads.
 - Start manual jogs on touch-down and shorten the controller’s initial planning delay for jogs.
 
-- Retain each Artisan Panel tab’s layout and file scroll position across switches. Refresh controls from current printer state on return.
-- Pre-render Artisan Panel tabs while idle and reuse their graphics on return, refreshing live controls before display.
-- Speed up scrolling and reduce drawing work for keypads and controls in Artisan Panel.
-- Keep Artisan Panel responsive while renaming or deleting files and saving settings. Renamed files stay selected after the folder refreshes.
+- Retain each Artifex Panel tab’s layout and file scroll position across switches. Refresh controls from current printer state on return.
+- Pre-render Artifex Panel tabs while idle and reuse their graphics on return, refreshing live controls before display.
+- Speed up scrolling and reduce drawing work for keypads and controls in Artifex Panel.
+- Keep Artifex Panel responsive while renaming or deleting files and saving settings. Renamed files stay selected after the folder refreshes.
 - Scale oversized G-code previews to the panel before uploading them to the GPU.
-- Browse large folders in Artisan Panel while storage checks run in the background. Thumbnails load as you scroll, including past the first 128 files.
-- Reuse the initial G-code preview, load folder counts in the background and batch thumbnail refreshes in Artisan Panel.
+- Browse large folders in Artifex Panel while storage checks run in the background. Thumbnails load as you scroll, including past the first 128 files.
+- Reuse the initial G-code preview, load folder counts in the background and batch thumbnail refreshes in Artifex Panel.
 - Slide cached dialogs and keyboards over live content and restore spring timing to Settings. Cancel holds when touch leaves a control or the panel loses focus.
 
-- Crossfade cached Settings screens in Artisan Panel and redraw only changed controls between transitions. Main tabs remain instant.
-- Redesign Artisan Panel with a tactile animated bright/dark keycap interface, file thumbnail grid with long-press rename and batch delete, hold-to-act print/stop/home controls, unified single/dual nozzle print controls, persisted categorized settings and an on-screen keyboard.
-- Choose jog speeds independently in Artisan Panel, with defaults of 120 mm/s for XY and 60 mm/s for Z. The controller checks idle state at dispatch, removing the wait for the next heartbeat. Manual Z jogging can reach 80 mm/s without changing print limits.
-- Swap Artisan Panel’s Y jog buttons so up moves the bed away from you and down moves it toward you.
-- Artisan Panel automatically measures both nozzle Z offsets after saving a heated bed mesh. Standalone Z calibration remains available.
+- Crossfade cached Settings screens in Artifex Panel and redraw only changed controls between transitions. Main tabs remain instant.
+- Redesign Artifex Panel with a tactile animated bright/dark keycap interface, file thumbnail grid with long-press rename and batch delete, hold-to-act print/stop/home controls, unified single/dual nozzle print controls, persisted categorized settings and an on-screen keyboard.
+- Choose jog speeds independently in Artifex Panel, with defaults of 120 mm/s for XY and 60 mm/s for Z. The controller checks idle state at dispatch, removing the wait for the next heartbeat. Manual Z jogging can reach 80 mm/s without changing print limits.
+- Swap Artifex Panel’s Y jog buttons so up moves the bed away from you and down moves it toward you.
+- Artifex Panel automatically measures both nozzle Z offsets after saving a heated bed mesh. Standalone Z calibration remains available.
 - Extend dual-nozzle bed leveling to X3–372 and Y3–390 mm. Run leveling and save to use the wider mesh. Z calibration follows the saved grid’s center sample.
 - Check for jog readiness during hardware verification and respond to cancellation while waiting for the bed to heat.
-- Enlarge Artisan Panel navigation, show USB only when available, and simplify the file list, print and filament controls. The largest jog step is now 100 mm.
-- Turn off the startup video and sound by default on fresh Artisan Panel installs. Updates preserve your preference.
+- Enlarge Artifex Panel navigation, show USB only when available, and simplify the file list, print and filament controls. The largest jog step is now 100 mm.
+- Turn off the startup video and sound by default on fresh Artifex Panel installs. Updates preserve your preference.
 
-- Start Artisan Panel during Android Direct Boot and load local G-code as soon as storage mounts.
+- Start Artifex Panel during Android Direct Boot and load local G-code as soon as storage mounts.
 - Prepare prints faster with parallel G-code validation. Skip comments and blank lines when sending commands and calculating print progress.
-- Remove the experimental rendering benchmarks from Artisan Panel.
-- Use OpenGL ES 3.0 for Artisan Panel’s interactive controls on the touchscreen.
+- Remove the experimental rendering benchmarks from Artifex Panel.
+- Use OpenGL ES 3.0 for Artifex Panel’s interactive controls on the touchscreen.
 - Open Home on first boot. Set the machine name and Wi-Fi network in Settings.
 - Removed the FDM first-use guide. Filament loading and calibration remain available separately.
 - Leave FDM Control immediately while the nozzles and bed turn off in the background.
@@ -128,7 +130,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Fixed
 
-- Show the most recently modified G-code file at the top left of Artisan Panel’s Local and USB grids, with folders after files.
+- Show the most recently modified G-code file at the top left of Artifex Panel’s Local and USB grids, with folders after files.
 - Keep each axis at its full configured speed during multi-axis hold jogging (including independent XY and Z speeds) instead of dividing speed across axes or throttling XY down to Z.
 - Allow step-mode jogging (on both the touchscreen and web dashboard) and web hold-mode jogging to travel across the controller’s full homed soft-endstop range (including negative X/Y home offsets) instead of clamping at `0..400 mm`.
 - Decode controller fault notifications and inventories into readable messages (e.g., `Left nozzle heating fault`), allow dismissing latched fault dialogs without looping back open, and add **Hold to restart controller** / **Hold to discard saved recovery** actions directly in the dialog.
@@ -148,30 +150,30 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 - Show sample jobs in the desktop simulator when the default Gcode folder is empty.
 
 - Disable View mesh when the controller has no saved mesh.
-- Center the knob in Artisan Panel’s startup video switch.
+- Center the knob in Artifex Panel’s startup video switch.
 
 - Open refreshed folders at the top even when the previous selection moved to the end of the list.
 - Keep the panel running when large character sets need additional font textures.
-- Draw Artisan Panel borders and shadows once per edge, reducing page-switch delays and overly dark dialog shadows.
-- Stop G-code preparation when cancelled in Artisan Panel, check for cancellation before starting the printer and serve print batches faster.
-- Fix Print Again dropping the start request after a completed, stopped or failed print in Artisan Panel.
-- Fix Artisan Panel restarting when navigating tabs and settings on the printer.
-- Reopen a running Artisan Panel without prompting for controller takeover and rebuild the silent boot animation without stale files.
+- Draw Artifex Panel borders and shadows once per edge, reducing page-switch delays and overly dark dialog shadows.
+- Stop G-code preparation when cancelled in Artifex Panel, check for cancellation before starting the printer and serve print batches faster.
+- Fix Print Again dropping the start request after a completed, stopped or failed print in Artifex Panel.
+- Fix Artifex Panel restarting when navigating tabs and settings on the printer.
+- Reopen a running Artifex Panel without prompting for controller takeover and rebuild the silent boot animation without stale files.
 - Restore Android rendering surfaces cleanly and skip display updates when the panel is unchanged.
 - Turn off the left nozzle and bed after leveling, leave heaters alone during Z calibration, and show the reported bed target.
 - Retry idle telemetry failures and replace stale print or calibration readings with a disconnect notice.
 - Allow up to 30 minutes for print resume to reheat, clear cancelled preparation requests, and stage USB prints during Direct Boot.
-- Make Artisan Panel selectable as Home on the Artisan touchscreen without enabling a hidden component.
+- Make Artifex Panel selectable as Home on the Artisan touchscreen without enabling a hidden component.
 - Keep the latest file selection while previews load and handle controller events during print preparation.
 - Require fresh measurements from both nozzles before saving automatic Z calibration and report toolhead communication failures.
 - Prevent failed or interrupted automatic leveling runs from saving incomplete grids.
 - Fix Snapmaker Orca uploads disconnecting after a successful OctoPrint connection test.
 - Turn on the enclosure lights at full brightness when the touchscreen starts.
-- Support original Artisan controllers for machining setup, camera and thickness workflows, laser unlock and factory reset. Guarded aiming, automatic 1.6 W test burns and machining recovery require Reloaded controller firmware.
+- Support original Artisan controllers for machining setup, camera and thickness workflows, laser unlock and factory reset. Guarded aiming, automatic 1.6 W test burns and machining recovery require Artifex controller firmware.
 - Preserve the status byte in controller responses about the current G-code file.
 - Match CAN replies by module, bus and command so simultaneous responses stay separate.
 - Keep laser door detection enabled and offer a checked controller restart after a flame alarm.
-- Check for existing faults on connection to a Reloaded controller. Older controllers still report new faults as they occur.
+- Check for existing faults on connection to an Artifex controller. Older controllers still report new faults as they occur.
 - Turn off nozzle and bed heating when leaving idle 3D printing controls.
 - Allow a manual recovery retry after the controller refuses to start because of filament runout or an open door.
 - Warn about long dual-extruder retractions inferred from moves when slicer headers omit them.

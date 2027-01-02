@@ -20,7 +20,7 @@ Leading stock reference: `A400Application::initBaseServices()` → `BaseMachine`
 
 ## Start Review & Bytecode-Recovered `GcodeParser` (`PRINT_START`)
 
-- **Stock FDM start review (`BrowseA400FileDetailFragment`, `BrowseFileDetailViewModel`):** warns (with Continue override) on toolhead ID mismatch, dual-nozzle diameter mismatch (head 13 only), and ordinary `Extruder 0/1 Retraction Distance > 2 mm` (excludes switch retraction). When either retraction header is absent, Reloaded infers that nozzle’s longest ordinary G0/G1 retraction below 8 mm. It tracks absolute and relative extrusion, G92 resets, tool changes and arcs. No FDM XY bounds preflight exists in stock (controller runs `G28` on start). Continue applies Whole/Inner bed mode (`14:03`) and verifies targets before `AC:03`.
+- **Stock FDM start review (`BrowseA400FileDetailFragment`, `BrowseFileDetailViewModel`):** warns (with Continue override) on toolhead ID mismatch, dual-nozzle diameter mismatch (head 13 only), and ordinary `Extruder 0/1 Retraction Distance > 2 mm` (excludes switch retraction). When either retraction header is absent, Artifex infers that nozzle’s longest ordinary G0/G1 retraction below 8 mm. It tracks absolute and relative extrusion, G92 resets, tool changes and arcs. No FDM XY bounds preflight exists in stock (controller runs `G28` on start). Continue applies Whole/Inner bed mode (`14:03`) and verifies targets before `AC:03`.
 - **9-entry case-sensitive `tool_head` mapping** (recovered from `classes4.dex` SHA-256 `f6e6cf432adf1398f22c5af27281774bad9f378db47474c1436bffd286628633` of 2.8.0 APK):
 
 | Exact `tool_head` value | Module ID | Exact `tool_head` value | Module ID |

@@ -7,7 +7,7 @@ fn npm(dir: &Path, args: &[&str]) {
         .current_dir(dir)
         .args(args)
         .status()
-        .expect("Install Node.js and npm to build the Artisan Panel dashboard");
+        .expect("Install Node.js and npm to build the Artifex Panel dashboard");
     assert!(
         status.success(),
         "Dashboard build failed: npm {}",

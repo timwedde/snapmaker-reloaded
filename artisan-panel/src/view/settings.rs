@@ -388,7 +388,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     t,
                     right_w,
                     "Panel build",
-                    "Artisan Panel · TE Field · GLES 3",
+                    "Artifex Panel · TE Field · GLES 3",
                     false,
                     label("v1.0.0", 20., 700., t.dim),
                 ))

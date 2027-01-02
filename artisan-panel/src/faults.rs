@@ -203,7 +203,7 @@ pub(crate) fn cleared_has_no_restrictions(data: &[u8]) -> bool {
 ///   (Level-0 warnings with zero restrictions, such as `FDM_EXCEP_STA_HEATING_FAILED_E0`,
 ///   still surface via live notifications but do not require a controller reboot after dismissal.)
 /// - `Ok(Some(message))` when restrictions or fatal (`level > 0`) faults are active.
-/// - `Err(())` when the reply is not a valid Reloaded versioned inventory.
+/// - `Err(())` when the reply is not a valid Artifex versioned inventory.
 pub(crate) fn describe_inventory(data: &[u8]) -> Result<Option<String>, ()> {
     let &[0, INVENTORY_VERSION, fault_count, ref rest @ ..] = data else {
         return Err(());

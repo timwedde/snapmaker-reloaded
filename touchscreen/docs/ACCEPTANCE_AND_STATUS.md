@@ -10,18 +10,18 @@ Run `./gradlew --no-parallel verifyDebug` in `touchscreen/` for both debug varia
 
 The reference is the Artisan V2.8.0 package. This is a workflow comparison, not a count of every reachable UI state. File review and setup include the stock-inspired behavior described below.
 
-| Area | Stock behavior and Reloaded decision | Where to work and how to verify |
+| Area | Stock behavior and Artifex decision | Where to work and how to verify |
 |---|---|---|
-| Files missing slicer metadata | Reloaded infers duration, travel, peak temperatures and laser power in the same scan as retraction. | See [missing file details](JOB_EXECUTION.md#missing-file-details). Compare estimates with actual jobs. Inferred bounds remain preview-only. |
+| Files missing slicer metadata | Artifex infers duration, travel, peak temperatures and laser power in the same scan as retraction. | See [missing file details](JOB_EXECUTION.md#missing-file-details). Compare estimates with actual jobs. Inferred bounds remain preview-only. |
 | Origin setup | Flat laser and CNC reviews share the last Basic/Advanced selection. Manual CNC setup offers the preferred method first and updates it on confirmed entry. | `OriginMode` uses the machining setup preferences cleared by factory reset. Rotary CNC always uses Advanced and rotary laser uses Basic. Neither changes the preference. Positions, tool contacts and confirmations are never restored from it. |
-| Running laser power | Stock's `PrintA400Fragment` accepts a percentage and sends `12:02`. Reloaded displays actual and requested power and permits work speed changes. | Keep power read-only. `ToolHeadLaser::hmi_cb_set_output` directly drives output, including when a job might be travelling with the beam off. A future override needs controller support that preserves off segments. See `MachiningTelemetry` and [controls](CONTROLS_AND_ACCESSORIES.md). |
+| Running laser power | Stock's `PrintA400Fragment` accepts a percentage and sends `12:02`. Artifex displays actual and requested power and permits work speed changes. | Keep power read-only. `ToolHeadLaser::hmi_cb_set_output` directly drives output, including when a job might be travelling with the beam off. A future override needs controller support that preserves off segments. See `MachiningTelemetry` and [controls](CONTROLS_AND_ACCESSORIES.md). |
 | Older modules | Stock routes head IDs 0, 1 and 2 through an older update flow. It also checks connected module versions against a cached external-module image when available. | Module flashing is deferred. Consider a compatibility notice in `ModuleAssistantScreen` for verified incompatibilities. A module ID alone does not establish an unsafe firmware version. |
 | Diagnostics | Stock shows a Luban export choice, but `S30SettingsAboutViewModel.isRemoteAvailable()` returns false and its remote export always fails. | USB export is the functional path. A working remote exporter would be a new feature. |
 
 ### Controller-dependent behavior
 
-- **Stock or Reloaded** — ordinary jobs, motion and origin setup, manual focus, camera and thickness workflows on supported heads, reset, and FDM recovery. Stock can omit faults in `04:02`. Live events and independent checks remain essential. See [fault handling](FAULTS_AND_SAFETY.md).
-- **Reloaded controller required** — verified startup fault inventory, timed aiming, the automatic flat 1.6 W focus burn, and eligible flat machining recovery with a verified origin. Rotary machining recovery remains unavailable. Test both reply formats with `ControllerSessionTest`, `LaserSafetyTest`, `MachiningJobTest` and `MachiningRecoveryTest`.
+- **Stock or Artifex** — ordinary jobs, motion and origin setup, manual focus, camera and thickness workflows on supported heads, reset, and FDM recovery. Stock can omit faults in `04:02`. Live events and independent checks remain essential. See [fault handling](FAULTS_AND_SAFETY.md).
+- **Artifex controller required** — verified startup fault inventory, timed aiming, the automatic flat 1.6 W focus burn, and eligible flat machining recovery with a verified origin. Rotary machining recovery remains unavailable. Test both reply formats with `ControllerSessionTest`, `LaserSafetyTest`, `MachiningJobTest` and `MachiningRecoveryTest`.
 - **Project choices** — English-only UI, original artwork and sounds, no stock legal pages, signed GitHub releases, restricted stock recovery images and no deprecated HTTP command API. Luban machining requires local confirmation. See [remote behavior](LUBAN_REMOTE.md) and [update recovery](../../BUILDING.md#controller-recovery-and-rollback).
 
 ## v1.0.0 (62) Capability Matrix

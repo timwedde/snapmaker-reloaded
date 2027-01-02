@@ -41,7 +41,7 @@ object ControllerFlasher {
         internal val chunks: FirmwareChunkSupplier)
 
     // The full Artisan version differs from the controller version. Only this known-good
-    // application payload is trusted without a Reloaded release signature.
+    // application payload is trusted without an Artifex release signature.
     private const val STOCK_IMAGE = "a9fbcab68476323716949ed34959a6dee15640e87b4ab30b4d7e9bbfb13b92a0"
 
     fun stockController(bundle: FirmwareBundle): InspectedPayload? =

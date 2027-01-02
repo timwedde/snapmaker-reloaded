@@ -52,7 +52,7 @@
     <string name="remote_received">File received: %1$s</string>
     <string name="stock_file_options">File Options</string>
     <string name="stock_calibration_mode">Calibration Mode</string>
-    <string name="app_name">Snapmaker Reloaded</string>
+    <string name="app_name">Artifex</string>
     <string name="dashboard_subtitle">Machine overview · Read-only</string>
     <string name="connected">Connected</string>
     <string name="disconnected">Disconnected</string>

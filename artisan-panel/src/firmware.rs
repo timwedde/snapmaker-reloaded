@@ -83,7 +83,7 @@ impl Package {
             || manifest.commit.len() != 40
             || !manifest.commit.bytes().all(|b| b.is_ascii_hexdigit())
         {
-            return Err("Not a Snapmaker Reloaded A400 release".into());
+            return Err("Not an Artifex A400 release".into());
         }
         let (version, date) = bundle_name(&c.bundle.name).ok_or("Invalid SM3 filename")?;
         if version != c.version {

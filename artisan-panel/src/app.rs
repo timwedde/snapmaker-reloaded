@@ -1278,7 +1278,7 @@ impl State {
             HoldAction::StartPrint | HoldAction::PrintAgain => {
                 if self.status.read_only {
                     self.error = Some(
-                        "The controller did not confirm a clear, versioned fault report. Check for faults and install matching Reloaded controller firmware before using machine controls."
+                        "The controller did not confirm a clear, versioned fault report. Check for faults and install matching Artifex controller firmware before using machine controls."
                             .into(),
                     );
                     self.play(Sound::Fault);
@@ -1926,7 +1926,7 @@ pub fn start() {
         families: ("Inter", "IBM Plex Mono"),
         poll: Some(State::poll),
         min_size: Some((1280., 800.)),
-        ..AppSpec::new("Artisan Panel", (1280., 800.), State::new, view::view)
+        ..AppSpec::new("Artifex Panel", (1280., 800.), State::new, view::view)
     });
     let wake = app.handle();
     app.init(move || State::with_wake(move || wake.wake())).run();

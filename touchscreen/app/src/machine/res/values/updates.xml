@@ -1,26 +1,26 @@
 <resources>
-    <string name="fw_limit">Only a recognized stock controller image can be restored here. Other payloads are listed for inspection. Select manifest.json to install a signed Reloaded release.</string>
+    <string name="fw_limit">Only a recognized stock controller image can be restored here. Other payloads are listed for inspection. Select manifest.json to install a signed Artifex release.</string>
     <string name="up_current">Touchscreen %1$s</string>
     <string name="up_latest">No newer components found.</string>
     <string name="up_find">Check for updates</string>
     <string name="up_auto">Check GitHub daily</string>
     <string name="up_checking">Checking for updates…</string>
-    <string name="up_available">Reloaded %1$s available</string>
+    <string name="up_available">Artifex %1$s available</string>
     <string name="up_review">Review update</string>
     <string name="up_notes">Release notes</string>
     <string name="up_screen">Touchscreen</string>
     <string name="up_controller">Controller</string>
     <string name="up_download">Download and install</string>
-    <string name="up_notice">Finish all jobs and turn off heaters and tools. Keep power connected. Reloaded will restart after the touchscreen update.</string>
+    <string name="up_notice">Finish all jobs and turn off heaters and tools. Keep power connected. Artifex will restart after the touchscreen update.</string>
     <string name="up_warning">The controller application will be erased and rewritten. Keep the machine powered on until verification finishes.</string>
-    <string name="up_next">After Reloaded restarts, confirm the controller update.</string>
+    <string name="up_next">After Artifex restarts, confirm the controller update.</string>
     <string name="up_downloading">Downloading · %1$d%%</string>
     <string name="up_preparing">Verifying the update and checking the machine…</string>
     <string name="up_installing">Installing touchscreen update…</string>
     <string name="up_flashing">Updating controller · %1$d%%</string>
     <string name="up_reconnecting">Waiting for the controller to restart…</string>
     <string name="up_installed">Touchscreen updated.</string>
-    <string name="up_install_failed">Android could not install this update. Check that Reloaded is platform-signed and has installation permission.</string>
+    <string name="up_install_failed">Android could not install this update. Check that Artifex is platform-signed and has installation permission.</string>
     <string name="up_controller_done">Controller update verified.</string>
     <string name="up_wrong_version">The controller is running a different version. The update was not confirmed.</string>
     <string name="up_blocked">Connect an idle Artisan. Finish all workflows, disconnect remote clients, clear faults and turn off heaters and tools.</string>
@@ -44,7 +44,7 @@
     <string name="up_rollback">Roll back controller</string>
     <string name="up_target">Controller %1$d · %2$s → %3$s</string>
     <string name="up_signed_warning">Only the controller application from the signed release will be written. The touchscreen and modules stay unchanged.</string>
-    <string name="up_stock_warning">Restore the original Snapmaker controller application. Reloaded controller features will be lost. The module firmware and APK in this bundle will be ignored.</string>
+    <string name="up_stock_warning">Restore the original Snapmaker controller application. Artifex controller features will be lost. The module firmware and APK in this bundle will be ignored.</string>
     <string name="up_stock_probe">Check the controller first, then reopen this file.</string>
     <string name="up_rollback_warning">Installing an older version can remove safety fixes or make settings and touchscreen features incompatible. Verify the selected version before continuing.</string>
 </resources>

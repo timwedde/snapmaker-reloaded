@@ -239,7 +239,7 @@ async fn octoprint_version() -> Json<Value> {
     Json(json!({
         "api": "0.1",
         "server": env!("CARGO_PKG_VERSION"),
-        "text": "OctoPrint compatible (Artisan Panel)"
+        "text": "OctoPrint compatible (Artifex Panel)"
     }))
 }
 

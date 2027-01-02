@@ -34,7 +34,7 @@
     <string name="scenario_rotary_laser_2">2 W laser + rotary module</string>
     <string name="simulated_machining_banner">Machining simulation · No physical machine connection</string>
     <string name="simulate_job_spindle">Simulate running spindle</string>
-    <string name="app_name">Snapmaker Reloaded Simulator</string>
+    <string name="app_name">Artifex Simulator</string>
     <string name="scenario_printing">Controller reporting a print</string>
     <string name="scenario_fdm">Dual extruder and heated bed</string>
     <string name="scenario_laser">40 W laser and enclosure</string>

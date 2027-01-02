@@ -1,4 +1,6 @@
-# ![Artisan Panel](design/banner.svg)
+# Artifex Panel
+
+![Artifex](../branding/artifex.svg)
 
 A 1280 × 800 FDM touchscreen prototype for the Snapmaker Artisan A400, built with Rust, [Rune](https://github.com/timwedde/rune/tree/artisan-panel) and GLES 3 on Android. Start in Files, inspect a G-code thumbnail, choose an inner or whole bed and manage the print. Move, Filament and Calibrate provide step jogging, nozzle controls, heated leveling, mesh inspection and automatic per-nozzle Z calibration. Saving a new mesh starts Z calibration. You can also calibrate Z separately using the saved mesh.
 
@@ -69,7 +71,7 @@ Tap Local to refresh. The simulator has its own files and cannot access the cont
 
 ## Machine build
 
-Build the platform-signed APK with Android Build Tools 37.0.0, OpenSSL, zip and the toolchain above. Use an idle Artisan A400 with a dual FDM head and two-zone bed. Finish all prints, calibration and updates first. The launcher stops the stock and Reloaded apps before opening the controller port.
+Build the platform-signed APK with Android Build Tools 37.0.0, OpenSSL, zip and the toolchain above. Use an idle Artisan A400 with a dual FDM head and two-zone bed. Finish all prints, calibration and updates first. The launcher stops the stock and Artifex apps before opening the controller port.
 
 ```sh
 android/build.sh
@@ -77,7 +79,7 @@ android/install.sh
 adb shell am start -n dev.snapmaker.artisanpanel.machine/.LaunchActivity
 ```
 
-Settings are stored in device-protected private storage and are available at Direct Boot. Older external settings are not imported. Open local files from `/sdcard/Android/data/dev.snapmaker.artisanpanel.machine/files/Gcode` or browse a FAT32 USB drive. Startup checks telemetry and restores the enclosure brightness saved under **Settings → Hardware** (100% initially). Controls require the matching Reloaded controller with a clear versioned fault report. If controls are locked, select a file and tap **Why are controls locked?** for details. Startup and idle connections retry automatically. An interrupted job or unconfirmed action requires operator review.
+Settings are stored in device-protected private storage and are available at Direct Boot. Older external settings are not imported. Open local files from `/sdcard/Android/data/dev.snapmaker.artisanpanel.machine/files/Gcode` or browse a FAT32 USB drive. Startup checks telemetry and restores the enclosure brightness saved under **Settings → Hardware** (100% initially). Controls require the matching Artifex controller with a clear versioned fault report. If controls are locked, select a file and tap **Why are controls locked?** for details. Startup and idle connections retry automatically. An interrupted job or unconfirmed action requires operator review.
 
 Open **Settings → Wi-Fi** to scan, switch the radio on or off, or join an open or WPA/WPA2 Personal network. The connected network appears first with its IPv4 address. Tap a saved network to reconnect or hold **Forget network** to remove it. Android stores credentials and handles reconnection. Changing networks or switching Wi-Fi off disconnects network ADB. The simulator uses sample networks and accepts any 8–63 character test passphrase except `wrongpass`, which exercises retry.
 
@@ -89,7 +91,7 @@ Move defaults to **Step** (`01:37`). Select a distance and separate XY and Z spe
 
 Select **Hold** below the coordinates for continuous jogging. Choose 10%, 25%, 50% (initial) or 100% of the configured speeds. Hold one or more direction buttons and lift each finger to stop that axis. Sliding off a button releases it. Leave room to decelerate. The controller keeps up to nine short segments queued for input shaping and braking. Release stops new segments once received, and the printer finishes the buffered path. Hold requires the matching controller with `01:38` (arm) and `01:39` (direction and speed). It stops adding motion after 120 ms without a fresh update.
 
-Keep the panel in the foreground during a print. Android process death interrupts streaming and the panel cannot recover a saved job. To return to Reloaded while idle, run
+Keep the panel in the foreground during a print. Android process death interrupts streaming and the panel cannot recover a saved job. To return to Artifex while idle, run
 
 ```sh
 adb shell am force-stop dev.snapmaker.artisanpanel.machine
@@ -103,11 +105,11 @@ adb shell cmd package set-home-activity --user 0 dev.snapmaker.artisanpanel.mach
 adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
 ```
 
-If Android shows a Home chooser, select Artisan Panel and tap **Always**. To restore Reloaded as Home, use `dev.snapmaker.reloaded/.touchscreen.MainActivity` in the same command, then return to Reloaded as above.
+If Android shows a Home chooser, select Artifex Panel and tap **Always**. To restore Artifex as Home, use `dev.snapmaker.reloaded/.touchscreen.MainActivity` in the same command, then return to Artifex as above.
 
 ## Startup settings
 
-Direct Boot is built into the machine APK. No additional installation step or permission is needed. Once Artisan Panel is the default Home app, it can connect to the controller before Android unlocks local storage. The file list refreshes when storage mounts.
+Direct Boot is built into the machine APK. No additional installation step or permission is needed. Once Artifex Panel is the default Home app, it can connect to the controller before Android unlocks local storage. The file list refreshes when storage mounts.
 
 **Settings → Startup video** controls the printer’s animation and sound starting with the next boot. It leaves Direct Boot enabled. On the Artisan Android 10 image, switching the video off selects a silent frame. Switching it on restores the stock animation.
 

@@ -344,7 +344,7 @@ class JobSession internal constructor(
 
     private suspend fun machiningCheckpoint(identity: JobIdentity): MachiningCheckpoint {
         check(controller.hasVersionedInventory) {
-            "This controller cannot verify the saved machining origin. CNC and laser recovery requires Reloaded firmware."
+            "This controller cannot verify the saved machining origin. CNC and laser recovery requires Artifex firmware."
         }
         requireIdleController()
         requireMatchingRecovery(identity)

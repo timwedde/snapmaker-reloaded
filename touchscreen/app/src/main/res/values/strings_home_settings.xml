@@ -30,7 +30,7 @@
     <string name="stock_purifier">Air Purifier</string>
     <string name="settings_action_reset">Factory reset</string>
     <string name="reset_confirm">Reset and restart</string>
-    <string name="reset_warning">Reset controller calibration and Reloaded settings, clear setup progress and diagnostics, forget trusted clients and all saved Wi-Fi networks, then restart the touchscreen? Files and recovery records stay. This cannot be undone. Recalibrate before use.</string>
+    <string name="reset_warning">Reset controller calibration and Artifex settings, clear setup progress and diagnostics, forget trusted clients and all saved Wi-Fi networks, then restart the touchscreen? Files and recovery records stay. This cannot be undone. Recalibrate before use.</string>
     <string name="reset_blocked">Connect an idle Artisan with one supported toolhead. Turn off heaters and tools, disconnect remote clients and resolve any workflows, recovery or faults. Reset is unavailable in the simulator.</string>
     <string name="reset_uncertain">Controller reset unconfirmed. Check settings and recalibrate before use. Do not retry automatically.</string>
     <string name="settings_firmware">Firmware Update</string>
