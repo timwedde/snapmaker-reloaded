@@ -235,7 +235,7 @@ fn file_tile(s: &State, t: Theme, i: usize, tile_w: f32) -> El {
         });
         if !s.batch_mode && !entry.folder {
             tile = tile
-                .long_press_delay(Duration::from_millis(420))
+                .long_press_delay(Duration::from_millis(800))
                 .on_long_press(move |s: &mut State, _, tx: &mut Tx| {
                     if generation != s.tile_gen {
                         return;
