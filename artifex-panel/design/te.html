@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<!-- Open directly, or append #wifi to start on the proposed tab. No device I/O.
+<!-- Open directly, or append #updates, #wifi, #camera or #mesh for a demo. No device I/O.
      Layout and theme follow src/view.rs and src/view/*.rs at 1280 × 800.
      Keep shared controls here in sync with those views and defaults in src/settings.rs.
      Toolbar actions are demo shortcuts. Reset clears the simulated session. -->
@@ -859,6 +859,21 @@
       vertical-align: middle;
     }
 
+    .updates { width:960px; margin:auto; gap:16px; }
+    .updates .oled { padding:22px; gap:16px; font-size:21px; font-weight:550; }
+    .updates .row { gap:12px; flex:none; }
+    .updates .row:has([data-a="update:github"]) { gap:16px; }
+    .updates .row:has(> :only-child) { justify-content:center; }
+    .updates .key { font-size:22px; font-weight:750; }
+    .updates b { font-size:32px; font-weight:750; }
+    .updates strong { font-size:25px; }
+    .updates small { color:var(--oled-dim); font-size:19px; }
+    .updates .offer-summary { font-size:24px; color:var(--oled-dim); font-weight:700; }
+    .release-notes { height:165px; overflow:auto; font-size:18px; scrollbar-width:thin; }
+    .release-notes div { margin-bottom:10px; }
+    .update-warning { color:var(--orange); font-size:20px; font-weight:600; }
+    .update-track { width:760px; height:16px; border-radius:5px; background:#1d2026; }
+    .update-track div { background:var(--orange); height:100%; border-radius:inherit; }
     /* Study toolbar below glass */
     .toolbar {
       display: flex;
@@ -919,9 +934,12 @@
         <button data-a="theme:1" id="t-dark">Dark</button>
       </div>
       <span class="spacer"></span>
-      <button class="act" data-a="camDemo">Camera concept</button>
+      <button class="act" data-a="updatesDemo">Software updates</button>
+      <button class="act" data-a="update:interrupt" hidden>Interrupt transfer</button>
+      <button class="act" data-a="pairDemo">Pair browser</button>
+      <button class="act" data-a="camDemo">Camera</button>
       <button class="act" data-a="camPlug">Detach camera</button>
-      <button class="act" data-a="wifiDemo">Wi-Fi concept</button>
+      <button class="act" data-a="wifiDemo">Wi-Fi</button>
       <button class="act" data-a="usb">Attach USB</button>
       <button class="act" data-a="idleDemo">Idle countdown</button>
       <button class="act" data-a="reset">Reset</button>
@@ -941,18 +959,18 @@
     resize();
 
     const baseModels = () => [
-      { id: 0, art: 0, name: "Helix vase", time: "2h 14m", weight: "84 g", mat: "PLA", noz: 0, dual: false, nozT: 210, nozT2: 0, bedT: 60, size: "14.2 MB", uploaded: "Today 14:32" },
-      { id: 1, art: 1, name: "Cable clip × 6", time: "38m", weight: "16 g", mat: "PETG", noz: 1, dual: false, nozT: 235, nozT2: 0, bedT: 75, size: "3.8 MB", uploaded: "Today 11:08" },
-      { id: 2, art: 2, name: "Desk tray", time: "3h 25m", weight: "156 g", mat: "PLA + PVA", noz: 0, dual: true, nozT: 215, nozT2: 205, bedT: 60, size: "21.6 MB", uploaded: "Yesterday 19:15" },
-      { id: 3, art: 3, name: "Bearing spacer", time: "19m", weight: "7 g", mat: "PETG", noz: 0, dual: false, nozT: 235, nozT2: 0, bedT: 75, size: "1.9 MB", uploaded: "Dec 27 16:40" },
-      { id: 4, art: 4, name: "Storage bin", time: "4h 10m", weight: "210 g", mat: "PLA × 2", noz: 0, dual: true, nozT: 215, nozT2: 210, bedT: 60, size: "28.4 MB", uploaded: "Dec 26 09:22" },
-      { id: 5, art: 5, name: "Spool ring", time: "55m", weight: "32 g", mat: "PLA", noz: 0, dual: false, nozT: 210, nozT2: 0, bedT: 60, size: "6.4 MB", uploaded: "Dec 24 20:05" },
+      { id: 0, art: 0, name: "Helix vase", time: "2h 14m", weight: "84 g", mat: "PLA", noz: 0, dual: false, nozT: 210, nozT2: 0, bedT: 60, size: "14.2 MB", modified: "JUST NOW" },
+      { id: 1, art: 1, name: "Cable clip × 6", time: "38m", weight: "16 g", mat: "PETG", noz: 1, dual: false, nozT: 235, nozT2: 0, bedT: 75, size: "3.8 MB", modified: "3H AGO" },
+      { id: 2, art: 2, whole: true, name: "Desk tray", time: "3h 25m", weight: "156 g", mat: "PLA + PVA", noz: 0, dual: true, nozT: 215, nozT2: 205, bedT: 60, size: "21.6 MB", modified: "19H AGO" },
+      { id: 3, art: 3, name: "Bearing spacer", time: "19m", weight: "7 g", mat: "PETG", noz: 0, dual: false, nozT: 235, nozT2: 0, bedT: 75, size: "1.9 MB", modified: "5D AGO" },
+      { id: 4, art: 4, whole: true, name: "Storage bin", time: "4h 10m", weight: "210 g", mat: "PLA × 2", noz: 0, dual: true, nozT: 215, nozT2: 210, bedT: 60, size: "28.4 MB", modified: "6D AGO" },
+      { id: 5, art: 5, name: "Spool ring", time: "55m", weight: "32 g", mat: "PLA", noz: 0, dual: false, nozT: 210, nozT2: 0, bedT: 60, size: "6.4 MB", modified: "8D AGO" },
     ];
     const baseDirs = () => ({
-      Local: ["Workshop", 0, 1, 2, 3],
+      Local: [0, 1, 2, 3, "Workshop"],
       "Local/Workshop": [4, 5],
-      USB: ["Parts", 4, 0],
-      "USB/Parts": [3, 1],
+      USB: [0, 4, "Parts"],
+      "USB/Parts": [1, 3],
     });
     const zones = ["Inner bed", "Whole bed"];
     const tools = ["Left nozzle", "Right nozzle", "Heated bed"];
@@ -1006,7 +1024,8 @@
       known: ["Workshop 5GHz", "Office-Main"],
       network: 0, scanning: false,
       lightLevel: 5, soundMode: 2, soundVolume: 4, xy: 3, z: 2, speed: 2, jogMode: 0,
-      remoteEnabled: true,
+      remoteEnabled: false, keyVisible: false, apiKey: "",
+      update: null, panelVersion: "1.0.0", firmware: "V3.0.0", available: false, daily: false, checkDue: false,
       camera: true,
       camFull: false,
       camRotate: 0,
@@ -1020,7 +1039,7 @@
       startupVideo: false,
       idle: 0, delay: 1, afterPrint: false, armed: false,
       options: false, sleep: "", remaining: 0,
-      saving: false, angles: [.65, .68],
+      saving: false, angles: [-.62, .56],
       // Modals & OSK
       modal: "",
       edit: 0,
@@ -1037,6 +1056,14 @@
     if (location.hash === "#wifi") { s.page = 4; s.setCat = 1; }
     if (location.hash === "#camera") { s.page = 4; s.setCat = 3; s.camera = true; }
 
+    function openUpdates() {
+      s.batchMode = false;
+      s.batchSel = [];
+      s.page = 4;
+      s.setCat = 5;
+      s.update = {screen:"menu", target:release.controller};
+    }
+
     function later(fn, ms = 1400) {
       clearTimeout(timer);
       timer = setTimeout(() => {
@@ -1046,6 +1073,10 @@
     }
 
     const fmt = (n) => (n > 0 ? "+" : "") + n.toFixed(2) + " mm";
+    function selectFile(id) {
+      s.id = id;
+      s.zone = Number(!!f()?.whole);
+    }
     const findModel = (id) => s.models.find((m) => m.id === id);
     const f = () => findModel(s.id) || null;
     const key = (a, html, cls = "", disabled = false, style = "") =>
@@ -1241,12 +1272,12 @@
           <section class="oled fill">
             <div class="oled-top">
               <span>${escapeHtml(m.name.toUpperCase())}</span>
-              <span>${m.mat} · ${m.dual ? "DUAL NOZZLE" : tools[m.noz].toUpperCase()}</span>
+              <span>${m.mat} · ${m.dual ? "DUAL NOZZLE" : "SINGLE NOZZLE"}</span>
             </div>
             <div class="fill center">${preview(m.art, 250)}</div>
             <div class="oled-top" style="padding-bottom:10px;font-size:14px">
               <span>${m.size}</span>
-              <span>UPLOADED ${m.uploaded.toUpperCase()}</span>
+              <span>MODIFIED ${m.modified}</span>
             </div>
             <div class="oled-rule"></div>
             <div class="te-metrics">
@@ -1277,10 +1308,12 @@
       const m = f() || s.models[0];
       const paused = s.job === "Paused";
       const done = s.job === "Complete" || s.job === "Stopped";
-      const total = parseInt(m.time.split("h")[0]) * (m.time.includes("h") ? 60 : 0) + parseInt(m.time.split("h").pop());
+      const total = (Number(m.time.match(/(\d+)h/)?.[1]) || 0) * 60 + Number(m.time.match(/(\d+)m/)[1]);
       const rem = Math.round(total * (1 - s.amt / 100));
       const elapsed = total - rem;
-      const fmtMin = (mins) => (mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m` : `${mins}m`);
+      const fmtMin = (mins) => (mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m` : mins ? `${mins} min` : "0s");
+      const now = new Date(), finish = new Date(now.getTime() + rem * 60000);
+      const day = now.toDateString() === finish.toDateString() ? "" : finish.toLocaleDateString("en", {weekday:"short"}) + " ";
       const activeNoz = m.noz;
       const dual = !!m.dual;
 
@@ -1295,11 +1328,9 @@
                 <div style="font-size:44px;font-weight:800;color:${ok ? "#14b876" : "#ff5519"};letter-spacing:-1px">${s.job} · ${s.amt}%</div>
                 <div style="font-size:28px;font-weight:700">${escapeHtml(m.name)}</div>
                 <div class="oled-rule"></div>
-                <div class="mono" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:19px;color:#b4b8c2">
-                  <div>TIME <b style="color:#fff">${fmtMin(elapsed)}</b></div>
-                  <div>ZONE <b style="color:#fff">${zones[s.zone]}</b></div>
-                  <div>MATERIAL <b style="color:#fff">${m.mat} · ${m.weight}</b></div>
-                  <div>LAYERS <b style="color:#fff">${Math.round(s.amt * 6)} / 600</b></div>
+                <div class="te-metrics" style="grid-template-columns:260px 260px;gap:14px 20px">
+                  ${[["PRINT TIME",fmtMin(elapsed)],["BED ZONE",zones[s.zone]],["MATERIAL",m.mat],["WEIGHT",m.weight]]
+                    .map(([title,value]) => `<div><div class="mk" style="color:var(--oled-dim)">${title}</div><div class="mv">${value}</div></div>`).join("")}
                 </div>
               </div>
             </div>
@@ -1343,7 +1374,7 @@
                 <span class="mono" style="font-size:84px;font-weight:800;line-height:1;letter-spacing:-3px">${s.amt}%</span>
                 <div style="text-align:right">
                   <div class="mono" style="font-size:26px;font-weight:700;color:#f4f4f0">${fmtMin(rem)} left</div>
-                  <div class="mono" style="font-size:17px;color:#8b909c;margin-top:4px">Elapsed ${fmtMin(elapsed)}${!paused ? ` · Done ${new Date(Date.now() + rem * 60000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}` : ""}</div>
+                  <div class="mono" style="font-size:17px;color:#8b909c;margin-top:4px">Elapsed ${fmtMin(elapsed)}${!paused ? ` · Done ${day + finish.toLocaleTimeString("en-GB", {hour:"2-digit",minute:"2-digit"})}` : ""}</div>
                 </div>
               </div>
               <div class="te-bar" style="height:16px"><div style="width:${s.amt}%;background:${paused ? "#2684ff" : "#ff5519"}"></div></div>
@@ -1364,7 +1395,7 @@
     function filamentView() {
       const n = s.tool;
       const hotEnough = s.actual[n] > 180;
-      const canFeed = hotEnough && s.targets[n] > 0 && n === s.active && !s.feed;
+      const canFeed = hotEnough && s.actual[n] <= 300 && Math.abs(s.actual[n] - s.targets[n]) <= 3 && n === s.active && !s.feed;
       const statusText = s.feed || (n !== s.active ? "HOME AXES IN MOVE TO SWITCH" : canFeed ? "READY TO FEED" : "HEAT > 180 °C TO FEED");
 
       const nozzleCard = (i) => {
@@ -1470,51 +1501,78 @@
     }
 
     /* ==================== CALIBRATE ==================== */
+    // Controller samples run front to back. Use the same height field as simulator.rs.
     function readings() {
       const n = [3, 5, 9][s.grid];
-      const values = Array.from({ length: n * n }, (_, i) => {
-        const x = ((i % n) / (n - 1)) * 2 - 1;
-        const y = (Math.floor(i / n) / (n - 1)) * 2 - 1;
-        return Math.round(100 * (0.068 * x - 0.041 * y + 0.025 * Math.sin(x * 2 + y * 3) + 0.019 * x * y)) / 100;
+      const values = Array.from({length:n*n}, (_, i) => {
+        const x = (i % n) / (n - 1), y = Math.floor(i / n) / (n - 1);
+        return .18 * x - .09 * y + .04 * Math.sin(x * 6 + y);
       });
-      return { n, values, min: Math.min(...values), max: Math.max(...values) };
-    }
-    function heatColor(v) {
-      const a = v < 0 ? [38, 132, 255] : [20, 184, 118];
-      const b = v < 0 ? [20, 184, 118] : [255, 85, 25];
-      const t = Math.min(1, Math.max(0, v / 0.13 + (v < 0 ? 1 : 0)));
-      return "rgb(" + a.map((c, i) => Math.round(c + (b[i] - c) * t)).join(",") + ")";
-    }
-    function meshHtml(plot = false, size = 440) {
-      const { n, values } = readings();
-      if (plot && s.meshView) {
-        const [yaw,pitch] = s.angles;
-        const proj = (x,y) => {
-          const u = x/(n-1)-.5, v = y/(n-1)-.5;
-          const across = u*Math.cos(yaw) - v*Math.sin(yaw);
-          const depth = u*Math.sin(yaw) + v*Math.cos(yaw);
-          return [310+across*290,235+290*depth*Math.sin(pitch)-values[y*n+x]*350*Math.cos(pitch)];
-        };
-        let faces = "";
-        for (let y = 0; y < n - 1; y++) {
-          for (let x = 0; x < n - 1; x++) {
-            const pts = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]];
-            const avg = pts.reduce((acc, [a, b]) => acc + values[b * n + a], 0) / 4;
-            faces += `<polygon points="${pts.map(([a, b]) => proj(a, b).join(",")).join(" ")}" fill="${heatColor(avg)}" stroke="#0b0c0e" stroke-width="1.6"/>`;
-          }
-        }
-        return `<svg viewBox="0 0 620 470" width="100%" height="${size}" style="cursor:grab">${faces}
-          <path d="M${proj(0,n-1)} L${proj(n-1,n-1)}" stroke="white" stroke-width="4"/></svg>`;
+      const min = Math.min(...values), max = Math.max(...values);
+      function color(v) {
+        const t = (v - (min + max) / 2) / Math.max(.001, max - min);
+        const end = t < 0 ? [38,132,255] : [255,85,25];
+        return "rgb(" + [20,184,118].map((c,i) => Math.round(c + (end[i] - c) * Math.abs(t) * 2)).join(",") + ")";
       }
-      return `<div class="board" style="width:${size}px;height:${size}px;grid-template-columns:repeat(${n},1fr);font-size:${n === 9 ? 15 : n === 5 ? 21 : 27}px">${values
-        .map((v, i) => {
-          const done = s.mode === "Probing" && i < Math.ceil(n * n * 0.55);
-          const bg = plot ? heatColor(v) : done ? "#14b876" : "#1f232c";
-          const txt = plot ? (v > 0 ? "+" : "") + v.toFixed(2) : done ? "✓" : "•";
-          return `<span style="background:${bg};color:${plot || done ? "#0b0c0e" : "#5e6573"}">${txt}</span>`;
-        })
-        .join("")}</div>`;
+      return {n, values, min, max, color};
     }
+
+    // Mirror view/calibrate/surface.rs, including the fixed diagonal and depth order.
+    function surface({n, values, min, max, color}) {
+      const [yaw, tilt] = s.angles;
+      const sin = Math.sin(yaw), cos = Math.cos(yaw), rise = Math.sin(tilt), run = Math.cos(tilt);
+      const project = (x,y,z) => [340 + x*cos - y*sin, 290 - (x*sin + y*cos)*rise - z*run];
+      const scale = 120 / Math.max(.05, max-min);
+      const points = values.map((v,i) => {
+        const x = 184 * (2*(i%n)/(n-1)-1), y = 184 * (2*Math.floor(i/n)/(n-1)-1);
+        return {p:project(x,y,(v-(min+max)/2)*scale), base:project(x,y,-80), ink:color(v)};
+      });
+      const line = (a,b,ink,w=1.5) => `<path d="M${a}L${b}" stroke="${ink}" stroke-width="${w}"/>`;
+      let svg = "";
+      points.forEach(({base,p},i) => {
+        svg += line(base,p,"#363c46");
+        if (i%n) svg += line(points[i-1].base,base,"#323944");
+        if (i>=n) svg += line(points[i-n].base,base,"#323944");
+      });
+      for (let r=0;r<n-1;r++) for (let c=0;c<n-1;c++) {
+        const a = (cos>0 ? n-2-r : r)*n + (sin>0 ? n-2-c : c);
+        const b = a+1, d = a+n, e = d+1;
+        for (const i of sin+cos>0 ? [e,a] : [a,e]) {
+          const vertices = [points[i],points[b],points[d]];
+          const fill = color((values[i]+values[b]+values[d])/3);
+          svg += `<polygon points="${vertices.map(v=>v.p).join(" ")}" fill="color-mix(in srgb, #0b0c0e 76%, ${fill})"/>`;
+          for (const j of [b,d]) {
+            const start = points[i].p, end = points[j].p;
+            const mid = start.map((v,k)=>(v+end[k])/2);
+            svg += line(start,mid,points[i].ink,3.5) + line(mid,end,points[j].ink,3.5);
+          }
+          for (const {p,ink} of vertices) svg += `<circle cx="${p[0]}" cy="${p[1]}" r="5" fill="${ink}"/>`;
+        }
+      }
+      const len = Math.hypot(sin*rise,cos), dx = sin*rise/len, dy = cos/len;
+      const offset = (80*run+14)*Math.abs(dy) + 36*Math.abs(dx) + 7;
+      const [x,y] = project(0,-184,0);
+      return `<svg viewBox="0 0 680 580" width="680" height="580" stroke-linecap="round" style="cursor:grab">${svg}
+        <g transform="translate(${x+dx*offset} ${y+dy*offset})"><rect x="-36" y="-14" width="72" height="28" rx="6" fill="#21262d"/>
+        <text class="mono" y="5" font-size="14" text-anchor="middle" fill="#f0f1f3">FRONT</text></g></svg>`;
+    }
+
+    function meshHtml(plot = false, size = 440) {
+      const mesh = readings();
+      if (plot && s.meshView) return surface(mesh);
+      const {n,values,color} = mesh;
+      const gap = size < 260 ? 4 : 5, side = (size-18+gap)/n-gap;
+      return `<div class="board" style="width:${size}px;height:${size}px;gap:${gap}px;grid-template-columns:repeat(${n},1fr)">${values
+        .map((_, index) => {
+          const i = (n-1-Math.floor(index/n))*n + index%n;
+          const done = s.mode === "Probing" && i < Math.ceil(n*n*.55);
+          const bg = plot ? color(values[i]) : done ? "#14b876" : "#1f232c";
+          const txt = plot ? values[i].toFixed(3) : done ? "✓" : "•";
+          const font = Math.min(24, side*1.48/txt.length);
+          return `<span style="font-size:${font}px;background:${bg};color:${plot || done ? "#0b0c0e" : "#5e6573"}">${txt}</span>`;
+        }).join("")}</div>`;
+    }
+
     function nozzlesSvg(w = 290) {
       return `<svg width="${w}" height="${Math.round(w * 0.8)}" viewBox="0 0 320 256">
         <path d="M22 224h276" stroke="#3a404d" stroke-width="8" stroke-linecap="round"/>
@@ -1577,9 +1635,9 @@
       if (result) {
         return `<div class="row fill">
           <section class="oled fill" style="justify-content:space-between">
-            <div class="oled-top"><span>BED MESH · ${n}×${n}</span><span>${saved ? "SAVED" : "STEP 1/2"}</span></div>
-            <div class="fill center" ${s.meshView ? "data-mesh" : ""}>${meshHtml(true, 470)}</div>
-            <div class="oled-top"><span>UNITS: MM</span><span>${s.meshView ? "WHITE EDGE · FRONT" : "FRONT EDGE ↓"}</span></div>
+            <div class="oled-top"><span>BED MESH · ${n}×${n}</span><span>UNITS · MM</span></div>
+            <div class="fill center" ${s.meshView ? "data-mesh" : ""}>${meshHtml(true, 480)}</div>
+            <div class="oled-top">${s.meshView ? '<span>DRAG TO ROTATE · HEIGHT EXAGGERATED</span><button data-a="meshReset" style="height:54px;width:150px;color:var(--oled-ink);font:700 18px Helvetica">↻　Reset view</button>' : "FRONT EDGE ↓"}</div>
           </section>
           <div class="col" style="width:454px">
             <div class="row" style="height:96px">
@@ -1589,11 +1647,12 @@
             <section class="oled fill" style="justify-content:flex-start;gap:18px">
               <div class="oled-top"><span style="color:#14b876">${saved ? "SAVED MESH" : "● LEVELING COMPLETE"}</span><span>${n}×${n}</span></div>
               <div class="oled-rule"></div>
-              <div class="spread"><span>Range</span><b class="mono" style="font-size:32px">${(max - min).toFixed(2)} mm</b></div>
+              <div class="spread"><span>Range</span><b class="mono" style="font-size:32px">${(max - min).toFixed(3)} mm</b></div>
               <div class="oled-rule"></div>
-              <div class="spread"><span>Lowest</span><b class="mono" style="font-size:26px;color:#2684ff">${fmt(min)}</b></div>
-              <div class="spread"><span>Highest</span><b class="mono" style="font-size:26px;color:#ff5519">${fmt(max)}</b></div>
-              ${s.meshView ? key("meshReset","Reset view","center-key dark") : ""}
+              <div class="spread"><span>Lowest</span><b class="mono" style="font-size:26px;color:#2684ff">${min.toFixed(3)} mm</b></div>
+              <div class="spread"><span>Highest</span><b class="mono" style="font-size:26px;color:#ff5519">${max.toFixed(3)} mm</b></div>
+              <div style="margin-top:auto;height:8px;background:linear-gradient(to right,#2684ff,#14b876,#ff5519)"></div>
+              <div class="oled-top" style="font-size:14px"><span>LOW</span><span>HIGH</span></div>
             </section>
             <div class="row" style="height:126px">
               ${s.saving ? savingKey(true) : saved
@@ -1680,7 +1739,7 @@
     }
 
     /* ==================== SETTINGS (Full-Height Scrollable Categories) ==================== */
-    // Mirror src/view/settings.rs and selector.rs. Wi-Fi is a proposed tab.
+    // Mirror src/view/settings.rs and selector.rs. Camera controls follow view/camera.rs.
     const XY = [30, 60, 90, 120, 160, 200], Z = [20, 30, 40], SPEED = [10, 25, 50, 100];
     const IDLE = [0, 5, 15, 30, 60], DELAY = [15, 30, 60, 120, 300];
     const CAM_ROT = [0, 90, 180, 270];
@@ -1820,6 +1879,134 @@
           "center-key fill " + (+s[field] === i ? "pressed" : ""))).join("")}</div>`;
     }
 
+    // Same screens and transitions as view/update.rs. All payloads are fixtures.
+    const release = { panel: "1.1.0", controller: "V3.1.0" };
+    const updateWarning = '<div class="update-warning">Keep the printer powered on until verification finishes.</div>';
+    const updateKey = (action, text, width, style = "") =>
+      key("update:" + action, text, "center-key " + style, false, "width:" + width + "px");
+    const backKey = () => updateKey("back", "Back", 170);
+    const updateSpacer = '<div class="fill"></div>';
+
+    function updateView() {
+      const u = s.update;
+      const frame = (info, buttons = "", height = 560) =>
+        `<div class="updates col" style="height:${height}px">
+          <section class="oled fill ${buttons ? "" : "center"}">${info}</section>
+          ${buttons}</div>`;
+      const row = (html, height = 84) => `<div class="row" style="height:${height}px">${html}</div>`;
+      if (u.screen === "menu") {
+        return frame(`<b>Software updates</b><div class="oled-rule"></div>
+          <strong>Artifex Panel　${s.panelVersion}　　 ·　　 Controller　${s.firmware}</strong>
+          <small>Put signed release files at the USB drive root or in Update/.</small>
+          ${updateSpacer}<small>Daily checks run while idle. Installation always requires confirmation.</small>`,
+          row(updateKey("github","Check GitHub",300) + updateKey("usb","Check USB",300) +
+            updateKey("adb","Review ADB bundle",300)) +
+          row(updateKey("back","Back",200) + updateSpacer +
+            updateKey("daily","Daily checks · " + (s.daily ? "On" : "Off"),300)));
+      }
+      if (u.screen === "offer") {
+        const app = s.panelVersion !== release.panel, controller = s.firmware !== release.controller;
+        const size = ((app ? 27.18 : 0) + (controller ? .39 : 0)).toFixed(2);
+        const summary = app || controller ? `${u.source} · ${size} MB total` : "No newer versions available";
+        const notes = u.source === "GITHUB" ? [
+          "Added", "Artifex Panel",
+          "- Browse recent G-code files and review the recommended bed zone before printing.",
+          "- Inspect each measured height and drag the 3D bed mesh to rotate it.",
+          "- Pair a browser from the touchscreen and manage local files over Wi-Fi.",
+          "Controller firmware", "- Check controller faults on connection and review signed firmware before installing."
+        ] : [];
+        const message = app && controller ? "Install both to restart Panel first, then confirm the controller update."
+          : app ? "Installing Panel will restart the app." : "Review the controller version and serial number before installing.";
+        let actions = "";
+        if (app && controller) actions = updateKey("app","Panel only",230) + updateKey("controller","Controller only",230)
+          + updateKey("both","Install both",230,"orange");
+        else if (app || controller) actions = app ? updateKey("app","Install Panel",230,"orange")
+          : updateKey("controller","Review controller",230,"orange");
+        return frame(`<div class="offer-summary">${summary}</div>
+          <strong>Panel　 ${s.panelVersion}　 →　 ${release.panel}</strong>
+          <strong>Controller　 ${s.firmware}　 →　 ${release.controller}</strong>
+          <div class="oled-rule"></div><div class="release-notes">${notes.map(line => `<div>${line}</div>`).join("")}</div>
+          ${updateSpacer}${actions ? `<small>${message}</small>${updateWarning}` : ""}`,
+          row(backKey() + updateSpacer + actions, 80), 650);
+      }
+      if (u.screen === "review" || u.screen === "recovery") {
+        const recovery = u.screen === "recovery";
+        const action = recovery ? "Recover controller" : s.firmware === u.target ? "Reinstall controller" : "Update controller";
+        return frame(`<small style="font-size:16px">ARTISAN A400 · CONTROLLER 40857216</small>
+          <div class="oled-rule"></div><b style="font-size:42px">${recovery ? "V1.0.0-boot" : s.firmware} → ${u.target}</b>
+          <small>Commit 91f3dbe020　 ·　 SHA-256 701c28e9dc81f7a5</small>${updateSpacer}
+          <div>${recovery ? "Interrupted update. Restore the verified copy from this panel."
+            : "This erases and rewrites only the controller application."}</div>${updateWarning}`,
+          row((recovery ? "" : updateKey("back","Back",220)) + updateSpacer + updateKey("write",action,380,"danger")));
+      }
+      if (u.screen === "report" || u.screen === "retry") {
+        const retry = u.screen === "retry";
+        return frame(`<div class="col center fill"><b>Software updates</b><small>${u.message}</small></div>`,
+          row(updateKey(retry ? "retry" : "back", retry ? "Check controller" : "Done",340,"orange")));
+      }
+      return frame(`<b>${u.screen === "writing" ? "Writing controller firmware · " + u.progress + "%" : u.message}</b>
+        ${u.screen === "writing" ? `<div class="update-track"><div style="width:${u.progress}%"></div></div>` : ""}${updateWarning}`);
+    }
+
+    function updateAction(action) {
+      const u = s.update;
+      const report = message => { u.screen = "report"; u.message = message; };
+      const wait = (message, next) => {
+        u.screen = "working";
+        u.message = message;
+        later(next, 1100);
+      };
+      switch (action) {
+        case "back": s.update = null; break;
+        case "daily":
+          s.daily = !s.daily;
+          s.checkDue = s.daily;
+          break;
+        case "github": case "usb":
+          u.source = action.toUpperCase();
+          wait("Checking signed release…", () => {
+            if (action === "usb" && !s.usb) return report("No manifest.json found at the USB root or in Update/.");
+            if (action === "github" && !(s.wifiEnabled && s.wifi)) return report("Wi-Fi disconnected");
+            if (action === "github") s.available = s.panelVersion !== release.panel || s.firmware !== release.controller;
+            u.screen = "offer";
+          });
+          break;
+        case "adb": u.target = s.firmware; u.screen = "review"; break;
+        case "app": case "both": case "controller":
+          if (s.targets.some(Boolean)) return report("Turn off both nozzles and the bed first");
+          wait("Preparing and verifying update…", () => {
+            if (action === "controller") { u.screen = "review"; return; }
+            wait("Installing Panel…", () => {
+              s.panelVersion = release.panel;
+              s.available = false;
+              if (action === "both") u.screen = "review";
+              else report(`Artifex Panel ${s.panelVersion} installed.`);
+            });
+          });
+          break;
+        case "write":
+          if (s.targets.some(Boolean)) return report("Turn off both nozzles and the bed first");
+          u.screen = "writing";
+          u.progress = 0;
+          later(function tick() {
+            u.progress += 5;
+            if (u.progress < 100) return later(tick, 120);
+            wait("Checking controller restart…", () => {
+              s.firmware = u.target;
+              s.available = false;
+              report(`Transfer complete · Controller reports ${s.firmware} · Sent 91f3dbe020`);
+            });
+          }, 120);
+          break;
+        case "interrupt":
+          clearTimeout(timer);
+          u.screen = "retry";
+          u.message = "Controller connection interrupted. Check the connection and try again.";
+          break;
+        case "retry": wait("Checking controller restart…", () => u.screen = "recovery"); break;
+      }
+    }
+
     function settingsView() {
       const cats = [
         ["General", "orange", escapeHtml(s.machineName)],
@@ -1827,8 +2014,8 @@
         ["Hardware", "green", `XY ${XY[s.xy]} · Z ${Z[s.z]} mm/s`],
         ["Camera", "green", !s.camera ? "Not connected" : `Live · ${CAM_RES[s.camRes][0]}`],
         ["Standby", "blue", s.idle ? `After ${IDLE[s.idle]} min idle` : "Idle timeout off"],
-        ["System", "pressed-ink", "Boot & firmware"],
-        ["Remote access", "orange", s.remoteEnabled ? "192.168.0.56:7125" : "Off"],
+        ["System", "pressed-ink", s.available ? "Update available" : "Boot & firmware"],
+        ["Remote access", "blue", s.remoteEnabled ? "Moonraker enabled" : "Off"],
       ];
       let rows;
       switch (s.setCat) {
@@ -1857,7 +2044,7 @@
                 selector("camRotate", CAM_ROT.map(d => d + "°")))
               + setting("Resolution", `MJPEG · ${CAM_RES[s.camRes][1]} @ 30 fps`,
                 selector("camRes", CAM_RES.map(r => r[0])))
-              + setting("Anti-flicker", "Power line frequency for LEDs",
+              + setting("Anti-flicker", `Power line frequency · ${CAM_FLICKER[s.camFlicker]}`,
                 selector("camFlicker", CAM_FLICKER))
               + setting("Image tuning", `Exp ${CAM_EXP[s.camExp][0]} · WB ${CAM_WB[s.camWb][0]} · Bright ${CAM_BRIGHT[s.camBright] >= 0 ? "+" : ""}${CAM_BRIGHT[s.camBright]}`,
                 `<strong style="color:var(--blue)">ADJUST →</strong>`, "camTune")
@@ -1878,17 +2065,22 @@
         case 5:
           rows = setting("Startup video", "Play the Snapmaker animation and sound on the next boot.",
             switchPill(s.startupVideo), "toggle:startupVideo")
-            + setting("Firmware update", "Review a signed update sent over ADB.",
-              key("review", "Review update", "center-key orange", false, "height:54px;width:220px;font-size:19px"))
-            + setting("Panel build", "Artifex Panel · TE Field · GLES 3", "<strong>v1.0.0</strong>")
-            + setting("Controller firmware", "Online", '<b class="mono" style="color:var(--green)">V3.0.0</b>');
+            + setting("Software updates", s.available ? "Update available · Review before installing" : "Artifex Panel and controller firmware",
+              key("review", "Updates", "center-key orange", false, "height:58px;width:220px;font-size:19px"))
+            + setting("Panel build", "Artifex Panel · TE Field · GLES 3", `<strong>v${s.panelVersion}</strong>`)
+            + setting("Controller firmware", "Online", `<b class="mono" style="color:var(--green)">${s.firmware}</b>`);
           break;
         case 6:
-          rows = setting("Remote access", "Web dashboard & Moonraker on local network",
-            switchPill(s.remoteEnabled), "toggle:remoteEnabled")
-            + setting("Address", "Open in browser or OrcaSlicer", '<b class="mono">192.168.0.56:7125</b>')
-            + setting("Browser pairing", "Approve new browsers on this screen",
-              key("pairDemo", "Preview prompt", "center-key orange", !s.remoteEnabled, "height:54px;width:220px;font-size:19px"));
+          rows = setting("Moonraker", "Allow printing over HTTP on trusted networks only",
+            switchPill(s.remoteEnabled), "toggle:remoteEnabled");
+          if (s.remoteEnabled) {
+            rows += setting("Printer address", "Select Klipper in your slicer",
+              `<b class="mono">${s.wifiEnabled && s.wifi ? "192.168.0.56:7125" : "Wi-Fi disconnected"}</b>`)
+              + setting("API key", s.keyVisible ? "Tap to hide" : "Tap to show",
+                `<b class="mono">${s.keyVisible ? s.apiKey : "••••••••••••••••"}</b>`, "showKey")
+              + '<div class="fill"></div>'
+              + holdKey("rotateKey","HOLD","Regenerate API key","dark","height:127px","Disconnects clients and invalidates the previous key");
+          }
           break;
       }
       return `<div class="row fill"><div class="cat-scroll">
@@ -2034,7 +2226,7 @@
           <section class="oled fill" style="padding:16px 20px;gap:12px">
             <div class="oled-top">
               <span style="color:#14b876;font-weight:700">● LIVE · ${res[1]} · 30 FPS</span>
-              <span>${night ? "IR NIGHT MODE · " : "ENCLOSURE LIGHT ON · "}INNOMAKER-U20CAM</span>
+              <span>${night ? "IR NIGHT · " : "ENCLOSURE LIGHT ON · "}INNOMAKER-U20CAM</span>
             </div>
             <div class="cam-stage">
               <button class="cam-stage-btn" data-a="${tuning ? "close" : "camExit"}" aria-label="${tuning ? "Close image tuning" : "Shrink camera preview"}">
@@ -2079,12 +2271,9 @@
           </div>
         </div></div>`;
       }
-      if (s.modal === "update") return `<div class="scrim"><div class="dialog">
-        <b>Firmware update</b>No signed update staged.
-        ${key("close","Done","center-key dark")}</div></div>`;
       if (s.modal === "pair") return `<div class="scrim"><div class="dialog" style="width:640px">
         <section class="oled" style="gap:12px;height:206px;justify-content:space-between">
-          <div class="oled-top"><span style="color:#ff5519">PAIR NEW DEVICE</span><span>58s</span></div>
+          <div class="oled-top"><span style="color:#ff5519">PAIR NEW DEVICE</span><span id="pair-seconds">${s.pairSeconds}s</span></div>
           <div class="mono" style="font-size:58px;font-weight:700;text-align:center;letter-spacing:6px">482 917</div>
           <div style="text-align:center;color:#8b909c;font-size:18px;font-weight:600">Safari · 192.168.0.42</div>
         </section>
@@ -2169,7 +2358,7 @@
     let standbyTimer, idleTimer;
     function resetIdle() {
       clearTimeout(idleTimer);
-      if (s.idle && !s.job && !s.mode && !s.sleep && !s.osk && !s.modal && cool())
+      if (s.idle && !s.update && !s.job && !s.mode && !s.sleep && !s.osk && !s.modal && cool())
         idleTimer = setTimeout(() => click("idleDemo"), IDLE[s.idle] * 60000);
     }
     function sleep() {
@@ -2255,6 +2444,8 @@
       } else if (track.dataset.selector === "camBright") {
         const v = CAM_BRIGHT[index];
         track.closest(".set-row").querySelector(".k-sub").textContent = `UVC brightness (${v >= 0 ? "+" : ""}${v})`;
+      } else if (track.dataset.selector === "camFlicker") {
+        track.closest(".set-row").querySelector(".k-sub").textContent = "Power line frequency · " + CAM_FLICKER[index];
       } else if (track.dataset.selector === "camExp") {
         track.closest(".set-row").querySelector(".k-sub").textContent = CAM_EXP[index][1];
       } else if (track.dataset.selector === "camWb") {
@@ -2278,9 +2469,9 @@
           value = centers.reduce((best,c,i) => Math.abs(ev.clientX - c) < Math.abs(ev.clientX - centers[best]) ? i : best, 0);
           paintSelector(track, value);
         } else if (mesh) {
-          s.angles = [yaw + (ev.clientX - x) / rect.width * 4,
-            Math.max(.25, Math.min(1.3, pitch + (ev.clientY - y) / rect.height * 2))];
-          track.innerHTML = meshHtml(true,470);
+          s.angles = [yaw + (ev.clientX - x) / rect.width * Math.PI * 2,
+            Math.max(Math.PI/12, Math.min(5*Math.PI/12, pitch + (ev.clientY - y) / rect.height * 2))];
+          track.innerHTML = meshHtml(true,480);
         } else {
           value = ev.clientX >= rect.x + rect.width/2;
           track.classList.toggle("on", value);
@@ -2289,7 +2480,10 @@
       track.onpointermove(e);
       track.onpointerup = track.onpointercancel = track.onlostpointercapture = ev => {
         track.onpointermove = track.onpointerup = track.onpointercancel = track.onlostpointercapture = null;
-        if (mesh) return;
+        if (mesh) {
+          if (ev.type !== "pointerup") { s.angles = [yaw,pitch]; render(); }
+          return;
+        }
         if (ev.type !== "pointerup") return render();
         if (field) click(`choose:${field}:${value}`);
         else if (s.armed !== value) {
@@ -2335,44 +2529,62 @@
 
 
     function render() {
+      cancelLongPress();
       cancelHold();
       panel.inert = false;
       panel.classList.toggle("theme-dark", s.dark);
       resetIdle();
+      if (s.checkDue && !s.update && !s.job && !s.mode && !s.sleep && s.wifiEnabled && s.wifi) {
+        s.available = s.panelVersion !== release.panel || s.firmware !== release.controller;
+        s.checkDue = false;
+      }
       const wasKeyboard = !!panel.querySelector(".osk-deck");
       const wasDialog = !!panel.querySelector(".dialog");
       const wasTuneSheet = !!panel.querySelector(".cam-tune-sheet");
       const scroll = panel.querySelector(".settings-scroll");
       const scrollTop = scroll?.scrollTop;
+      const categoryTop = panel.querySelector(".cat-scroll")?.scrollTop || 0;
       const fileTop = panel.querySelector(".file-grid")?.scrollTop;
       const oldPath = panel.dataset.path;
       panel.dataset.path = s.path;
       const oldTab = panel.dataset.tab;
       const tab = s.page === 4 && !s.sleep && !s.job ? String(s.setCat) : "";
       panel.dataset.tab = tab;
-      const body = s.sleep ? standbyView() : s.job
+      const body = s.update ? updateView() : s.sleep ? standbyView() : s.job
         ? jobView()
         : [filesView, filamentView, moveView, calibrateView, settingsView][s.page]();
-      panel.innerHTML = s.sleep ? body : body + (!s.job && !s.mode ? dock() : "") + dialogView();
+      panel.innerHTML = s.update || s.sleep ? body : body + (!s.job && !s.mode ? dock() : "") + dialogView();
       const slide = { duration:220, easing:"cubic-bezier(.22,1,.36,1)" };
       if (!wasKeyboard) panel.querySelector(".osk-deck")?.animate([{ transform:"translateY(480px)" }, {}], slide);
       if (!wasDialog) panel.querySelector(".dialog")?.animate([{ transform:"translateY(760px)" }, {}], slide);
       if (!wasTuneSheet) panel.querySelector(".cam-tune-sheet")?.animate([{ transform:"translateY(380px)" }, {}], slide);
+      const categories = panel.querySelector(".cat-scroll");
+      if (categories) {
+        categories.scrollTop = categoryTop;
+        if (tab !== oldTab) {
+          const active = categories.querySelector(".pressed");
+          const bottom = active.offsetTop - categories.offsetTop + active.offsetHeight + 5;
+          categories.scrollTop = Math.min(bottom - active.offsetHeight - 5, Math.max(categoryTop, bottom - categories.clientHeight));
+        }
+      }
       const rows = panel.querySelector(".settings-scroll");
       if (rows && scroll && oldTab === tab) rows.scrollTop = scrollTop;
       const files = panel.querySelector(".file-grid");
       if (files && oldPath === s.path && fileTop) files.scrollTop = fileTop;
       if (rows && scroll && oldTab !== tab) rows.animate([{opacity:0},{opacity:1}],150);
       panel.querySelectorAll("[data-selector]").forEach(track => paintSelector(track,+s[track.dataset.selector]));
-      const busy = !!(s.job || s.sleep || s.mode || s.osk || s.modal || s.camFull || s.homing || s.feed);
-      for (const id of ["demo","demodual","camDemo","camPlug","wifiDemo","usb","idleDemo"]) {
+      const busy = !!(s.update || s.job || s.sleep || s.mode || s.osk || s.modal || s.camFull || s.homing || s.feed);
+      for (const id of ["updatesDemo","pairDemo","demo","demodual","camDemo","camPlug","wifiDemo","usb","idleDemo"]) {
         const button = document.querySelector(`[data-a="${id}"]`);
         if (!button) continue;
-        button.disabled = (id === "camPlug" ? !!(s.sleep || s.mode || s.osk || s.homing || s.feed) : busy) || (id === "idleDemo" && !cool());
+        button.disabled = busy || (id === "idleDemo" && !cool());
+        if (id === "camPlug") button.disabled = !!(s.update || s.sleep || s.mode || s.osk || s.homing || s.feed);
+        if (id === "usb" && s.update?.screen === "menu") button.disabled = false;
         if (id === "usb") button.textContent = s.usb ? "Detach USB" : "Attach USB";
         if (id === "camPlug") button.textContent = s.camera ? "Detach camera" : "Attach camera";
       }
 
+      document.querySelector('[data-a="update:interrupt"]').hidden = s.update?.screen !== "writing";
       document.getElementById("t-light").classList.toggle("on", !s.dark);
       document.getElementById("t-dark").classList.toggle("on", s.dark);
       document.querySelector('[data-a="finish"]').disabled = s.job !== "Printing" || !!s.modal || !!s.osk;
@@ -2420,7 +2632,7 @@
       s.dirs[s.path] = (s.dirs[s.path] || []).filter((x) => typeof x === "string" || !set.has(x));
       if (set.has(s.id)) {
         const remaining = dirFiles();
-        s.id = remaining.length ? remaining[0] : null;
+        selectFile(remaining[0] ?? null);
       }
       s.batchSel = [];
       s.batchMode = false;
@@ -2441,10 +2653,17 @@
       if (tag) tag.textContent = tag.dataset.idle;
       holdState = null;
     }
+    let keyTimer, pairTimer;
+    function rotateKey() {
+      s.apiKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, "0")).join("");
+      s.keyVisible = false;
+    }
+
     function fireHold(action) {
       if (action === "start") { clearTimeout(timer); begin(false); }
       else if (action === "zcal") { s.fromLeveling = false; beginZ(); }
       else if (action === "standby" && cool()) sleep();
+      else if (action === "rotateKey") rotateKey();
       else if (action === "forget") {
         const name = WIFIS[s.network][0];
         s.known = s.known.filter(v => v !== name);
@@ -2479,7 +2698,7 @@
       contacts.clear();
     });
 
-    /* Long-press on a file tile (420ms) enters selection mode */
+    /* Long-press on a file tile (800ms) enters selection mode */
     let lpTimer = null;
     let suppressClick = false;
     function cancelLongPress() {
@@ -2488,6 +2707,10 @@
     panel.addEventListener("pointerdown", (e) => {
       const tile = e.target.closest("[data-longpress]");
       if (tile && e.button === 0 && !s.batchMode) {
+        tile.setPointerCapture(e.pointerId);
+        tile.onpointermove = move => {
+          if (Math.hypot(move.clientX - e.clientX, move.clientY - e.clientY) > 10) cancelLongPress();
+        };
         const id = Number(tile.dataset.longpress);
         lpTimer = setTimeout(() => {
           lpTimer = null;
@@ -2495,7 +2718,7 @@
           s.batchMode = true;
           s.batchSel = [id];
           render();
-        }, 420);
+        }, 800);
         return;
       }
       const btn = e.target.closest("[data-hold]");
@@ -2529,7 +2752,6 @@
     for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) {
       panel.addEventListener(ev, (e) => {
         cancelLongPress();
-        if (suppressClick) setTimeout(() => (suppressClick = false), 50);
         if (holdState && e.pointerId === holdState.id) cancelHold();
       });
     }
@@ -2550,6 +2772,8 @@
         case "reset": {
           clearTimeout(standbyTimer);
           clearTimeout(scanTimer);
+          clearTimeout(keyTimer);
+          clearInterval(pairTimer);
           clearTimeout(feedbackTimer);
           clearTimeout(timer);
           const keepDark = s.dark;
@@ -2559,10 +2783,10 @@
         }
         case "page": s.tool = s.active; s.page = n; s.batchMode = false; s.batchSel = []; break;
         case "setcat": s.setCat = n; break;
-        case "source": s.path = n ? "USB" : "Local"; s.id = dirFiles()[0] ?? null; break;
-        case "folder": s.path += "/" + v; s.id = dirFiles()[0] ?? null; break;
-        case "up": s.path = s.path.split("/")[0]; s.id = dirFiles()[0] ?? null; break;
-        case "select": s.id = n; break;
+        case "source": s.path = n ? "USB" : "Local"; selectFile(dirFiles()[0] ?? null); break;
+        case "folder": s.path += "/" + v; selectFile(dirFiles()[0] ?? null); break;
+        case "up": s.path = s.path.split("/")[0]; selectFile(dirFiles()[0] ?? null); break;
+        case "select": selectFile(n); break;
         case "togglebatch":
           s.batchMode = !s.batchMode;
           s.batchSel = [];
@@ -2584,8 +2808,8 @@
           break;
         }
         case "togglezone": s.zone = s.zone ? 0 : 1; break;
-        case "demo": s.id = 0; begin(true); break;
-        case "demodual": s.id = 2; begin(true); break;
+        case "demo": selectFile(0); begin(true); break;
+        case "demodual": selectFile(2); begin(true); break;
         case "finish":
           s.job = "Complete"; s.amt = 100; s.targets = [0, 0, 0]; s.modal = ""; s.options = false;
           if (s.armed) s.sleep = "cooling";
@@ -2610,7 +2834,7 @@
           s.fresh = false;
           break;
         case "applytemp": s.targets[s.edit] = s.draft; s.actual[s.edit] = s.draft || 24; s.modal = ""; break;
-        case "close": if (s.modal === "joining") clearTimeout(timer); s.modal = ""; break;
+        case "close": clearInterval(pairTimer); if (s.modal === "joining") clearTimeout(timer); s.modal = ""; break;
         case "grid": case "meshView": case "zStep": s[k] = n; break;
 
         case "feed": startFeed(s.active, v); break;
@@ -2625,12 +2849,12 @@
             s.mode = "Probing";
             s.actual = [150, 24, s.levelTemp];
             later(() => {
-              s.mode = "Level complete"; s.meshView = 0;
+              s.mode = "Level complete"; s.meshView = 0; s.angles = [-.62, .56];
               s.targets = [0,0,0]; s.actual = [24,24,24];
             }, 1800);
           }, 1200);
           break;
-        case "saved": s.mode = "Saved mesh"; s.fromLeveling = false; s.grid = s.saved.grid; s.levelTemp = s.saved.temp; s.meshView = 0; break;
+        case "saved": s.angles = [-.62, .56]; s.mode = "Saved mesh"; s.fromLeveling = false; s.grid = s.saved.grid; s.levelTemp = s.saved.temp; s.meshView = 0; break;
         case "save":
           s.saving = true;
           later(() => {
@@ -2647,7 +2871,13 @@
         case "cancelcal": endCal(); break;
         // Settings & OSK
         case "choose": s[v] = v === "dark" ? w === "1" : Number(w); break;
-        case "toggle": s[v] = !s[v]; break;
+        case "toggle":
+          s[v] = !s[v];
+          if (v === "remoteEnabled") {
+            s.keyVisible = false;
+            if (s.remoteEnabled && !s.apiKey) rotateKey();
+          }
+          break;
         case "radio":
           s.wifiEnabled = !s.wifiEnabled;
           if (s.wifiEnabled && !s.wifi) s.wifi = s.known[0] || "";
@@ -2670,12 +2900,34 @@
         case "connect": connect(); break;
         case "password": password(); break;
         case "reveal": s.osk.secret = !s.osk.secret; break;
-        case "review": s.modal = "update"; break;
-        case "pairDemo": s.modal = "pair"; break;
+        case "review": case "updatesDemo": openUpdates(); break;
+        case "update": updateAction(v); break;
+        case "showKey":
+          s.keyVisible = !s.keyVisible;
+          clearTimeout(keyTimer);
+          if (s.keyVisible) keyTimer = setTimeout(() => {
+            s.keyVisible = false;
+            if (panel.querySelector('[data-a="showKey"]')) render();
+          }, 60000);
+          break;
+        case "pairDemo":
+          if (!s.remoteEnabled) {
+            s.remoteEnabled = true;
+            if (!s.apiKey) rotateKey();
+          }
+          s.modal = "pair";
+          s.pairSeconds = 60;
+          pairTimer = setInterval(() => {
+            if (s.modal !== "pair" || !--s.pairSeconds) {
+              clearInterval(pairTimer);
+              if (s.modal === "pair") click("close");
+            } else document.querySelector("#pair-seconds").textContent = s.pairSeconds + "s";
+          }, 1000);
+          break;
         case "usb":
           s.usb = !s.usb;
           if (!s.usb && s.path.startsWith("USB")) {
-            s.path = "Local"; s.id = dirFiles()[0] ?? null;
+            s.path = "Local"; selectFile(dirFiles()[0] ?? null);
             s.batchMode = false; s.batchSel = [];
           }
           break;
@@ -2704,7 +2956,7 @@
         case "options": s.options = !s.options; break;
         case "arm": s.armed = !s.armed; break;
         case "disarm": s.armed = false; break;
-        case "meshReset": s.angles = [.65, .68]; break;
+        case "meshReset": s.angles = [-.62, .56]; break;
         case "editname":
           s.osk = { field: "name", label: "Machine name", value: s.machineName, secret: false, shift: false, symbols: 0 };
           break;
@@ -2776,13 +3028,14 @@
 
     function moveAxis(axis, delta) {
       if (!s.xyz) return;
-      s.xyz[axis] = Math.min(400, Math.max(0, s.xyz[axis] + delta));
+      const [low, high] = [[-31.6,375.4],[-2.6,404.4],[0,420]][axis];
+      s.xyz[axis] = Math.min(high, Math.max(low, s.xyz[axis] + delta));
       const el = document.getElementById("axis" + axis);
       if (el) el.textContent = s.xyz[axis].toFixed(1);
     }
 
     document.addEventListener("click", (e) => {
-      if (suppressClick) { suppressClick = false; return; }
+      if (suppressClick && e.detail) { suppressClick = false; return; }
       if (e.target.classList.contains("scrim")) return click("close");
       if (e.target.classList.contains("osk-wrap")) return click("oskcancel");
       const b = e.target.closest("button[data-a]");
@@ -2790,7 +3043,10 @@
       if (e.target.closest(".rocker") && e.detail) return;
       click(b.dataset.a);
     });
-    document.addEventListener("pointerdown", resetIdle);
+    document.addEventListener("pointerdown", () => {
+      suppressClick = false;
+      resetIdle();
+    });
     document.addEventListener("keydown", (e) => {
       if (panel.inert) return;
       if (s.sleep) { if (e.key === "Escape") click(s.sleep === "sleeping" ? "wake" : "cancelSleep"); return; }
@@ -2809,6 +3065,8 @@
       }
     });
 
+    if (location.hash === "#updates") openUpdates();
+    if (location.hash === "#mesh") { s.page = 3; s.grid = 2; s.saved = {grid:2,temp:70}; s.mode = "Saved mesh"; }
     render();
   </script>
 </body>
