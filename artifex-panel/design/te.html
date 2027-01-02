@@ -617,6 +617,134 @@
     @keyframes expand { from { margin-left:140px; } }
     .toolbar { color-scheme:light dark; }
 
+    /* Camera preview mockup */
+    .cam-oled {
+      height: 326px;
+      flex-shrink: 0;
+      padding: 14px 18px;
+      gap: 10px;
+    }
+    .cam-stage {
+      flex: 1;
+      min-height: 0;
+      border-radius: 10px;
+      background: #07080a;
+      border: 1px solid #1f232c;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .cam-feed-wrap {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), filter 180ms ease;
+    }
+    .cam-stage-btn {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .cam-pill {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      padding: 7px 14px;
+      border-radius: 10px;
+      background: rgba(11, 12, 14, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #f4f4f0;
+      font: 700 14px/1 var(--mono);
+      pointer-events: none;
+    }
+    .cam-tag {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      padding: 6px 11px;
+      border-radius: 8px;
+      background: rgba(11, 12, 14, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #a5abb8;
+      font: 700 13px/1 var(--mono);
+      pointer-events: none;
+    }
+    .cam-full {
+      position: absolute;
+      inset: 0;
+      background: var(--chassis);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      z-index: 20;
+    }
+    .cam-tune-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 20px;
+      z-index: 26;
+      pointer-events: none;
+    }
+    .cam-tune-sheet {
+      pointer-events: auto;
+      background: var(--chassis);
+      border: 2px solid var(--oled-bezel);
+      border-radius: 22px;
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.55);
+    }
+    .cam-tune-sheet .set-row {
+      height: 74px;
+      min-height: 74px;
+      margin-bottom: 0;
+      padding: 10px 18px;
+    }
+    .cam-toggle {
+      position: absolute;
+      bottom: 0;
+      left: 86px;
+      height: 74px;
+      width: 74px;
+      border-radius: 13px;
+      background: #212327;
+      color: #d0d2d7;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .cam-toggle.on {
+      background: #172722;
+      color: #14b876;
+      border: 1.5px solid #14b876;
+    }
+    .cam-toggle .dot {
+      position: absolute;
+      right: 8px;
+      top: 8px;
+      background: var(--green);
+    }
+    .mini-seg[data-selector=camRotate] { width: 344px; }
+    .mini-seg[data-selector=camRes],
+    .mini-seg[data-selector=camFlicker] { width: 332px; }
+    .mini-seg[data-selector=camBright],
+    .mini-seg[data-selector=camExp],
+    .mini-seg[data-selector=camWb] { width: 452px; gap: 6px; }
+
 
 
     /* Mesh board */
@@ -791,6 +919,8 @@
         <button data-a="theme:1" id="t-dark">Dark</button>
       </div>
       <span class="spacer"></span>
+      <button class="act" data-a="camDemo">Camera concept</button>
+      <button class="act" data-a="camPlug">Detach camera</button>
       <button class="act" data-a="wifiDemo">Wi-Fi concept</button>
       <button class="act" data-a="usb">Attach USB</button>
       <button class="act" data-a="idleDemo">Idle countdown</button>
@@ -877,6 +1007,15 @@
       network: 0, scanning: false,
       lightLevel: 5, soundMode: 2, soundVolume: 4, xy: 3, z: 2, speed: 2, jogMode: 0,
       remoteEnabled: true,
+      camera: true,
+      camFull: false,
+      camRotate: 0,
+      camRes: 2,
+      camFlicker: 1,
+      camBright: 2,
+      camExp: 0,
+      camWb: 0,
+      printCam: false,
       homing: false, tool: 0,
       startupVideo: false,
       idle: 0, delay: 1, afterPrint: false, armed: false,
@@ -896,6 +1035,7 @@
     let s = initial();
     let timer, scanTimer, feedbackTimer;
     if (location.hash === "#wifi") { s.page = 4; s.setCat = 1; }
+    if (location.hash === "#camera") { s.page = 4; s.setCat = 3; s.camera = true; }
 
     function later(fn, ms = 1400) {
       clearTimeout(timer);
@@ -1543,6 +1683,129 @@
     // Mirror src/view/settings.rs and selector.rs. Wi-Fi is a proposed tab.
     const XY = [30, 60, 90, 120, 160, 200], Z = [20, 30, 40], SPEED = [10, 25, 50, 100];
     const IDLE = [0, 5, 15, 30, 60], DELAY = [15, 30, 60, 120, 300];
+    const CAM_ROT = [0, 90, 180, 270];
+    const CAM_RES = [
+      ["480p", "640×480"],
+      ["720p", "1280×720"],
+      ["1080p", "1920×1080"],
+    ];
+    const CAM_FLICKER = ["Off", "50 Hz", "60 Hz"];
+    const CAM_BRIGHT = [-32, -16, 0, 16, 32];
+    const CAM_EXP = [
+      ["Auto", "Aperture priority (auto)", 0],
+      ["1/250", "Manual · 1/250 s (4 ms)", -0.22],
+      ["1/125", "Manual · 1/125 s (8 ms)", -0.10],
+      ["1/60", "Manual · 1/60 s (16.6 ms)", 0.04],
+      ["1/30", "Manual · 1/30 s (33.3 ms)", 0.20],
+    ];
+    const CAM_WB = [
+      ["Auto", "Automatic color temperature", ""],
+      ["3000K", "Warm LED · 3000 K", "sepia(0.24) saturate(1.15)"],
+      ["4000K", "Neutral · 4000 K", "sepia(0.08) saturate(1.04)"],
+      ["5000K", "Daylight · 5000 K", ""],
+      ["6500K", "Cool LED · 6500 K", "hue-rotate(-10deg) saturate(0.92)"],
+    ];
+
+    function camTransformStyle() {
+      const deg = CAM_ROT[s.camRotate];
+      const scale = deg === 90 || deg === 270 ? 0.5625 : 1;
+      const bright = Math.max(0.45, 1 + CAM_BRIGHT[s.camBright] / 90 + CAM_EXP[s.camExp][2]);
+      const night = s.lightLevel === 0;
+      const wb = night ? "" : CAM_WB[s.camWb][2];
+      const filter = night
+        ? `grayscale(1) contrast(1.18) brightness(${(bright * 0.96).toFixed(2)})`
+        : `${wb ? wb + " " : ""}brightness(${bright.toFixed(2)})`;
+      return `transform:rotate(${deg}deg) scale(${scale.toFixed(4)});filter:${filter}`;
+    }
+
+    function camFeedSvg(large = false) {
+      const night = s.lightLevel === 0;
+      const bed = night ? "#1c2026" : "#18202b";
+      const grid = night ? "#333944" : "#283447";
+      const model = night ? "#d4d8e0" : "#ff6a33";
+      const gantry = night ? "#7c8491" : "#4b5563";
+      const nozGlow = s.job === "Printing" ? (night ? "#ffffff" : "#ff5519") : (night ? "#9aa3b2" : "#2684ff");
+      const hud = large ? 15 : 13;
+      return `<svg viewBox="0 16 640 344" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <defs>
+          <radialGradient id="camGlow" cx="50%" cy="38%" r="68%">
+            <stop offset="0%" stop-color="${night ? "#2d323a" : "#252c36"}"/>
+            <stop offset="100%" stop-color="#07080a"/>
+          </radialGradient>
+        </defs>
+        <rect width="640" height="360" fill="url(#camGlow)"/>
+        <!-- Chamber rails -->
+        <rect x="0" y="0" width="640" height="34" fill="#101216"/>
+        <rect x="44" y="28" width="552" height="10" rx="3" fill="${gantry}" opacity="0.65"/>
+        <!-- Heated bed perspective -->
+        <polygon points="102,326 176,184 464,184 538,326" fill="${bed}" stroke="${grid}" stroke-width="2"/>
+        <g stroke="${grid}" stroke-width="1.2" opacity="0.85">
+          <line x1="158" y1="218" x2="482" y2="218"/>
+          <line x1="140" y1="254" x2="500" y2="254"/>
+          <line x1="121" y1="290" x2="519" y2="290"/>
+          <line x1="234" y1="184" x2="192" y2="326"/>
+          <line x1="292" y1="184" x2="278" y2="326"/>
+          <line x1="348" y1="184" x2="362" y2="326"/>
+          <line x1="406" y1="184" x2="448" y2="326"/>
+        </g>
+        <!-- Printed Helix vase silhouette -->
+        <g transform="translate(320 250)">
+          <ellipse cx="0" cy="24" rx="48" ry="15" fill="#090a0d" opacity="0.55"/>
+          <path d="M-38 20 C-48 -14 -28 -52 -32 -84 L32 -84 C28 -52 48 -14 38 20 Z" fill="${model}" opacity="${night ? 0.82 : 0.92}"/>
+          <path d="M-36 10 C-10 18 12 18 36 10 M-39 -12 C-12 -4 14 -4 39 -12 M-34 -36 C-10 -28 12 -28 34 -36 M-33 -60 C-10 -53 12 -53 33 -60" fill="none" stroke="#0b0c0e" stroke-opacity="0.28" stroke-width="2"/>
+          <ellipse cx="0" cy="-84" rx="32" ry="9" fill="${night ? "#f1f4f9" : "#ff946b"}"/>
+        </g>
+        <!-- Dual-extruder printhead -->
+        <g transform="translate(${s.job === "Printing" ? 314 : 228} ${s.job === "Printing" ? 86 : 58})">
+          <rect x="-46" y="0" width="92" height="58" rx="8" fill="#1b1f27" stroke="#6c7484" stroke-width="2"/>
+          <rect x="-32" y="10" width="24" height="22" rx="4" fill="#2c3240"/>
+          <rect x="8" y="10" width="24" height="22" rx="4" fill="#2c3240"/>
+          <polygon points="-24,58 -12,58 -18,74" fill="${nozGlow}"/>
+          <polygon points="14,58 26,58 20,74" fill="#6c7484"/>
+          <circle cx="-18" cy="76" r="4" fill="${nozGlow}" opacity="0.85"/>
+        </g>
+        <!-- Subtle reticle corners -->
+        <g stroke="#ffffff" stroke-opacity="0.24" stroke-width="1.5" fill="none">
+          <path d="M22 44V24h20M618 44V24h-20M22 316v20h20M618 316v20h-20"/>
+        </g>
+        <text x="26" y="346" fill="#ffffff" fill-opacity="0.45" font-family="monospace" font-size="${hud}">ARTISAN CHAMBER · ${night ? "IR 850NM" : "DAYLIGHT"}</text>
+      </svg>`;
+    }
+
+    function camOrientationLabel() {
+      return s.camRotate ? CAM_ROT[s.camRotate] + "°" : "";
+    }
+
+    function camPreviewBox() {
+      const res = CAM_RES[s.camRes];
+      const night = s.lightLevel === 0;
+      const orient = camOrientationLabel();
+      if (!s.camera) {
+        return `<section class="oled cam-oled">
+          <div class="oled-top"><span>USB CAMERA</span><span style="color:#8b909c">NOT CONNECTED</span></div>
+          <div class="cam-stage" style="flex-direction:column;gap:10px">
+            <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#6c727f" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+              <circle cx="12" cy="13" r="4"/>
+            </svg>
+            <div class="mono" style="font-size:16px;color:#f4f4f0;font-weight:700">NO CAMERA DETECTED</div>
+            <div style="font-size:16px;color:#8b909c">Plug a USB UVC camera into the side USB-A port</div>
+          </div>
+        </section>`;
+      }
+      return `<section class="oled cam-oled">
+        <div class="oled-top">
+          <span style="color:#14b876;font-weight:700">● LIVE · ${res[1]} · 30 FPS</span>
+          <span>${night ? "IR NIGHT · " : ""}INNOMAKER-U20CAM</span>
+        </div>
+        <div class="cam-stage">
+          <button class="cam-stage-btn" data-a="camFull" aria-label="Enlarge camera preview">
+            <div class="cam-feed-wrap" style="${camTransformStyle()}">${camFeedSvg(false)}</div>
+          </button>
+          ${orient ? `<span class="cam-tag">${orient}</span>` : ""}
+        </div>
+      </section>`;
+    }
     const escapeHtml = text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
       .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
     const switchPill = on => `<span class="te-switch ${on ? "on" : ""}"><i></i></span>`;
@@ -1562,6 +1825,7 @@
         ["General", "orange", escapeHtml(s.machineName)],
         ["Wi-Fi", "blue", s.wifiEnabled ? s.wifi || "Disconnected" : "Off"],
         ["Hardware", "green", `XY ${XY[s.xy]} · Z ${Z[s.z]} mm/s`],
+        ["Camera", "green", !s.camera ? "Not connected" : `Live · ${CAM_RES[s.camRes][0]}`],
         ["Standby", "blue", s.idle ? `After ${IDLE[s.idle]} min idle` : "Idle timeout off"],
         ["System", "pressed-ink", "Boot & firmware"],
         ["Remote access", "orange", s.remoteEnabled ? "192.168.0.56:7125" : "Off"],
@@ -1586,7 +1850,20 @@
             + setting("XY jog speed", "Manual gantry feed rate in mm/s", selector("xy", XY))
             + setting("Z jog speed", "Manual bed height feed rate in mm/s", selector("z", Z));
           break;
-        case 3: {
+        case 3:
+          rows = camPreviewBox()
+            + (s.camera ? (
+              setting("Rotation", "Match camera mounting orientation",
+                selector("camRotate", CAM_ROT.map(d => d + "°")))
+              + setting("Resolution", `MJPEG · ${CAM_RES[s.camRes][1]} @ 30 fps`,
+                selector("camRes", CAM_RES.map(r => r[0])))
+              + setting("Anti-flicker", "Power line frequency for LEDs",
+                selector("camFlicker", CAM_FLICKER))
+              + setting("Image tuning", `Exp ${CAM_EXP[s.camExp][0]} · WB ${CAM_WB[s.camWb][0]} · Bright ${CAM_BRIGHT[s.camBright] >= 0 ? "+" : ""}${CAM_BRIGHT[s.camBright]}`,
+                `<strong style="color:var(--blue)">ADJUST →</strong>`, "camTune")
+            ) : "");
+          break;
+        case 4: {
           const ready = cool();
           rows = setting("Idle timeout", "Minutes without activity", selector("idle", ["Off", ...IDLE.slice(1)]))
             + setting("Standby after printing", "Default for new prints · Change in Print options",
@@ -1598,7 +1875,7 @@
               ready ? "" : "Requires an idle printer, heaters off and all zones at 45 °C or below", !ready);
           break;
         }
-        case 4:
+        case 5:
           rows = setting("Startup video", "Play the Snapmaker animation and sound on the next boot.",
             switchPill(s.startupVideo), "toggle:startupVideo")
             + setting("Firmware update", "Review a signed update sent over ADB.",
@@ -1606,7 +1883,7 @@
             + setting("Panel build", "Artifex Panel · TE Field · GLES 3", "<strong>v1.0.0</strong>")
             + setting("Controller firmware", "Online", '<b class="mono" style="color:var(--green)">V3.0.0</b>');
           break;
-        case 5:
+        case 6:
           rows = setting("Remote access", "Web dashboard & Moonraker on local network",
             switchPill(s.remoteEnabled), "toggle:remoteEnabled")
             + setting("Address", "Open in browser or OrcaSlicer", '<b class="mono">192.168.0.56:7125</b>')
@@ -1737,11 +2014,71 @@
     }
 
     /* ==================== MODALS (Tap Outside to Dismiss — Zero Cancel/Done Clutter) ==================== */
+    function camTuneRows() {
+      return setting("Brightness", `UVC brightness (${CAM_BRIGHT[s.camBright] >= 0 ? "+" : ""}${CAM_BRIGHT[s.camBright]})`,
+          selector("camBright", ["-32", "-16", "0", "+16", "+32"]))
+        + setting("Exposure", CAM_EXP[s.camExp][1],
+          selector("camExp", CAM_EXP.map(e => e[0])))
+        + setting("White balance", CAM_WB[s.camWb][1],
+          selector("camWb", CAM_WB.map(w => w[0])));
+    }
+
     function dialogView() {
       if (s.osk) return oskView();
+      if (s.camFull && s.camera) {
+        const res = CAM_RES[s.camRes];
+        const night = s.lightLevel === 0;
+        const orient = camOrientationLabel();
+        const tuning = s.modal === "camTune";
+        return `<div class="cam-full">
+          <section class="oled fill" style="padding:16px 20px;gap:12px">
+            <div class="oled-top">
+              <span style="color:#14b876;font-weight:700">● LIVE · ${res[1]} · 30 FPS</span>
+              <span>${night ? "IR NIGHT MODE · " : "ENCLOSURE LIGHT ON · "}INNOMAKER-U20CAM</span>
+            </div>
+            <div class="cam-stage">
+              <button class="cam-stage-btn" data-a="${tuning ? "close" : "camExit"}" aria-label="${tuning ? "Close image tuning" : "Shrink camera preview"}">
+                <div class="cam-feed-wrap" style="${camTransformStyle()}">${camFeedSvg(true)}</div>
+              </button>
+              ${orient ? `<span class="cam-tag">${orient}</span>` : ""}
+            </div>
+          </section>
+          <div class="row" style="height:84px">
+            ${key("camRotNext", `<span class="k-title">Rotate</span><span class="mono k-sub" style="margin:0">${CAM_ROT[s.camRotate]}°</span>`, "row-key fill", false, "padding:0 22px")}
+            ${key("camLightToggle", `<span class="k-title">Enclosure light</span><i class="dot" style="background:${night ? "#8d8c84" : "#ff5519"}"></i>`, "row-key fill " + (!night ? "pressed" : ""), false, "padding:0 22px")}
+            ${key("camTune", `<span class="k-title">Image tuning</span><span class="mono k-sub" style="margin:0">→</span>`, "row-key fill", false, "padding:0 22px")}
+          </div>
+          ${tuning
+            ? `<div class="cam-tune-overlay">
+                <div class="cam-tune-sheet">
+                  ${camTuneRows()}
+                  <div class="row" style="height:66px">
+                    ${key("camReset", `<span class="k-title">Reset defaults</span>`, "center-key fill")}
+                    ${key("close", `<span class="k-title">Done</span>`, "center-key orange fill")}
+                  </div>
+                </div>
+              </div>`
+            : ""}
+        </div>`;
+      }
       if (!s.modal) return "";
 
       if (["details","joining","failed","join"].includes(s.modal)) return wifiDialog();
+      if (s.modal === "camTune") {
+        return `<div class="scrim"><div class="dialog" style="width:820px">
+          <section class="oled" style="gap:10px;padding:16px 20px">
+            <div class="oled-top"><span style="color:#14b876">UVC IMAGE CONTROLS</span><span>INNOMAKER-U20CAM</span></div>
+            <div class="cam-stage" style="height:190px">
+              <div class="cam-feed-wrap" style="${camTransformStyle()}">${camFeedSvg(false)}</div>
+            </div>
+          </section>
+          ${camTuneRows()}
+          <div class="row" style="height:74px">
+            ${key("camReset", `<span class="k-title">Reset defaults</span>`, "center-key fill")}
+            ${key("close", `<span class="k-title">Done</span>`, "center-key orange fill")}
+          </div>
+        </div></div>`;
+      }
       if (s.modal === "update") return `<div class="scrim"><div class="dialog">
         <b>Firmware update</b>No signed update staged.
         ${key("close","Done","center-key dark")}</div></div>`;
@@ -1845,6 +2182,7 @@
       s.options = false;
       s.xyz = null;
       s.modal = "";
+      s.camFull = false;
       s.osk = null;
     }
     function countdown(kind) {
@@ -1875,15 +2213,26 @@
         </div></section>${key("cancelSleep","Cancel standby","center-key orange",false,"height:168px")}</div>`;
     }
     function printPreview(m) {
+      const showCam = s.printCam && s.camera && !s.options;
       return `<div class="print-preview">
         ${s.options ? `<div class="options"><b class="mono">PRINT OPTIONS</b>
           <button data-a="arm" class="spread"><div><b>Auto standby</b><div class="mono">AFTER COOLDOWN</div></div>
           <span class="rocker ${s.armed ? "on" : ""}"><b>OFF</b><b>ON</b></span></button></div>` :
+          showCam ? `<button class="model" data-a="camFull" aria-label="Enlarge live camera" style="border-radius:12px;overflow:hidden;border:1.5px solid #23262d;position:relative">
+            <div class="cam-feed-wrap" style="${camTransformStyle()}">${camFeedSvg(false)}</div>
+          </button>` :
           `<button class="model" data-a="options">${preview(m.art, 300)}</button>`}
         <button data-a="options" class="sliders" aria-label="Print options">
           <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="${s.options ? "M5 5L19 19M5 19L19 5" : "M3 6H7M11 6H21M3 17H14M18 17H21M9 4a2 2 0 1 0 0 4a2 2 0 1 0 0 -4M16 15a2 2 0 1 0 0 4a2 2 0 1 0 0 -4"}"/></svg>
           ${s.armed && !s.options ? '<i class="dot"></i>' : ""}</button>
+        ${s.camera && !s.options ? `<button data-a="toggle:printCam" class="cam-toggle ${showCam ? "on" : ""}" aria-label="Toggle live camera">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+            <circle cx="12" cy="13" r="4"/>
+          </svg>
+          ${showCam ? '<i class="dot"></i>' : ""}
+        </button>` : ""}
       </div>`;
     }
     function beginZ() {
@@ -1903,6 +2252,13 @@
         track.closest(".set-row").querySelector(".k-sub").textContent = index * 20 + "% brightness";
       } else if (track.dataset.selector === "soundVolume") {
         track.closest(".set-row").querySelector(".k-sub").textContent = index * 20 + "% volume";
+      } else if (track.dataset.selector === "camBright") {
+        const v = CAM_BRIGHT[index];
+        track.closest(".set-row").querySelector(".k-sub").textContent = `UVC brightness (${v >= 0 ? "+" : ""}${v})`;
+      } else if (track.dataset.selector === "camExp") {
+        track.closest(".set-row").querySelector(".k-sub").textContent = CAM_EXP[index][1];
+      } else if (track.dataset.selector === "camWb") {
+        track.closest(".set-row").querySelector(".k-sub").textContent = CAM_WB[index][1];
       }
     }
     panel.addEventListener("pointerdown", e => {
@@ -1985,6 +2341,7 @@
       resetIdle();
       const wasKeyboard = !!panel.querySelector(".osk-deck");
       const wasDialog = !!panel.querySelector(".dialog");
+      const wasTuneSheet = !!panel.querySelector(".cam-tune-sheet");
       const scroll = panel.querySelector(".settings-scroll");
       const scrollTop = scroll?.scrollTop;
       const fileTop = panel.querySelector(".file-grid")?.scrollTop;
@@ -2000,17 +2357,20 @@
       const slide = { duration:220, easing:"cubic-bezier(.22,1,.36,1)" };
       if (!wasKeyboard) panel.querySelector(".osk-deck")?.animate([{ transform:"translateY(480px)" }, {}], slide);
       if (!wasDialog) panel.querySelector(".dialog")?.animate([{ transform:"translateY(760px)" }, {}], slide);
+      if (!wasTuneSheet) panel.querySelector(".cam-tune-sheet")?.animate([{ transform:"translateY(380px)" }, {}], slide);
       const rows = panel.querySelector(".settings-scroll");
       if (rows && scroll && oldTab === tab) rows.scrollTop = scrollTop;
       const files = panel.querySelector(".file-grid");
       if (files && oldPath === s.path && fileTop) files.scrollTop = fileTop;
       if (rows && scroll && oldTab !== tab) rows.animate([{opacity:0},{opacity:1}],150);
       panel.querySelectorAll("[data-selector]").forEach(track => paintSelector(track,+s[track.dataset.selector]));
-      const busy = !!(s.job || s.sleep || s.mode || s.osk || s.modal || s.homing || s.feed);
-      for (const id of ["demo","demodual","wifiDemo","usb","idleDemo"]) {
+      const busy = !!(s.job || s.sleep || s.mode || s.osk || s.modal || s.camFull || s.homing || s.feed);
+      for (const id of ["demo","demodual","camDemo","camPlug","wifiDemo","usb","idleDemo"]) {
         const button = document.querySelector(`[data-a="${id}"]`);
-        button.disabled = busy || (id === "idleDemo" && !cool());
+        if (!button) continue;
+        button.disabled = (id === "camPlug" ? !!(s.sleep || s.mode || s.osk || s.homing || s.feed) : busy) || (id === "idleDemo" && !cool());
         if (id === "usb") button.textContent = s.usb ? "Detach USB" : "Attach USB";
+        if (id === "camPlug") button.textContent = s.camera ? "Detach camera" : "Attach camera";
       }
 
       document.getElementById("t-light").classList.toggle("on", !s.dark);
@@ -2029,6 +2389,7 @@
       s.id = m.id;
       s.armed = s.afterPrint; s.options = false;
       s.modal = "";
+      s.camFull = false;
       s.osk = null;
       s.batchMode = false;
       s.amt = 0;
@@ -2319,6 +2680,21 @@
           }
           break;
         case "wifiDemo": s.batchMode = false; s.batchSel = []; s.page = 4; s.setCat = 1; break;
+        case "camDemo": s.batchMode = false; s.batchSel = []; s.job = ""; s.modal = ""; s.camFull = false; s.page = 4; s.setCat = 3; s.camera = true; break;
+        case "camPlug":
+          s.camera = !s.camera;
+          if (!s.camera) {
+            s.printCam = false;
+            s.camFull = false;
+            if (s.modal === "camTune") s.modal = "";
+          }
+          break;
+        case "camFull": if (s.camera) s.camFull = true; break;
+        case "camExit": s.camFull = false; if (s.modal === "camTune") s.modal = ""; break;
+        case "camTune": if (s.camera) s.modal = "camTune"; break;
+        case "camRotNext": s.camRotate = (s.camRotate + 1) % 4; break;
+        case "camLightToggle": s.lightLevel = s.lightLevel ? 0 : 5; break;
+        case "camReset": s.camBright = 2; s.camExp = 0; s.camWb = 0; break;
         case "idleDemo":
           if (s.job || s.mode || !cool()) return;
           countdown("idle"); break;
@@ -2427,7 +2803,10 @@
         else if (e.key.length === 1) click("oskins:" + e.key);
         return;
       }
-      if (e.key === "Escape" && s.modal) click("close");
+      if (e.key === "Escape") {
+        if (s.modal) click("close");
+        else if (s.camFull) click("camExit");
+      }
     });
 
     render();
