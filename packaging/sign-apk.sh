@@ -27,10 +27,20 @@ grep -F 'certificate SHA-256 digest: c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77b
 "$tools/aapt" dump badging "$work/signed.apk" > "$work/badging"
 if [[ ${3:-} == artifex-panel ]]; then
     grep -F "package: name='dev.snapmaker.artisanpanel.machine' " "$work/badging"
-    cp "$work/signed.apk" "$output"
-    exit 0
+    python3 - "$work/signed.apk" "$(dirname "$0")/keys/release-ed25519.pub" <<'PYTHON'
+from pathlib import Path
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as apk:
+    library = apk.read("lib/armeabi-v7a/libartifex_panel.so")
+    key = Path(sys.argv[2]).read_bytes()
+    if not key or key not in library:
+        sys.exit("Panel library does not contain the release public key")
+PYTHON
+else
+    grep -F "package: name='dev.snapmaker.reloaded' " "$work/badging"
+    unzip -p "$work/signed.apk" assets/release-ed25519.pub |
+        cmp - "$(dirname "$0")/keys/release-ed25519.pub"
 fi
-grep -F "package: name='dev.snapmaker.reloaded' " "$work/badging"
-unzip -p "$work/signed.apk" assets/release-ed25519.pub |
-    cmp - "$(dirname "$0")/../touchscreen/app/src/machine/assets/release-ed25519.pub"
 cp "$work/signed.apk" "$output"

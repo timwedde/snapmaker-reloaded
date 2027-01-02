@@ -565,7 +565,7 @@
           <strong>Panel build</strong>
           <span class="sub">Artifex Panel · TE Field · GLES 3</span>
         </div>
-        <span class="mono-val">v1.0.0</span>
+        <span class="mono-val">v{machine.panel_version}</span>
       </div>
 
       <div class="setting-row">

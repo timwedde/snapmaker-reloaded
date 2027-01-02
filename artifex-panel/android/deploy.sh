@@ -6,7 +6,7 @@ set -euo pipefail
     exit 2
 }
 root=$(cd "$(dirname "$0")/../.." && pwd)
-key=$root/touchscreen/app/src/machine/assets/release-ed25519.pub
+key=$root/packaging/keys/release-ed25519.pub
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 pkg=dev.snapmaker.artisanpanel.machine

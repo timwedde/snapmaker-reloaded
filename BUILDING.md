@@ -19,22 +19,25 @@ GCC uses the epoch for the compiled date and time. The packer uses its UTC date 
 - `SM3_*.bin` wraps that image in the upstream update format.
 - `A400_BOOT_APP.bin` combines the bootloader and application for factory programming. CI compares it and excludes it from downloads.
 
-## Touchscreen
+## Artifex Panel
 
-Install JDK 27, a C++17 compiler and the Android SDK packages listed in the workflow. Set `ANDROID_HOME`. From `touchscreen/`, choose the appropriate task.
+Follow the [Android setup](artifex-panel/README.md#android) for Rust, Rune, Node.js, Kotlin and the Android SDK. The tag workflow uses the Rune revision in `artifex-panel/Cargo.toml`, Android platform 36, NDK 30.0.16248370 and Build Tools 37.0.0. From `artifex-panel/`, run
 
-- **Release** — `./gradlew --no-parallel verifyRelease` runs the machine, protocol, controller API, controller runtime and firmware JVM tests, the native serial test and the dependency isolation check. It builds the optimized machine APK. Tag builds use this task and skip both simulator suites, Android debug builds and Robolectric.
-- **Development** — `./gradlew --no-parallel verifyDebug` builds both debug APKs, checks flavor isolation, runs lint, all JVM and Robolectric tests including both simulator suites, and tests serial transport against a pseudo-terminal. The test suites share TCP port 8888. Run them sequentially. The separate `verify` task also builds optimized benchmark APKs.
+```sh
+npm ci --prefix web
+npm run check --prefix web
+cargo test --locked
+cargo test --locked --features machine
+android/build.sh
+```
 
-CI checks that the optimized APK has application ID `dev.snapmaker.reloaded` and its version matches the tag. Only the controller images are compared byte for byte. Debug APKs use a local debug key and stay out of the release. The optimized APK requires the appliance platform signature for privileged access.
-
-For a local ADB deployment, [install the signed APK with its ART baseline profile](touchscreen/README.md#install-a-local-release-with-its-art-baseline-profile) and verify compilation on the touchscreen.
+The signed machine APK is `target/android/machine/ArtifexPanel.apk`. CI checks the Cargo version and the built APK against the tag, verifies the package ID `dev.snapmaker.artisanpanel.machine` and records the APK’s version code in the signed manifest. The published file is named `Artifex-<tag>.apk`. Only controller images are compared byte for byte.
 
 ## Signing and verification
 
 The machine APK uses the same public AOSP test certificate as the Artisan Android 10 platform. [sign-apk.sh](packaging/sign-apk.sh) downloads both files from a pinned AOSP revision, checks their hashes, aligns the APK, signs it with Android Build Tools 37.0.0 and verifies the signer, application ID and embedded release key. The public platform key grants device compatibility. Anyone can use it, so it cannot establish who built the APK.
 
-Artifex signs the exact bytes of `manifest.json` with a separate Ed25519 key. The manifest binds the repository, commit, tag and machine model to the APK, controller image and controller-only bundle. It records versions, filenames, byte counts and SHA-256 digests. The detached signature is `manifest.json.sig`. The app includes the [public verification key](touchscreen/app/src/machine/assets/release-ed25519.pub) for the updater.
+Artifex signs the exact bytes of `manifest.json` with a separate Ed25519 key. The manifest binds the repository, commit, tag and machine model to the APK, controller image and controller-only bundle. It records versions, filenames, byte counts and SHA-256 digests. The detached signature is `manifest.json.sig`. The app includes the [public verification key](packaging/keys/release-ed25519.pub) for the updater.
 
 Download the APK, both BINs, `manifest.json`, `manifest.json.sig` and `SHA256SUMS` to one directory. From a trusted checkout, use OpenSSL 3 or newer, jq and sha256sum to check the expected tag and all three payloads before installation:
 
@@ -51,24 +54,16 @@ The GitHub Actions repository secret `RELEASE_ED25519_KEY_B64` contains a base64
 Keep a protected recovery copy outside Git. To restore the **same key** from a secure PEM backup, first compare its public half with the committed key. Never replace the public key for an ordinary release.
 
 ```sh
-openssl pkey -in "$BACKUP_PEM" -pubout | cmp - touchscreen/app/src/machine/assets/release-ed25519.pub &&
+openssl pkey -in "$BACKUP_PEM" -pubout | cmp - packaging/keys/release-ed25519.pub &&
   openssl base64 -A -in "$BACKUP_PEM" | gh secret set RELEASE_ED25519_KEY_B64 --repo timwedde/artifex
 ```
 
-## Testing the updater
+## Installation and recovery checks
 
-Use an idle Artisan A400 with stable power. Keep ADB access and known-good recovery media available. Combined touchscreen and controller installation passed on an Artisan A400 through both signed USB and GitHub releases. Interrupted transfers and bootloader recovery still need device validation.
+Use an idle Artisan A400 with stable power. Keep ADB access and known-good recovery media available. Verify the six release files before installing anything.
 
-1. Verify the starting release as above. Install its platform-signed APK once via ADB and launch Artifex. The package is `dev.snapmaker.reloaded`. It can coexist with the stock app. Debug builds and earlier prototypes with different package IDs cannot self-update into this package.
-2. Prepare a second signed release with a higher Android version code. In **Settings → Firmware Update**, choose **Check for updates** for the latest public stable GitHub release. The app has no GitHub credentials. Optional daily checks run while Artifex is running and idle. They never install automatically.
-3. For a private repository or offline test, copy `manifest.json`, `manifest.json.sig` and the matching APK and/or `SM3_*.bin` into one USB folder without renaming them. Select **Local Update → manifest.json**. Artifex stages the supplied components locally. Standalone bundles open for inspection. The recognized stock image also offers a separate controller recovery action.
-4. Review the versions, disconnect remote clients, finish jobs and workflows, clear faults and turn off heaters and tools. Test the touchscreen alone first. Verify automatic relaunch, the new version, retained settings, HOME selection and reconnection. Confirm that checking the same release again offers no APK.
-5. Test the ordinary upgrade path with an independently newer, validated A400 application. For example, a running `V2.3.3-1210` already matches `V2.3.3`. Rebuilding with a new date will not offer it again. When both components are selected, the app stages both, installs the APK first and asks again before erasing the controller application. Check the reported version after restart. External modules and the bootloader are excluded.
+1. Install the verified APK with `adb install -r /path/to/Artifex-v1.0.0.apk`, substituting the release tag. Launch Artifex Panel and check the version in Settings, retained preferences and controller connection.
+2. Follow the [controller update guide](artifex-panel/README.md#local-controller-updates) to stage the verified controller bundle over ADB. Check the target serial, version and commit on the panel before confirming.
+3. Check the running controller version after reconnecting. Test rollback with a known-good signed bundle and recheck calibration and interlocks before use.
 
-### Controller recovery and rollback
-
-Keep power connected and keep Artifex open during recovery. If verification is interrupted, use **Check controller**. When the dashboard cannot connect at startup, Artifex probes for the A400 bootloader. One automatic retry is allowed only for a journaled upgrade with a matching controller serial, previous lower version, target and verified cached signed bundle. Artifex consumes that retry before dispatch. There is no automatic rollback.
-
-Under **Settings → Firmware Update → Local Update**, select a signed release manifest with its matching controller file to repair an interrupted transfer, reinstall the same version or confirm an older controller version. Bootloader recovery can use USB even without an existing update record. Verify the controller identity and requested version before confirming. An older version can remove safety fixes or invalidate calibration. Recheck machine settings and interlocks before operating.
-
-For stock recovery, select the original `Artisan_V2.8.0_20260210.bin`. Artifex verifies the pinned V2.3.3 application payload and writes only that application. The stock APK, module payloads and bootloader are excluded. Other standalone bundles remain inspection-only. Switching launchers leaves the controller firmware unchanged. Artifex detects stock firmware from the fault query response. Ordinary touchscreen operation does not require a controller update. Timed aiming, the automatic 1.6 W test burn and CNC or laser power-loss recovery require the extra guards in Artifex firmware. Manual focus and FDM recovery remain available.
+If a transfer is interrupted, keep power connected and follow the panel’s recovery prompt. Recovery requires the matching bootloader and a verified local copy. There is no automatic rollback.

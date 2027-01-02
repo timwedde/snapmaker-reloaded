@@ -33,18 +33,15 @@ fi
 tag=${GITHUB_REF_NAME:?}
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 apk="Artifex-$tag.apk"
-code=$(jq -er --arg version "${tag#v}" '
-    select(.applicationId == "dev.snapmaker.reloaded" and .variantName == "machineRelease"
-           and .elements[0].versionName == $version)
-    | .elements[0].versionCode | select(type == "number" and . > 0)
-' output-metadata.json)
+code=${PANEL_VERSION_CODE:?}
+[[ $code =~ ^[1-9][0-9]*$ ]]
 
 apk_info=$(artifact "$apk")
 jq -n --arg tag "$tag" --arg repository "${GITHUB_REPOSITORY:?}" --arg commit "${GITHUB_SHA:?}" \
     --argjson apk "$apk_info" --argjson code "$code" --arg controller "$controller_version" \
     --argjson image "$image_info" --argjson bundle "$bundle_info" '
     {schema: 1, repository: $repository, commit: $commit, tag: $tag, target: "A400",
-     touchscreen: {applicationId: "dev.snapmaker.reloaded", version: $tag[1:], versionCode: $code, apk: $apk},
+     touchscreen: {applicationId: "dev.snapmaker.artisanpanel.machine", version: $tag[1:], versionCode: $code, apk: $apk},
      controller: {version: $controller, image: $image, bundle: $bundle}}
 ' > manifest.json
 jq -r '.touchscreen.apk, .controller.image, .controller.bundle | "\(.sha256)  \(.name)"' manifest.json > SHA256SUMS

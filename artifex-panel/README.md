@@ -71,7 +71,7 @@ Tap Local to refresh. The simulator has its own files and cannot access the cont
 
 ## Machine build
 
-Build the platform-signed APK with Android Build Tools 37.0.0, OpenSSL, zip and the toolchain above. Use an idle Artisan A400 with a dual FDM head and two-zone bed. Finish all prints, calibration and updates first. The launcher stops the stock and Artifex apps before opening the controller port.
+Build the platform-signed APK with Android Build Tools 37.0.0, Python 3, OpenSSL, zip and the toolchain above. Use an idle Artisan A400 with a dual FDM head and two-zone bed. Finish all prints, calibration and updates first. The launcher stops the stock and Artifex apps before opening the controller port.
 
 ```sh
 android/build.sh

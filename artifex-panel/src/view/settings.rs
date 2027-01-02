@@ -390,7 +390,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     "Panel build",
                     "Artifex Panel · TE Field · GLES 3",
                     false,
-                    label("v1.0.0", 20., 700., t.dim),
+                    label(concat!("v", env!("CARGO_PKG_VERSION")), 20., 700., t.dim),
                 ))
                 .child(setting_row(
                     t,

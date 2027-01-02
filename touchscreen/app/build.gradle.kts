@@ -26,6 +26,7 @@ android {
             applicationIdSuffix = ".simulator"
         }
     }
+    sourceSets.getByName("machine").assets.srcDir("../../packaging/keys")
     buildTypes {
         getByName("release") {
             isMinifyEnabled = true

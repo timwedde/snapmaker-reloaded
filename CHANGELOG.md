@@ -6,6 +6,7 @@
 
 #### Artifex Panel
 
+- Download the platform-signed Panel APK alongside the matching A400 controller firmware.
 - Browse local and USB G-code files, preview thumbnails and choose the inner or whole heated bed for each print.
 - Level the heated bed, inspect measured heights in a grid or interactive 3D view and calibrate both nozzle offsets.
 - Monitor print progress and estimated finish time, adjust temperatures and Z offset, and schedule standby after cooldown.

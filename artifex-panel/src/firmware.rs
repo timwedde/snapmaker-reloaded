@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-const KEY: &str = include_str!("../../touchscreen/app/src/machine/assets/release-ed25519.pub");
+const KEY: &str = include_str!("../../packaging/keys/release-ed25519.pub");
 const MAX_BODY: usize = 448 * 1024;
 
 #[derive(Deserialize)]

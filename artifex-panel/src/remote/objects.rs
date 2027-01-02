@@ -101,6 +101,7 @@ pub fn read(snapshot: &Snapshot, selection: &Selection) -> Value {
                     .then(|| crate::machine::remaining_seconds(snapshot.estimated_time, s.elapsed, s.progress))
                     .flatten(),
                 "brightness":s.brightness,"busy":s.busy,"read_only":s.read_only,
+                "panel_version":env!("CARGO_PKG_VERSION"),
                 "machine_name":snapshot.name,"panel_dark":snapshot.dark,
                 "jog_speed":snapshot.jog_speed,"idle_minutes":snapshot.idle_minutes,
                 "standby_default":snapshot.standby_default,"standby_delay":snapshot.standby_delay,

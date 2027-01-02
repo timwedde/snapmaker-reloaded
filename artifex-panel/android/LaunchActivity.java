@@ -205,7 +205,7 @@ public final class LaunchActivity extends Activity {
                     conn = (HttpURLConnection) new URL(endpoint).openConnection();
                     conn.setConnectTimeout(5000);
                     conn.setReadTimeout(5000);
-                    conn.setRequestProperty("User-Agent", "ArtifexPanel/0.1");
+                    conn.setRequestProperty("User-Agent", "ArtifexPanel");
                     if (conn.getResponseCode() != 200) continue;
                     try (BufferedReader reader = new BufferedReader(
                         new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)

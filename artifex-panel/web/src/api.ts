@@ -17,6 +17,7 @@ export type Status = {
     mesh_available: boolean
     z_offsets: number[]
     auto_standby: boolean
+    panel_version: string
     machine_name?: string
     panel_dark?: boolean
     jog_speed?: [number, number]
