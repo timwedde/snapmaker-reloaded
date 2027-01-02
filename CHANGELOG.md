@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Print jobs now start with a short, soft two-note sound.
+- Print jobs now start with a short, soft two-note sound and finish with a five-note marimba chime.
 
 ### Added
 
