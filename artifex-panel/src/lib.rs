@@ -6,6 +6,7 @@ mod app;
 mod boot_video;
 #[cfg(feature = "machine")]
 mod calibration;
+mod camera;
 #[cfg(feature = "machine")]
 mod controller;
 mod faults;

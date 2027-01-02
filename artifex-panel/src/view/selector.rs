@@ -1,8 +1,9 @@
 use super::*;
 use crate::{
     app::Selector,
-    settings::{IDLE_MINUTES, STANDBY_DELAYS},
+    camera::{BRIGHTNESS, EXPOSURE, FLICKER, RESOLUTIONS, ROTATIONS, WHITE_BALANCE},
     machine::{HOLD_PERCENT, JOG_SPEEDS, JOG_STEPS},
+    settings::{IDLE_MINUTES, STANDBY_DELAYS},
 };
 
 pub(super) const POSITION_W: f32 = 420.;
@@ -70,6 +71,48 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
                 .or(s.status.brightness)
                 .map(|v| usize::from(v / 20)),
         ),
+        CamRotate => (
+            "cam-rotate",
+            ROTATIONS.len(),
+            80.,
+            8.,
+            Some(usize::from(s.camera.config.rotate)),
+        ),
+        CamRes => (
+            "cam-res",
+            RESOLUTIONS.len(),
+            105.,
+            8.,
+            Some(usize::from(s.camera.config.resolution)),
+        ),
+        CamFlicker => (
+            "cam-flicker",
+            FLICKER.len(),
+            105.,
+            8.,
+            Some(usize::from(s.camera.config.flicker)),
+        ),
+        CamBright => (
+            "cam-bright",
+            BRIGHTNESS.len(),
+            85.,
+            6.,
+            Some(usize::from(s.camera.config.brightness)),
+        ),
+        CamExp => (
+            "cam-exp",
+            EXPOSURE.len(),
+            85.,
+            6.,
+            Some(usize::from(s.camera.config.exposure)),
+        ),
+        CamWb => (
+            "cam-wb",
+            WHITE_BALANCE.len(),
+            85.,
+            6.,
+            Some(usize::from(s.camera.config.white_balance)),
+        ),
     };
     let enabled = match kind {
         JogMode | HoldSpeed => s.jog_configurable(),
@@ -107,6 +150,15 @@ pub(super) fn selector(s: &State, t: Theme, kind: Selector) -> El {
             Jog(group) => JOG_SPEEDS[group][i].to_string(),
             Light | SoundVolume if i == 0 => "Off".to_owned(),
             Light | SoundVolume => String::new(),
+            CamRotate => format!("{}°", ROTATIONS[i]),
+            CamRes => RESOLUTIONS[i].2.to_owned(),
+            CamFlicker => FLICKER[i].to_owned(),
+            CamBright => {
+                let v = BRIGHTNESS[i];
+                if v > 0 { format!("+{v}") } else { v.to_string() }
+            }
+            CamExp => EXPOSURE[i].1.to_owned(),
+            CamWb => WHITE_BALANCE[i].1.to_owned(),
         };
         let face = if title.is_empty() {
             el()

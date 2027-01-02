@@ -10,6 +10,7 @@
 - Browse local and USB G-code files, preview thumbnails and choose the inner or whole heated bed for each print.
 - Level the heated bed, inspect measured heights in a grid or interactive 3D view and calibrate both nozzle offsets.
 - Monitor print progress and estimated finish time, adjust temperatures and Z offset, and schedule standby after cooldown.
+- Preview connected USB UVC cameras in Settings → Camera and during active prints, with tap-to-enlarge full screen, rotation, resolution, anti-flicker, and live UVC brightness, exposure and white balance tuning.
 - Review print history and reprint local files.
 - Approve browser access on the touchscreen to manage files, control the printer and monitor prints over the local network.
 - Send prints from Snapmaker Orca or OrcaSlicer and connect Home Assistant through Moonraker.

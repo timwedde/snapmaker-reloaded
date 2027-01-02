@@ -1,4 +1,4 @@
-use crate::{machine::JOG_SPEEDS, sound::SoundMode};
+use crate::{camera::CameraConfig, machine::JOG_SPEEDS, sound::SoundMode};
 use std::{
     fs,
     io::Write,
@@ -23,6 +23,7 @@ pub struct Saved {
     pub sound_volume: u8,
     pub remote_enabled: bool,
     pub remote_key: String,
+    pub camera: CameraConfig,
 }
 
 impl Default for Saved {
@@ -38,6 +39,7 @@ impl Default for Saved {
             sound_volume: 80,
             remote_enabled: false,
             remote_key: String::new(),
+            camera: CameraConfig::default(),
             idle_minutes: 0,
             standby_default: false,
             standby_delay: 30,
@@ -169,6 +171,36 @@ pub fn load_from(path: &Path) -> Saved {
                     out.sound_volume = vol;
                 }
             }
+            "camera_rotate" => {
+                if let Ok(n @ 0..=3) = v.parse() {
+                    out.camera.rotate = n;
+                }
+            }
+            "camera_resolution" => {
+                if let Ok(n @ 0..=2) = v.parse() {
+                    out.camera.resolution = n;
+                }
+            }
+            "camera_flicker" => {
+                if let Ok(n @ 0..=2) = v.parse() {
+                    out.camera.flicker = n;
+                }
+            }
+            "camera_brightness" => {
+                if let Ok(n @ 0..=4) = v.parse() {
+                    out.camera.brightness = n;
+                }
+            }
+            "camera_exposure" => {
+                if let Ok(n @ 0..=4) = v.parse() {
+                    out.camera.exposure = n;
+                }
+            }
+            "camera_white_balance" => {
+                if let Ok(n @ 0..=4) = v.parse() {
+                    out.camera.white_balance = n;
+                }
+            }
             _ => {}
         }
     }
@@ -189,7 +221,7 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
         .take(36)
         .collect();
     let body = format!(
-        "dark={}\nmachine_name={}\ngrid={}\nbed_temp={}\njog_speed_xy={}\njog_speed_z={}\nbrightness={}\nsound_mode={}\nsound_volume={}\nstandby_default={}\nstandby_delay={}\nidle_minutes={}\nremote_enabled={}\nremote_key={}\n",
+        "dark={}\nmachine_name={}\ngrid={}\nbed_temp={}\njog_speed_xy={}\njog_speed_z={}\nbrightness={}\nsound_mode={}\nsound_volume={}\nstandby_default={}\nstandby_delay={}\nidle_minutes={}\nremote_enabled={}\nremote_key={}\ncamera_rotate={}\ncamera_resolution={}\ncamera_flicker={}\ncamera_brightness={}\ncamera_exposure={}\ncamera_white_balance={}\n",
         saved.dark,
         clean_name.trim(),
         saved.grid,
@@ -204,6 +236,12 @@ pub fn save_to(path: &Path, saved: &Saved) -> std::io::Result<()> {
         saved.idle_minutes,
         saved.remote_enabled,
         saved.remote_key,
+        saved.camera.rotate,
+        saved.camera.resolution,
+        saved.camera.flicker,
+        saved.camera.brightness,
+        saved.camera.exposure,
+        saved.camera.white_balance,
     );
     // The configuration now contains a bearer key. tempfile creates a private file.
     let mut file = tempfile::NamedTempFile::new_in(parent)?;

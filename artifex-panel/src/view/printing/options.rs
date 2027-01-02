@@ -18,6 +18,7 @@ fn toggle_panel(s: &mut State, tx: &mut Tx) {
 pub(super) fn preview(s: &State, t: Theme, h: f32) -> El {
     let w = 456.;
     let open = s.print_options;
+    let show_cam = s.camera.print_view && s.camera.connected && !open;
     let content = if open {
         col()
             .size(w, h)
@@ -40,6 +41,8 @@ pub(super) fn preview(s: &State, t: Theme, h: f32) -> El {
                     .child(spacer())
                     .child(rocker(s)),
             )
+    } else if show_cam {
+        super::super::camera::print_preview(s, t, w, h).key("print-camera")
     } else {
         preview_box(s, t, w, h)
             .key("print-preview")
@@ -76,7 +79,7 @@ pub(super) fn preview(s: &State, t: Theme, h: f32) -> El {
                 .opacity_motion(GLIDE),
         )
         .on_press(toggle_panel);
-    el().size(w, h)
+    let mut out = el().size(w, h)
         .child(
             content
                 .absolute(0., 0.)
@@ -87,7 +90,40 @@ pub(super) fn preview(s: &State, t: Theme, h: f32) -> El {
                     Curve::tween(0.21, Easing::EASE),
                 ),
         )
-        .child(button)
+        .child(button);
+    if s.camera.connected && !open {
+        let cam_btn = el()
+            .key("toggle-print-camera")
+            .role("button")
+            .size(74., 74.)
+            .absolute(86., h - 74.)
+            .radius(13.)
+            .fill(c(if show_cam { 0x172722 } else { 0x212327 }))
+            .border(1.5, c(if show_cam { GREEN } else { 0x212327 }))
+            .child(
+                icon(
+                    super::super::camera::CAMERA_ICON,
+                    32.,
+                    if show_cam { GREEN } else { 0xd0d2d7 },
+                )
+                .absolute(21., 21.),
+            )
+            .child(
+                el().absolute(57., 8.)
+                    .size(9., 9.)
+                    .radius(5.)
+                    .fill(c(GREEN))
+                    .opacity(if show_cam { 1. } else { 0. })
+                    .opacity_motion(GLIDE),
+            )
+            .on_press(|s: &mut State, tx: &mut Tx| {
+                s.play(crate::sound::Sound::Tap);
+                s.camera.print_view = !s.camera.print_view;
+                tx.motion_curve(GLIDE);
+            });
+        out = out.child(cam_btn);
+    }
+    out
 }
 
 fn rocker(s: &State) -> El {

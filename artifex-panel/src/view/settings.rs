@@ -60,7 +60,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
     let system = "Boot & firmware";
     #[cfg(feature = "machine")]
     let system = if s.status.update_available { "Update available" } else { system };
-    let cats: [(&str, u32, String); 6] = [
+    let cats: [(&str, u32, String); 7] = [
         ("General", ORANGE, s.machine_name.clone()),
         ("Wi-Fi", BLUE, s.wifi.summary().into()),
         (
@@ -68,6 +68,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             GREEN,
             format!("XY {} · Z {} mm/s", s.jog_speed[0], s.jog_speed[1]),
         ),
+        ("Camera", GREEN, s.camera.summary()),
         (
             "Standby",
             BLUE,
@@ -218,7 +219,8 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                 rows = rows.child(setting_row(t, right_w, title, sub, false, seg));
             }
         }
-        3 => {
+        3 => rows = super::camera::settings_rows(s, t, right_w, rows),
+        4 => {
             let ready = s.can_standby_now();
             rows = rows
                 .child(setting_row(
@@ -269,7 +271,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     ready,
                 ));
         }
-        5 => {
+        6 => {
             rows = rows.child(tap(
                 setting_row(
                     t,

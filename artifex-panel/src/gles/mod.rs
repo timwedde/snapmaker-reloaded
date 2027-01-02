@@ -174,6 +174,7 @@ fn can_warm(s: &State) -> bool {
         && s.hold.is_none()
         && s.osk.is_none()
         && s.modal.is_none()
+        && !s.camera.full
         && s.error.is_none()
         && s.status.error.is_none()
 }
@@ -261,6 +262,7 @@ fn run(app: &AndroidApp) -> Result<(), String> {
     #[cfg(feature = "machine")]
     {
         rt.state.wifi.app = Some(app.clone());
+        rt.state.camera.set_app(app.clone());
     }
     rt.poll = Some(State::poll);
     let mut focused = false;
@@ -450,4 +452,127 @@ pub(crate) fn wifi_exchange(
         .map(|data| serde_json::from_str(&data))
         .transpose()
         .map_err(|_| ())
+}
+
+#[cfg(feature = "machine")]
+pub(crate) fn camera_info(app: &AndroidApp) -> crate::camera::DeviceInfo {
+    use jni::{
+        JavaVM, jni_sig, jni_str,
+        objects::{JObject, JString},
+        refs::Global,
+    };
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    let json = vm
+        .attach_current_thread(|env| -> jni::errors::Result<Option<String>> {
+            let raw: jni::sys::jobject = app.activity_as_ptr().cast();
+            let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+            let res = env
+                .call_method(
+                    activity,
+                    jni_str!("cameraInfo"),
+                    jni_sig!("()Ljava/lang/String;"),
+                    &[],
+                )?
+                .l()?;
+            if res.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(env.cast_local::<JString>(res)?.try_to_string(env)?))
+        })
+        .ok()
+        .flatten();
+    json.and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+#[cfg(feature = "machine")]
+pub(crate) fn camera_open(app: &AndroidApp) -> Option<(i32, Vec<u8>)> {
+    use jni::{
+        JavaVM, jni_sig, jni_str,
+        objects::{JByteArray, JObject},
+        refs::Global,
+    };
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| -> jni::errors::Result<Option<(i32, Vec<u8>)>> {
+        let raw: jni::sys::jobject = app.activity_as_ptr().cast();
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+        let fd = env
+            .call_method(&activity, jni_str!("cameraOpen"), jni_sig!("()I"), &[])?
+            .i()?;
+        if fd < 0 {
+            return Ok(None);
+        }
+        let desc_obj = env
+            .call_method(
+                &activity,
+                jni_str!("cameraDescriptors"),
+                jni_sig!("()[B"),
+                &[],
+            )?
+            .l()?;
+        if desc_obj.is_null() {
+            return Ok(None);
+        }
+        let arr = env.cast_local::<JByteArray>(desc_obj)?;
+        let bytes = env.convert_byte_array(arr)?;
+        Ok(Some((fd, bytes)))
+    })
+    .ok()
+    .flatten()
+}
+
+#[cfg(feature = "machine")]
+pub(crate) fn camera_close(app: &AndroidApp) {
+    use jni::{JavaVM, jni_sig, jni_str, objects::JObject, refs::Global};
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let raw: jni::sys::jobject = app.activity_as_ptr().cast();
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+        env.call_method(activity, jni_str!("cameraClose"), jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+}
+
+#[cfg(feature = "machine")]
+pub(crate) fn decode_jpeg(
+    app: &AndroidApp,
+    jpeg: &[u8],
+    max_dim: i32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    use jni::{
+        JValue, JavaVM, jni_sig, jni_str,
+        objects::{JByteArray, JObject},
+        refs::Global,
+    };
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| -> jni::errors::Result<Option<(u32, u32, Vec<u8>)>> {
+        let raw: jni::sys::jobject = app.activity_as_ptr().cast();
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+        let jarr = env.byte_array_from_slice(jpeg)?;
+        let res = env
+            .call_method(
+                activity,
+                jni_str!("decodeJpeg"),
+                jni_sig!("([BI)[B"),
+                &[JValue::Object(&jarr), JValue::Int(max_dim)],
+            )?
+            .l()?;
+        if res.is_null() {
+            return Ok(None);
+        }
+        let arr = env.cast_local::<JByteArray>(res)?;
+        let mut bytes = env.convert_byte_array(arr)?;
+        if bytes.len() < 8 {
+            return Ok(None);
+        }
+        let w = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        let h = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        bytes.drain(..8);
+        if bytes.len() < (w as usize) * (h as usize) * 4 {
+            return Ok(None);
+        }
+        Ok(Some((w, h, bytes)))
+    })
+    .ok()
+    .flatten()
 }

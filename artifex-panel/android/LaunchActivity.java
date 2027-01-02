@@ -44,6 +44,7 @@ public final class LaunchActivity extends Activity {
         private static Panel current;
         private boolean dark;
         private PanelWifi wifi;
+        private PanelCamera camera;
         private ConnectivityManager.NetworkCallback tzCallback;
         private final AtomicBoolean tzFetching = new AtomicBoolean(false);
         private volatile long tzLastNetwork = -1L;
@@ -103,6 +104,35 @@ public final class LaunchActivity extends Activity {
         public synchronized String wifi(String command) {
             if (wifi == null) wifi = new PanelWifi(this);
             return wifi.exchange(command);
+        }
+
+        private PanelCamera cam() {
+            if (camera == null) camera = new PanelCamera(this);
+            return camera;
+        }
+
+        public synchronized String cameraInfo() {
+            return cam().info();
+        }
+
+        public synchronized int cameraOpen() {
+            return cam().open();
+        }
+
+        public synchronized byte[] cameraDescriptors() {
+            return cam().descriptors();
+        }
+
+        public synchronized void cameraClose() {
+            if (camera != null) camera.closeStream();
+        }
+
+        public byte[] decodeJpeg(byte[] jpeg, int maxDim) {
+            PanelCamera c;
+            synchronized (this) {
+                c = cam();
+            }
+            return c.decodeJpeg(jpeg, maxDim);
         }
 
         // Android sleep also suspends the Goodix touch sensor. Only blank the LCD
@@ -339,6 +369,7 @@ public final class LaunchActivity extends Activity {
             stopTimezoneSync();
             stopDiscovery();
             if (wifi != null) wifi.close();
+            if (camera != null) camera.close();
             super.onDestroy();
         }
     }

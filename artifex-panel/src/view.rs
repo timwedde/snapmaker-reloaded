@@ -1,4 +1,5 @@
 mod calibrate;
+mod camera;
 mod controls;
 mod dialogs;
 mod keyboard;
@@ -674,6 +675,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     if matches!(phase, Phase::Standby | Phase::Waking) && s.visible_error().is_none() {
         return root;
+    }
+    if s.camera.full && s.camera.connected && s.visible_error().is_none() && s.pair_request.is_none() && s.osk.is_none() {
+        return root.child(camera::fullscreen(s, t, w, h));
     }
     if let Some(osk) = keyboard::keyboard(s, t) {
         root = root

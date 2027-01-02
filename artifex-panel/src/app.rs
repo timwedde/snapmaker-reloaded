@@ -6,7 +6,6 @@ use crate::{
     view,
 };
 use rune::{App, AppSpec, Curve, Easing, Pixels, Tx};
-#[cfg(feature = "machine")]
 use std::sync::{Arc, Mutex};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -34,6 +33,7 @@ pub enum Modal {
     Temperature(usize),
     Offset(usize),
     Wifi,
+    CameraTune,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -451,6 +451,12 @@ pub enum Selector {
     SoundVolume,
     IdleTimeout,
     StandbyDelay,
+    CamRotate,
+    CamRes,
+    CamFlicker,
+    CamBright,
+    CamExp,
+    CamWb,
 }
 
 // Group fingers landing together into one coordinated planner line.
@@ -469,6 +475,8 @@ pub struct State {
     pub next_page: Option<usize>,
     pub settings_cat: usize,
     pub wifi: crate::wifi::Wifi,
+    pub camera: crate::camera::Camera,
+    camera_wake: Arc<Mutex<Box<dyn Fn() + Send>>>,
     pub machine_name: String,
     pub remote_enabled: bool,
     pub remote_ip: Option<std::net::Ipv4Addr>,
@@ -671,6 +679,8 @@ impl State {
         });
         let (writes, written) = writer(wake.clone());
         let service = crate::service::Service::new(wake.clone());
+        let camera_wake: Arc<Mutex<Box<dyn Fn() + Send>>> =
+            Arc::new(Mutex::new(Box::new(wake.clone())));
         let (tile_req, tile_rx) = tile_worker(wake);
         let saved = settings::load();
         let mut s = Self {
@@ -681,6 +691,8 @@ impl State {
             next_page: None,
             settings_cat: 0,
             wifi: Default::default(),
+            camera: crate::camera::Camera::new(saved.camera),
+            camera_wake,
             machine_name: saved.machine_name,
             service,
             uploaded: None,
@@ -1000,6 +1012,7 @@ impl State {
                 machine_name: self.machine_name.clone(),
                 remote_enabled: self.remote_enabled,
                 remote_key: self.remote_key.clone(),
+                camera: self.camera.config,
                 grid: self.grid,
                 bed_temp: self.bed_temp,
                 jog_speed: self.jog_speed,
@@ -1068,7 +1081,101 @@ impl State {
                     self.pending_light = self.status.busy.then_some(level);
                 }
             }
+            Selector::CamRotate => {
+                self.camera.config.rotate = (index as u8).min(3);
+                self.camera.sync_config();
+                self.save_settings();
+            }
+            Selector::CamRes => {
+                self.camera.config.resolution = (index as u8).min(2);
+                self.camera.sync_config();
+                self.save_settings();
+            }
+            Selector::CamFlicker => {
+                self.camera.config.flicker = (index as u8).min(2);
+                self.camera.sync_config();
+                self.save_settings();
+            }
+            Selector::CamBright => {
+                self.camera.config.brightness = (index as u8).min(4);
+                self.camera.sync_config();
+                self.save_settings();
+            }
+            Selector::CamExp => {
+                self.camera.config.exposure = (index as u8).min(4);
+                self.camera.sync_config();
+                self.save_settings();
+            }
+            Selector::CamWb => {
+                self.camera.config.white_balance = (index as u8).min(4);
+                self.camera.sync_config();
+                self.save_settings();
+            }
         }
+    }
+
+    pub fn cycle_camera_rotation(&mut self) {
+        self.camera.config.rotate = (self.camera.config.rotate + 1) % 4;
+        self.camera.sync_config();
+        self.save_settings();
+    }
+
+    pub fn reset_camera_tuning(&mut self) {
+        self.camera.config.reset_tuning();
+        self.camera.sync_config();
+        self.save_settings();
+    }
+
+    pub fn toggle_camera_light(&mut self) {
+        let on = self.pending_light.or(self.status.brightness).unwrap_or(self.brightness) > 0;
+        let level = if on { 0 } else { 100 };
+        if self.status.ready() && self.status.has_light {
+            self.send(Command::Light(level));
+            self.pending_light = self.status.busy.then_some(level);
+        }
+    }
+
+    fn poll_camera(&mut self, tx: &mut Tx) -> bool {
+        let in_job = matches!(
+            self.status.phase,
+            Phase::Starting
+                | Phase::Heating
+                | Phase::Printing
+                | Phase::Pausing
+                | Phase::Paused
+                | Phase::Resuming
+        );
+        let on_cam_settings = self.status.phase == Phase::Idle
+            && self.calibration_page.is_none()
+            && self.page == 4
+            && self.settings_cat == 3;
+        let watch_presence = in_job
+            || (self.status.phase == Phase::Idle
+                && self.calibration_page.is_none()
+                && self.page == 4);
+        let want_stream = self.standby_seconds.is_none()
+            && !matches!(self.status.phase, Phase::Standby | Phase::Waking)
+            && (self.camera.full
+                || on_cam_settings
+                || (in_job && self.camera.print_view && !self.print_options));
+        let light_on = self
+            .pending_light
+            .or(self.status.brightness)
+            .unwrap_or(self.brightness)
+            > 0;
+        let wake_slot = self.camera_wake.clone();
+        let wake = move || {
+            if let Ok(cb) = wake_slot.lock() {
+                cb();
+            }
+        };
+        let dirty = self
+            .camera
+            .tick(want_stream, watch_presence, light_on, &wake, tx);
+        if !self.camera.connected && self.modal == Some(Modal::CameraTune) {
+            self.modal = None;
+        }
+        dirty
     }
 
     fn set_dark(&mut self, dark: bool) {
@@ -1293,7 +1400,7 @@ impl State {
                 }
             }
             HoldAction::Standby => {
-                if self.can_standby_now() && self.page == 4 && self.settings_cat == 3 {
+                if self.can_standby_now() && self.page == 4 && self.settings_cat == 4 {
                     self.play(Sound::HoldConfirm);
                     self.send(Command::EnterStandby);
                 }
@@ -1331,7 +1438,7 @@ impl State {
                 self.forget_wifi();
             }
             HoldAction::RotateKey => {
-                if self.remote_enabled && self.page == 4 && self.settings_cat == 5 {
+                if self.remote_enabled && self.page == 4 && self.settings_cat == 6 {
                     self.play(Sound::HoldConfirm);
                     self.rotate_key();
                 }
@@ -1851,6 +1958,7 @@ impl State {
         }
         dirty |= self.poll_remote(tx);
         dirty |= self.poll_wifi(tx);
+        dirty |= self.poll_camera(tx);
         dirty |= self.poll_standby(tx);
         // Bridge the tap and the controller's acknowledgement of the save.
         if !self.status.busy || !matches!(self.status.phase, Phase::MeshReady | Phase::ZReady) {
@@ -2275,7 +2383,7 @@ mod tests {
                 s.status.phase = Phase::Idle;
                 s.page = 4;
             }),
-            ("standby-settings", |s| s.settings_cat = 3),
+            ("standby-settings", |s| s.settings_cat = 4),
             ("osk", |s| {
                 s.open_osk(OskField::MachineName, "Machine name", "Artisan A400");
             }),

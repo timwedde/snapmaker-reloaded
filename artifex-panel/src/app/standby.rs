@@ -167,7 +167,7 @@ mod tests {
         rt.poll = Some(State::poll);
         rt.update(|s, tx| {
             s.page = 4;
-            s.settings_cat = 3;
+            s.settings_cat = 4;
             tx.instant();
         });
         rt.frame(0.016);
