@@ -537,11 +537,13 @@ pub(crate) fn camera_close(app: &AndroidApp) {
 pub(crate) fn decode_jpeg(
     app: &AndroidApp,
     jpeg: &[u8],
+    src_w: i32,
+    src_h: i32,
     max_dim: i32,
 ) -> Option<(u32, u32, Vec<u8>)> {
     use jni::{
         JValue, JavaVM, jni_sig, jni_str,
-        objects::{JByteArray, JObject},
+        objects::{JByteBuffer, JObject},
         refs::Global,
     };
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
@@ -553,25 +555,32 @@ pub(crate) fn decode_jpeg(
             .call_method(
                 activity,
                 jni_str!("decodeJpeg"),
-                jni_sig!("([BI)[B"),
-                &[JValue::Object(&jarr), JValue::Int(max_dim)],
+                jni_sig!("([BIII)Ljava/nio/ByteBuffer;"),
+                &[
+                    JValue::Object(&jarr),
+                    JValue::Int(src_w),
+                    JValue::Int(src_h),
+                    JValue::Int(max_dim),
+                ],
             )?
             .l()?;
         if res.is_null() {
             return Ok(None);
         }
-        let arr = env.cast_local::<JByteArray>(res)?;
-        let mut bytes = env.convert_byte_array(arr)?;
-        if bytes.len() < 8 {
+        let buf = env.cast_local::<JByteBuffer>(res)?;
+        let ptr = env.get_direct_buffer_address(&buf)?;
+        let cap = env.get_direct_buffer_capacity(&buf)?;
+        if ptr.is_null() || cap < 8 {
             return Ok(None);
         }
-        let w = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-        let h = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-        bytes.drain(..8);
-        if bytes.len() < (w as usize) * (h as usize) * 4 {
+        let slice = unsafe { std::slice::from_raw_parts(ptr, cap) };
+        let w = u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]);
+        let h = u32::from_le_bytes([slice[4], slice[5], slice[6], slice[7]]);
+        let byte_len = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+        if 8 + byte_len > cap {
             return Ok(None);
         }
-        Ok(Some((w, h, bytes)))
+        Ok(Some((w, h, slice[8..8 + byte_len].to_vec())))
     })
     .ok()
     .flatten()

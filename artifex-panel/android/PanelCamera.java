@@ -52,7 +52,7 @@ final class PanelCamera extends BroadcastReceiver {
     private UsbDeviceConnection connection;
     private byte[] openDescriptors;
     private Bitmap decodeBitmap;
-    private byte[] decodeBuf;
+    private ByteBuffer decodeDirect;
 
     PanelCamera(Context context) {
         this.context = context.getApplicationContext();
@@ -229,18 +229,23 @@ final class PanelCamera extends BroadcastReceiver {
         openDescriptors = null;
     }
 
-    // Decode MJPEG frame using Android's NEON libjpeg-turbo into [u32_le w, u32_le h, rgba...].
-    synchronized byte[] decodeJpeg(byte[] jpeg, int maxDim) {
+    // Decode MJPEG frame using Android's NEON libjpeg-turbo into a reusable DirectByteBuffer:
+    // [u32_le width, u32_le height, rgba_bytes...]. Passes srcW/srcH to skip the bounds pass.
+    synchronized ByteBuffer decodeJpeg(byte[] jpeg, int srcW, int srcH, int maxDim) {
         if (jpeg == null || jpeg.length < 4) return null;
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, bounds);
-        int w = bounds.outWidth;
-        int h = bounds.outHeight;
-        if (w <= 0 || h <= 0) return null;
+        int w = srcW;
+        int h = srcH;
+        if (w <= 0 || h <= 0) {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, bounds);
+            w = bounds.outWidth;
+            h = bounds.outHeight;
+            if (w <= 0 || h <= 0) return null;
+        }
 
         int sample = 1;
-        while ((w / (sample * 2)) >= maxDim || (h / (sample * 2)) >= maxDim) {
+        while ((w / (sample * 2)) >= maxDim && (h / (sample * 2)) >= (maxDim / 2)) {
             sample *= 2;
         }
 
@@ -267,14 +272,15 @@ final class PanelCamera extends BroadcastReceiver {
         int bw = bmp.getWidth();
         int bh = bmp.getHeight();
         int needed = 8 + bw * bh * 4;
-        if (decodeBuf == null || decodeBuf.length != needed) {
-            decodeBuf = new byte[needed];
+        if (decodeDirect == null || decodeDirect.capacity() < needed) {
+            decodeDirect = ByteBuffer.allocateDirect(needed).order(ByteOrder.LITTLE_ENDIAN);
         }
-        ByteBuffer wrap = ByteBuffer.wrap(decodeBuf).order(ByteOrder.LITTLE_ENDIAN);
-        wrap.putInt(bw);
-        wrap.putInt(bh);
-        bmp.copyPixelsToBuffer(wrap);
-        return decodeBuf;
+        decodeDirect.clear();
+        decodeDirect.putInt(bw);
+        decodeDirect.putInt(bh);
+        bmp.copyPixelsToBuffer(decodeDirect);
+        decodeDirect.flip();
+        return decodeDirect;
     }
 
     synchronized void close() {
@@ -283,7 +289,7 @@ final class PanelCamera extends BroadcastReceiver {
             decodeBitmap.recycle();
             decodeBitmap = null;
         }
-        decodeBuf = null;
+        decodeDirect = null;
         if (registered) {
             try {
                 context.unregisterReceiver(this);

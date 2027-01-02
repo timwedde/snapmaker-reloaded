@@ -127,12 +127,12 @@ public final class LaunchActivity extends Activity {
             if (camera != null) camera.closeStream();
         }
 
-        public byte[] decodeJpeg(byte[] jpeg, int maxDim) {
+        public java.nio.ByteBuffer decodeJpeg(byte[] jpeg, int srcW, int srcH, int maxDim) {
             PanelCamera c;
             synchronized (this) {
                 c = cam();
             }
-            return c.decodeJpeg(jpeg, maxDim);
+            return c.decodeJpeg(jpeg, srcW, srcH, maxDim);
         }
 
         // Android sleep also suspends the Goodix touch sensor. Only blank the LCD

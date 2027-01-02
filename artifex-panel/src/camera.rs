@@ -7,7 +7,10 @@ use std::{
     time::Duration,
 };
 #[cfg(all(target_os = "android", feature = "machine"))]
-use std::{sync::mpsc, time::Instant};
+use std::{
+    sync::{Condvar, mpsc},
+    time::Instant,
+};
 
 #[cfg(any(test, all(target_os = "android", feature = "machine")))]
 #[allow(unsafe_code)]
@@ -256,18 +259,25 @@ impl Camera {
                     }
                 }
                 if let Some(f) = latest {
-                    self.ratio = Some(f.width as f32 / f.height.max(1) as f32);
+                    let next_ratio = Some(f.width as f32 / f.height.max(1) as f32);
+                    let prev_fps_i = self.fps.round() as u32;
+                    let next_fps_i = f.fps.round() as u32;
+                    let meta_changed =
+                        self.ratio != next_ratio || self.error.is_some() || prev_fps_i != next_fps_i;
+                    self.ratio = next_ratio;
                     self.fps = f.fps;
                     self.error = None;
+                    // Pixels::set wakes the image node directly; only rebuild the view tree
+                    // when dimensions, error state, or rounded FPS text actually changes.
                     self.frame.set(f.width, f.height, f.rgba);
-                    dirty = true;
+                    dirty |= meta_changed;
                 }
                 if disconnected {
                     self.streaming = false;
                     self.rx = None;
                     self.next_probe = Instant::now() + Duration::from_millis(750);
+                    tx.wake_after(Duration::from_millis(750));
                 }
-                tx.wake_after(Duration::from_millis(33));
             }
             #[cfg(not(feature = "machine"))]
             {
@@ -322,6 +332,14 @@ impl Camera {
 }
 
 #[cfg(all(target_os = "android", feature = "machine"))]
+struct LatestJpeg {
+    data: Vec<u8>,
+    src_w: u16,
+    src_h: u16,
+    fps: f32,
+}
+
+#[cfg(all(target_os = "android", feature = "machine"))]
 fn android_camera_loop(
     app: android_activity::AndroidApp,
     stop: Arc<AtomicBool>,
@@ -352,6 +370,60 @@ fn android_camera_loop(
         return;
     }
 
+    // Decouple USB URB reaping from JPEG decoding so USB runs at full 30 fps
+    // without stalls, while the decoder always processes only the latest frame.
+    let mailbox: Arc<(Mutex<Option<LatestJpeg>>, Condvar)> =
+        Arc::new((Mutex::new(None), Condvar::new()));
+    let dec_stop = stop.clone();
+    let dec_box = mailbox.clone();
+    let dec_cfg = shared_cfg.clone();
+    let dec_app = app.clone();
+    let dec_tx = tx.clone();
+    let dec_handle = std::thread::spawn(move || {
+        let mut last_decode = Instant::now() - Duration::from_secs(1);
+        while !dec_stop.load(Ordering::Relaxed) {
+            let item = {
+                let (lock, cv) = &*dec_box;
+                let mut guard = lock.lock().unwrap();
+                while guard.is_none() && !dec_stop.load(Ordering::Relaxed) {
+                    let (g, _) = cv.wait_timeout(guard, Duration::from_millis(100)).unwrap();
+                    guard = g;
+                }
+                guard.take()
+            };
+            let Some(pkt) = item else { continue };
+            let (cfg, is_full) = *dec_cfg.lock().unwrap();
+            let min_gap = Duration::from_millis(if is_full { 40 } else { 50 });
+            if last_decode.elapsed() < min_gap {
+                continue;
+            }
+            last_decode = Instant::now();
+            let max_dim = if is_full { 960 } else { 480 };
+            if let Some((w, h, rgba)) = crate::gles::decode_jpeg(
+                &dec_app,
+                &pkt.data,
+                i32::from(pkt.src_w),
+                i32::from(pkt.src_h),
+                max_dim,
+            ) {
+                let (rw, rh, rotated) = rotate_rgba(w, h, rgba, cfg.rotate);
+                if dec_tx
+                    .send(WorkerMsg::Frame(FrameUpdate {
+                        width: rw,
+                        height: rh,
+                        rgba: rotated,
+                        fps: pkt.fps,
+                    }))
+                    .is_ok()
+                {
+                    wake();
+                } else {
+                    break;
+                }
+            }
+        }
+    });
+
     while !stop.load(Ordering::Relaxed) {
         let (mut applied_cfg, _) = *shared_cfg.lock().unwrap();
         let (want_w, want_h, _) = applied_cfg.resolution_dims();
@@ -360,7 +432,6 @@ fn android_camera_loop(
         let mut fps_start = Instant::now();
         let mut fps_count = 0u32;
         let mut current_fps = 30.0f32;
-        let mut last_decode = Instant::now() - Duration::from_secs(1);
 
         let res = uvc::stream::stream_mjpeg(
             fd,
@@ -391,22 +462,15 @@ fn android_camera_loop(
                     fps_count = 0;
                     fps_start = Instant::now();
                 }
-                // Cap UI texture decode to ~20 fps so the touchscreen stays silky-smooth.
-                if last_decode.elapsed() < Duration::from_millis(45) {
-                    return;
-                }
-                last_decode = Instant::now();
-                let (cfg, is_full) = *shared_cfg.lock().unwrap();
-                let max_dim = if is_full { 960 } else { 640 };
-                if let Some((w, h, rgba)) = crate::gles::decode_jpeg(&app, jpeg, max_dim) {
-                    let (rw, rh, rotated) = rotate_rgba(w, h, rgba, cfg.rotate);
-                    let _ = tx.send(WorkerMsg::Frame(FrameUpdate {
-                        width: rw,
-                        height: rh,
-                        rgba: rotated,
+                let (lock, cv) = &*mailbox;
+                if let Ok(mut guard) = lock.lock() {
+                    *guard = Some(LatestJpeg {
+                        data: jpeg.to_vec(),
+                        src_w: want_w,
+                        src_h: want_h,
                         fps: current_fps,
-                    }));
-                    wake();
+                    });
+                    cv.notify_one();
                 }
             },
         );
@@ -414,12 +478,14 @@ fn android_camera_loop(
         if let Err(e) = res {
             if !stop.load(Ordering::Relaxed) {
                 let _ = tx.send(WorkerMsg::Error(Some(e)));
-                wake();
             }
             break;
         }
     }
 
+    stop.store(true, Ordering::Relaxed);
+    mailbox.1.notify_all();
+    let _ = dec_handle.join();
     uvc::stream::release_interfaces(fd, &layout);
     crate::gles::camera_close(&app);
 }
