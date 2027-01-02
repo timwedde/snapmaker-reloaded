@@ -1,29 +1,37 @@
 # ![Artifex](branding/artifex.svg)
 
-Artifex (formerly Snapmaker Reloaded) provides community firmware and two Android touchscreen apps for the Snapmaker Artisan A400. This project is unaffiliated with Snapmaker.
+Artifex is an independent community project for the Snapmaker Artisan A400. The first release will include two components.
 
-- [Touchscreen](touchscreen/) supports 3D printing, CNC, laser workflows, calibration, file management and remote connections. The simulator runs without a machine.
-- [Artifex Panel](artifex-panel/) is an alternative FDM touchscreen with a built-in web dashboard.
-- [Controller](controller/) contains the A400 Marlin application and bootloader.
+- [Artifex Panel](artifex-panel/) is the Android touchscreen app with a built-in web dashboard. It currently supports FDM printing, including dual-nozzle calibration, bed leveling and print monitoring.
+- [Controller](controller/) contains the Marlin firmware and bootloader for the A400. Panel requires matching Artifex controller firmware to operate the machine.
 
-## Run the simulator
+The [legacy Kotlin touchscreen](touchscreen/) is kept for reference only. Its CNC and laser workflows are outside the current Panel feature set.
 
-With JDK 27, the Android SDK and an Android 10 or newer emulator, open `touchscreen/` in Android Studio and run the `simulatorDebug` variant. See the [touchscreen guide](touchscreen/README.md) for SDK versions and tests.
+## Try Artifex Panel
 
-## Build locally
+Install Rust, Node.js 24 and npm. From the repository root, run the desktop simulator with sample jobs. It never sends commands to a machine.
 
-From the repository root with Python 3.12 in a virtual environment and the Android tools installed:
+```sh
+(cd artifex-panel && cargo run --locked)
+```
+
+See the [Panel guide](artifex-panel/README.md) for slicer connections, browser access and Home Assistant setup.
+
+## Build for the A400
+
+Follow the [Android toolchain setup](artifex-panel/README.md#android) and [machine build instructions](artifex-panel/README.md#machine-build) to build the signed Panel APK.
+
+For the controller, use a Python 3.12 virtual environment on x86-64 Linux. From the repository root, run
 
 ```sh
 python -m pip install -r controller/docker/requirements.txt
 pio run -d controller
-(cd touchscreen && ./gradlew :app:assembleMachineDebug :app:assembleSimulatorDebug)
 ```
 
-Controller images go to `controller/release/` and APKs to `touchscreen/app/build/outputs/apk/`. These are development builds. The machine app requires privileged Android access for stock launcher handover. See [signing and release verification](BUILDING.md#signing-and-verification) before installing a build.
-
-See [Linux builds and CI](BUILDING.md) for the Docker build, reproducibility checks and test commands.
+Controller images go to `controller/release/`. See the [Docker build instructions](BUILDING.md#controller) and [signed controller update guide](artifex-panel/README.md#local-controller-updates).
 
 ## License
 
 Original project software and tools are licensed under [GPL-3.0-or-later](LICENSE). Original illustrations and icons use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [third-party notices](THIRD_PARTY_NOTICES.md) for upstream code, artwork and audio.
+
+Artifex is unaffiliated with Snapmaker.

@@ -1,4 +1,6 @@
-# Artifex touchscreen
+# Legacy Artifex touchscreen
+
+This Kotlin app is kept for reference only. For the current touchscreen, see [Artifex Panel](../artifex-panel/).
 
 ![Artifex](../branding/artifex.svg)
 

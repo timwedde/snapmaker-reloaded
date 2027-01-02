@@ -2,7 +2,7 @@
 
 ![Artifex](../branding/artifex.svg)
 
-A 1280 × 800 FDM touchscreen prototype for the Snapmaker Artisan A400, built with Rust, [Rune](https://github.com/timwedde/rune/tree/artisan-panel) and GLES 3 on Android. Start in Files, inspect a G-code thumbnail, choose an inner or whole bed and manage the print. Move, Filament and Calibrate provide step jogging, nozzle controls, heated leveling, mesh inspection and automatic per-nozzle Z calibration. Saving a new mesh starts Z calibration. You can also calibrate Z separately using the saved mesh.
+Artifex Panel is the 1280 × 800 Android touchscreen app for the Snapmaker Artisan A400. It currently supports FDM printing and is built with Rust, [Rune](https://github.com/timwedde/rune/tree/artisan-panel) and GLES 3. Start in Files, inspect a G-code thumbnail, choose an inner or whole bed and manage the print. Move, Filament and Calibrate provide step jogging, nozzle controls, heated leveling, mesh inspection and automatic per-nozzle Z calibration. Saving a new mesh starts Z calibration. You can also calibrate Z separately using the saved mesh.
 
 Install Rust, Node.js 24 and npm on the build machine. Cargo runs `npm ci` from the web lockfile on first build and after dependency changes, then embeds the Svelte dashboard in the simulator or APK. The printer needs no Node.js runtime or separate web server.
 
