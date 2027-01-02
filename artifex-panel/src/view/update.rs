@@ -2,43 +2,259 @@ use super::*;
 use crate::controller::software::Action;
 use crate::{firmware::Update, machine::Command};
 
-pub(super) fn settings(s: &State, t: Theme, w: f32) -> El {
-    key_box(
+pub(super) fn settings(s: &State, t: Theme, w: f32, mut rows: El) -> El {
+    use super::settings::{setting_row, switch_pill};
+    let st = &s.status;
+    let ready = st.ready() && st.error.is_none() && !st.checking;
+    let available = s.update_available();
+    let expanded = available && s.update_selection.is_some() && !st.checking;
+    let versions = format!(
+        "Panel {}    ·    Controller {}",
+        env!("CARGO_PKG_VERSION"),
+        st.firmware.as_deref().unwrap_or("—")
+    );
+    let action = if st.checking {
+        "Checking…"
+    } else if expanded {
+        "Close"
+    } else if available {
+        "Review"
+    } else {
+        "Check now"
+    };
+    rows = rows.child(setting_row(
         t,
         w,
-        96.,
-        KeyStyle::Normal,
-        true,
-        row()
-            .padding(20.)
-            .center_y()
-            .child(
-                col()
-                    .gap(4.)
-                    .child(label("Software updates", 22., 750., t.ink))
-                    .child(label(
-                        if s.status.update_available {
-                            "Update available · Review before installing"
+        if available {
+            "Software updates  ·  Update available"
+        } else {
+            "Software updates"
+        },
+        &versions,
+        false,
+        key_button(
+            t,
+            "check-release",
+            action,
+            210.,
+            62.,
+            if available && !expanded {
+                KeyStyle::Orange
+            } else {
+                KeyStyle::Normal
+            },
+            ready,
+            move |s| {
+                if expanded {
+                    s.update_selection = None;
+                } else if let Some(o) = &s.status.offer
+                    && (o.panel || o.controller)
+                {
+                    s.update_selection = Some((o.panel, o.controller));
+                } else {
+                    check(s, false);
+                }
+            },
+        ),
+    ));
+    if !st.checking {
+        if let Some(error) = &st.check_error {
+            rows = rows.child(label(error, 18., 600., t.red).w(w).wrap_anywhere());
+        } else if st.offer.is_some() && !available {
+            rows = rows.child(label("Up to date", 18., 600., t.dim));
+        }
+    }
+    if expanded && let (Some(offer), Some((panel, controller))) = (&st.offer, s.update_selection) {
+        let choice = |name: &str, version: String, checked: bool, is_panel: bool| {
+            tap(
+                row()
+                    .size(w - 44., 70.)
+                    .center_y()
+                    .gap(16.)
+                    .child(
+                        row()
+                            .size(36., 36.)
+                            .radius(8.)
+                            .center()
+                            .fill(c(if checked { ORANGE } else { t.oled_line }))
+                            .child(if checked {
+                                icon("M4 12L9 17L20 6", 25., WHITE)
+                            } else {
+                                el()
+                            }),
+                    )
+                    .child(label(name, 22., 700., WHITE))
+                    .child(spacer())
+                    .child(mono(version, 19., 700., WHITE)),
+                name,
+                move |s| {
+                    if let Some((app, fw)) = &mut s.update_selection {
+                        if is_panel {
+                            *app = !*app;
                         } else {
-                            "Artifex Panel and controller firmware"
-                        },
-                        16.,
-                        550.,
-                        t.dim,
-                    )),
+                            *fw = !*fw;
+                        }
+                    }
+                },
             )
-            .child(spacer())
-            .child(key_button(
+        };
+        let both = offer.panel && offer.controller;
+        let mut info = oled(t, w, if both { 326. } else { 256. }).gap(8.);
+        if offer.panel {
+            info = info.child(choice(
+                "Artifex Panel",
+                format!(
+                    "{} → {}",
+                    env!("CARGO_PKG_VERSION"),
+                    offer.panel_version().unwrap_or("—")
+                ),
+                panel,
+                true,
+            ));
+        }
+        if offer.controller {
+            info = info.child(choice(
+                "Controller",
+                format!("{} → {}", offer.installed, offer.controller_version()),
+                controller,
+                false,
+            ));
+        }
+        let source = if offer.online() { "GitHub" } else { "USB" };
+        let mut selected = offer.clone();
+        selected.panel = panel && offer.panel;
+        selected.controller = controller && offer.controller;
+        let summary = if panel || controller {
+            format!("{} · {:.2} MB", source, selected.size() as f64 / 1e6)
+        } else {
+            "Select an update".into()
+        };
+        let mut notes = col().size(w - 44., 46.).scroll(ScrollSpec::default());
+        for line in offer
+            .notes()
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .take(250)
+        {
+            notes = notes.child(
+                label(line.trim_start_matches('#').trim(), 17., 550., t.oled_dim)
+                    .w(w - 54.)
+                    .wrap_anywhere(),
+            );
+        }
+        let message = match (panel, controller) {
+            (true, true) => "Panel restarts first. Confirm firmware after restart.",
+            (true, false) => "Panel will restart after installation.",
+            (false, true) => "Review controller details before installing.",
+            _ => "",
+        };
+        let title = if panel && controller {
+            "Install both"
+        } else if panel {
+            "Install Panel"
+        } else {
+            "Continue"
+        };
+        let offer = offer.clone();
+        info = info.child(oled_rule(t)).child(notes).child(
+            row()
+                .w_full()
+                .center_y()
+                .child(
+                    col()
+                        .gap(5.)
+                        .child(label(summary, 18., 700., WHITE))
+                        .child(label(message, 17., 550., t.oled_dim)),
+                )
+                .child(spacer())
+                .child(key_button(
+                    t,
+                    "stage",
+                    title,
+                    210.,
+                    62.,
+                    KeyStyle::Orange,
+                    ready && (panel || controller),
+                    move |s| {
+                        s.update_selection = None;
+                        s.send(Command::Software(Action::Stage {
+                            offer: offer.clone(),
+                            panel,
+                            controller,
+                        }));
+                    },
+                )),
+        );
+        rows = rows.child(info);
+    }
+    let toggle = setting_row(
+        t,
+        w,
+        "Check on startup",
+        "Notify me when an update is available.",
+        ready,
+        switch_pill(t, "startup-updates", st.startup_updates),
+    );
+    rows = rows.child(if ready {
+        tap(toggle, "startup-updates", |s| {
+            s.startup_pending = false;
+            s.send(Command::Software(Action::ToggleStartup));
+        })
+    } else {
+        toggle
+    });
+    if s.usb_available || s.staged_update || available {
+        let mut sources = row().w(w).gap(12.);
+        if available {
+            sources = sources.child(key_button(
                 t,
-                "review-update",
-                "Updates",
+                "refresh",
+                "Check GitHub",
+                252.,
+                66.,
+                KeyStyle::Normal,
+                ready,
+                |s| check(s, false),
+            ));
+        }
+        if s.usb_available {
+            sources = sources.child(key_button(
+                t,
+                "usb-release",
+                "Check USB",
                 220.,
-                58.,
-                KeyStyle::Orange,
-                s.status.ready() && s.status.phase == Phase::Idle && s.status.error.is_none(),
-                |s| s.send(Command::Software(Action::Open)),
-            )),
-    )
+                66.,
+                KeyStyle::Normal,
+                ready,
+                |s| check(s, true),
+            ));
+        }
+        if s.staged_update {
+            sources = sources.child(key_button(
+                t,
+                "adb-release",
+                "Review ADB bundle",
+                280.,
+                66.,
+                KeyStyle::Normal,
+                ready,
+                |s| s.send(Command::Software(Action::Adb)),
+            ));
+        }
+        rows = rows.child(sources);
+    }
+    rows
+}
+
+fn check(s: &mut State, usb: bool) {
+    s.startup_pending = false;
+    s.update_selection = Some((false, false));
+    s.send(Command::Software(if usb {
+        Action::Usb
+    } else {
+        Action::Online
+    }));
 }
 
 pub(super) fn screen(s: &State, t: Theme, update: &Update) -> El {
@@ -54,192 +270,11 @@ pub(super) fn screen(s: &State, t: Theme, update: &Update) -> El {
         )
     };
     match update {
-        Update::Menu => {
-            let option = |id: &str, title: &str, action: fn() -> Action| {
-                key_button(t, id, title, 300., 84., KeyStyle::Normal, ready, move |s| {
-                    s.send(Command::Software(action()))
-                })
-            };
-            let versions = format!(
-                "Artifex Panel  {}     ·     Controller  {}",
-                env!("CARGO_PKG_VERSION"),
-                s.status.firmware.as_deref().unwrap_or("—")
-            );
-            let daily = if s.status.daily_updates {
-                "Daily checks · On"
-            } else {
-                "Daily checks · Off"
-            };
-            let intro = oled(t, w, 360.)
-                .gap(18.)
-                .child(label("Software updates", 34., 750., t.oled_ink))
-                .child(oled_rule(t))
-                .child(label(versions, 23., 650., t.oled_ink))
-                .child(label(
-                    "Put signed release files at the USB drive root or in Update/.",
-                    19.,
-                    550.,
-                    t.oled_dim,
-                ))
-                .child(spacer())
-                .child(label(
-                    "Daily checks run while idle. Installation always requires confirmation.",
-                    18.,
-                    550.,
-                    t.oled_dim,
-                ));
-            let sources = row()
-                .w(w)
-                .gap(16.)
-                .child(option("online", "Check GitHub", || Action::Online))
-                .child(option("from-usb", "Check USB", || Action::Usb))
-                .child(option("staged", "Review ADB bundle", || Action::Adb));
-            let bottom = row()
-                .w(w)
-                .child(key_button(
-                    t,
-                    "close-updates",
-                    "Back",
-                    200.,
-                    78.,
-                    KeyStyle::Normal,
-                    ready,
-                    |s| s.send(Command::Finish),
-                ))
-                .child(spacer())
-                .child(option("daily", daily, || Action::Daily));
-            col()
-                .size(w, h)
-                .gap(16.)
-                .child(intro)
-                .child(sources)
-                .child(bottom)
-        }
         Update::Working(message) => oled(t, w, h)
             .center()
             .gap(20.)
             .child(label(*message, 32., 700., t.oled_ink))
             .child(warning()),
-        Update::Offer(offer) => {
-            let action = |id: &str, text: &str, panel, controller, style| {
-                key_button(
-                    t,
-                    id,
-                    text,
-                    230.,
-                    80.,
-                    style,
-                    ready && s.status.error.is_none(),
-                    move |s| s.send(Command::Software(Action::Stage { panel, controller })),
-                )
-            };
-            let mut buttons = row()
-                .w(w)
-                .gap(12.)
-                .child(key_button(
-                    t,
-                    "close-offer",
-                    "Back",
-                    170.,
-                    80.,
-                    KeyStyle::Normal,
-                    ready,
-                    |s| s.send(Command::Finish),
-                ))
-                .child(spacer());
-            if offer.panel && offer.controller {
-                buttons = buttons
-                    .child(action(
-                        "app-only",
-                        "Panel only",
-                        true,
-                        false,
-                        KeyStyle::Normal,
-                    ))
-                    .child(action(
-                        "controller-only",
-                        "Controller only",
-                        false,
-                        true,
-                        KeyStyle::Normal,
-                    ))
-                    .child(action("both", "Install both", true, true, KeyStyle::Orange));
-            } else if offer.panel || offer.controller {
-                buttons = buttons.child(action(
-                    "install",
-                    if offer.panel {
-                        "Install Panel"
-                    } else {
-                        "Review controller"
-                    },
-                    offer.panel,
-                    offer.controller,
-                    KeyStyle::Orange,
-                ));
-            }
-            let mut details = col()
-                .w(w - 68.)
-                .gap(10.)
-                .scroll(ScrollSpec::default())
-                .h(165.);
-            for line in offer
-                .notes()
-                .lines()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .take(250)
-            {
-                details = details.child(
-                    label(line.trim_start_matches('#').trim(), 18., 550., t.oled_ink)
-                        .w(w - 90.)
-                        .wrap_anywhere(),
-                );
-            }
-            let summary = if offer.panel || offer.controller {
-                format!(
-                    "{} · {:.2} MB total",
-                    if offer.online() { "GITHUB" } else { "USB" },
-                    offer.size() as f64 / 1e6
-                )
-            } else {
-                "No newer versions available".into()
-            };
-            let panel = format!(
-                "Panel    {}    →    {}",
-                env!("CARGO_PKG_VERSION"),
-                offer.panel_version().unwrap_or("—")
-            );
-            let controller = format!(
-                "Controller    {}    →    {}",
-                offer.installed,
-                offer.controller_version()
-            );
-            let mut info = oled(t, w, 554.)
-                .gap(14.)
-                .child(label(summary, 24., 700., t.oled_dim))
-                .child(label(panel, 25., 700., t.oled_ink))
-                .child(label(controller, 25., 700., t.oled_ink))
-                .child(oled_rule(t))
-                .child(details)
-                .child(spacer());
-            if offer.panel || offer.controller {
-                let message = if offer.panel && offer.controller {
-                    "Install both to restart Panel first, then confirm the controller update."
-                } else if offer.panel {
-                    "Installing Panel will restart the app."
-                } else {
-                    "Review the controller version and serial number before installing."
-                };
-                info = info
-                    .child(
-                        label(message, 19., 550., t.oled_dim)
-                            .w(w - 60.)
-                            .wrap_anywhere(),
-                    )
-                    .child(warning());
-            }
-            col().size(w, 650.).gap(16.).child(info).child(buttons)
-        }
         Update::Review {
             product,
             target,

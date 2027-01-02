@@ -280,9 +280,9 @@ impl Drop for Staged {
     }
 }
 
-#[test]
-fn selects_each_component_independently_and_binds_the_apk_to_the_tag() {
-    let mut m: Manifest = serde_json::from_value(serde_json::json!({
+#[cfg(test)]
+fn sample_manifest() -> Manifest {
+    serde_json::from_value(serde_json::json!({
         "schema":1,"repository":"timwedde/artifex","target":"A400","commit":"0".repeat(40),
         "tag":"v1.2.0",
         "touchscreen":{"applicationId":"dev.snapmaker.artisanpanel.machine","version":"1.2.0","versionCode":64,
@@ -290,7 +290,28 @@ fn selects_each_component_independently_and_binds_the_apk_to_the_tag() {
         "controller":{"version":"V3.10.0",
             "image":{"name":"A400_MC_V3.10.0_20270101.bin","size":1000,"sha256":"1".repeat(64)},
             "bundle":{"name":"SM3_V3.10.0_20270101.bin","size":1048,"sha256":"2".repeat(64)}}
-    })).unwrap();
+    })).unwrap()
+}
+
+#[cfg(test)]
+pub(crate) fn sample_offer() -> Offer {
+    Offer {
+        release: Arc::new(Release {
+            source: Source::GitHub,
+            signed: vec![],
+            signature: vec![],
+            manifest: sample_manifest(),
+            notes: "Release notes".into(),
+        }),
+        panel: true,
+        controller: true,
+        installed: "V3.0.0".into(),
+    }
+}
+
+#[test]
+fn selects_each_component_independently_and_binds_the_apk_to_the_tag() {
+    let mut m = sample_manifest();
     for (running, code, expected) in [
         ("V3.9.9", 63, (true, true)),
         ("V3.10.0-1210", 63, (true, false)),

@@ -7,24 +7,28 @@ use crate::{
         release::{self, Offer, Source, Staged},
     },
     flash::Product,
-    machine::{Phase, Status},
+    machine::Status,
 };
 use serde_json::json;
 use std::{
     fs,
     path::PathBuf,
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 #[derive(Debug)]
 pub enum Action {
-    Open,
+    Startup,
     Online,
     Usb,
     Adb,
-    Daily,
-    Stage { panel: bool, controller: bool },
+    ToggleStartup,
+    Stage {
+        offer: Offer,
+        panel: bool,
+        controller: bool,
+    },
 }
 
 enum Task {
@@ -36,13 +40,11 @@ enum Task {
 pub(super) struct Manager {
     task: Option<Task>,
     reviewed: Option<Package>,
-    next_check: Option<Instant>,
-    available: bool,
     resume: bool,
 }
 
-fn daily() -> PathBuf {
-    release::workdir().join("daily")
+fn startup() -> PathBuf {
+    release::workdir().join("check-on-startup")
 }
 fn next_controller() -> PathBuf {
     release::workdir().join("next-controller")
@@ -98,8 +100,8 @@ impl Manager {
     }
 
     pub(super) fn connected(&mut self, s: &mut Session) {
-        s.status.daily_updates = daily().exists();
-        s.status.update_available = self.available;
+        s.status.startup_updates = startup().exists();
+        s.status.checking = matches!(self.task, Some(Task::Check(..)));
         if self.resume {
             let result = self.resume_controller(s);
             if let Err(message) = result {
@@ -142,7 +144,7 @@ impl Manager {
         let package = self.reviewed.take().ok_or("Review the controller again")?;
         let result = update::begin(s, &package);
         self.close();
-        self.available = false;
+        s.status.offer = None;
         result
     }
 
@@ -151,39 +153,47 @@ impl Manager {
             return Err("Idle printer required".into());
         }
         match (&s.status.update, action) {
-            (None, Action::Open) => s.status.update = Some(Update::Menu),
-            (Some(Update::Menu), Action::Daily) => {
-                if s.status.daily_updates {
-                    fs::remove_file(daily()).map_err(|e| e.to_string())?;
+            (None, Action::ToggleStartup) => {
+                if s.status.startup_updates {
+                    fs::remove_file(startup()).map_err(|e| e.to_string())?;
                 } else {
                     fs::create_dir_all(release::workdir()).map_err(|e| e.to_string())?;
-                    fs::File::create(daily())
-                        .and_then(|f| f.set_modified(std::time::UNIX_EPOCH))
-                        .map_err(|e| e.to_string())?;
+                    fs::write(startup(), []).map_err(|e| e.to_string())?;
                 }
-                s.status.daily_updates = !s.status.daily_updates;
-                self.next_check = None;
+                s.status.startup_updates = !s.status.startup_updates;
             }
-            (Some(Update::Menu), Action::Adb) => {
+            (None, Action::Adb) if self.task.is_none() => {
                 let package = Package::load(&update::staging())?;
                 let product = update::preflight(s)?;
                 self.review(s, package, product);
             }
-            (Some(Update::Menu), source @ (Action::Online | Action::Usb)) => {
-                if self.task.is_some() {
-                    return Err("A check is already running. Try again shortly.".into());
+            (None, source @ (Action::Online | Action::Usb | Action::Startup))
+                if self.task.is_none() =>
+            {
+                let background = matches!(source, Action::Startup);
+                if background && !s.status.startup_updates {
+                    return Ok(());
                 }
-                self.check(s, matches!(source, Action::Usb), false)?;
-                s.status.update = Some(Update::Working("Checking signed release…"));
+                self.check(s, matches!(source, Action::Usb), background)?;
+                s.status.checking = true;
+                s.status.check_error = None;
+                s.status.offer = None;
             }
-            (Some(Update::Offer(offer)), Action::Stage { panel, controller }) => {
+            (
+                None,
+                Action::Stage {
+                    offer,
+                    panel,
+                    controller,
+                },
+            ) if self.task.is_none() && s.status.offer.as_ref() == Some(&offer) => {
                 if !(panel || controller)
                     || (panel && !offer.panel)
                     || (controller && !offer.controller)
                 {
                     return Err("Check for updates again.".into());
                 }
-                let mut selected = offer.clone();
+                let mut selected = offer;
                 selected.panel = panel;
                 selected.controller = controller;
                 let product = update::preflight(s)?;
@@ -256,25 +266,6 @@ impl Manager {
         match &self.task {
             Some(Task::Check(job, _)) if job.is_finished() => {}
             Some(Task::Stage(job, _)) if job.is_finished() => {}
-            None if s.status.daily_updates
-                && self.next_check.is_none_or(|t| Instant::now() >= t)
-                && s.status.ready()
-                && s.status.phase == Phase::Idle
-                && s.status.error.is_none() =>
-            {
-                self.next_check = Some(Instant::now() + Duration::from_secs(3600));
-                let due = daily()
-                    .metadata()
-                    .and_then(|m| m.modified())
-                    .ok()
-                    .and_then(|t| t.elapsed().ok())
-                    .is_none_or(|age| age.as_secs() >= 86400);
-                // Failed checks also count, including when no release exists yet.
-                if due && self.check(s, false, true).is_ok() {
-                    let _ = fs::write(daily(), []);
-                }
-                return false;
-            }
             _ => return false,
         }
         match self.task.take().unwrap() {
@@ -282,18 +273,14 @@ impl Manager {
                 let result = job
                     .join()
                     .unwrap_or_else(|_| Err("Release check failed".into()));
-                if let Ok(offer) = &result
-                    && offer.online()
-                {
-                    self.available = offer.panel || offer.controller;
-                    s.status.update_available = self.available;
-                    if !background && s.status.daily_updates {
-                        let _ = fs::write(daily(), []);
+                s.status.checking = false;
+                match result {
+                    Ok(offer) if s.status.firmware.as_ref() == Some(&offer.installed) => {
+                        s.status.offer = Some(offer);
                     }
-                }
-                if !background && matches!(s.status.update, Some(Update::Working(_))) {
-                    s.status.update =
-                        Some(result.map(Update::Offer).unwrap_or_else(Update::Report));
+                    _ if background => {}
+                    Ok(_) => s.status.check_error = Some("Controller changed. Check again.".into()),
+                    Err(message) => s.status.check_error = Some(message),
                 }
             }
             Task::Stage(job, expected) => {

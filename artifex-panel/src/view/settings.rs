@@ -57,9 +57,11 @@ fn light_level(s: &State) -> Option<u8> {
 pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
     let cat_w = SETTINGS_RAIL;
     let right_w = w - cat_w - 14.;
-    let system = "Boot & firmware";
-    #[cfg(feature = "machine")]
-    let system = if s.status.update_available { "Update available" } else { system };
+    let system = if s.update_available() {
+        "Update available"
+    } else {
+        "Boot & firmware"
+    };
     let cats: [(&str, u32, String); 7] = [
         ("General", ORANGE, s.machine_name.clone()),
         ("Wi-Fi", BLUE, s.wifi.summary().into()),
@@ -375,7 +377,7 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
             }
             #[cfg(feature = "machine")]
             {
-                rows = rows.child(update::settings(s, t, right_w));
+                rows = update::settings(s, t, right_w, rows);
             }
             #[cfg(not(feature = "machine"))]
             {
@@ -387,43 +389,29 @@ pub(super) fn settings(s: &State, t: Theme, w: f32, h: f32) -> El {
                     false,
                     switch_pill(t, "startup-video", false),
                 ));
+                rows = rows
+                    .child(setting_row(
+                        t,
+                        right_w,
+                        "Panel build",
+                        "Artifex Panel · TE Field · GLES 3",
+                        false,
+                        label(concat!("v", env!("CARGO_PKG_VERSION")), 20., 700., t.dim),
+                    ))
+                    .child(setting_row(
+                        t,
+                        right_w,
+                        "Controller firmware",
+                        "Simulator",
+                        false,
+                        mono(
+                            s.status.firmware.as_deref().unwrap_or("—"),
+                            20.,
+                            700.,
+                            t.dim,
+                        ),
+                    ));
             }
-            rows = rows
-                .child(setting_row(
-                    t,
-                    right_w,
-                    "Panel build",
-                    "Artifex Panel · TE Field · GLES 3",
-                    false,
-                    label(concat!("v", env!("CARGO_PKG_VERSION")), 20., 700., t.dim),
-                ))
-                .child(setting_row(
-                    t,
-                    right_w,
-                    "Controller firmware",
-                    if !cfg!(feature = "machine") {
-                        "Simulator"
-                    } else if s.status.connected {
-                        "Online"
-                    } else {
-                        "Offline"
-                    },
-                    false,
-                    mono(
-                        if s.status.connected {
-                            s.status.firmware.as_deref().unwrap_or("—")
-                        } else {
-                            "—"
-                        },
-                        20.,
-                        700.,
-                        if s.status.firmware.is_some() && s.status.connected {
-                            GREEN
-                        } else {
-                            t.dim
-                        },
-                    ),
-                ));
         }
     }
 

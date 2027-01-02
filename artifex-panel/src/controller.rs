@@ -6,6 +6,10 @@ mod standby;
 mod telemetry;
 mod update;
 
+pub(crate) fn staged_update() -> bool {
+    update::staging().join("manifest.json").is_file()
+}
+
 use crate::{
     gcode::Job,
     machine::{Command, Phase, Status},

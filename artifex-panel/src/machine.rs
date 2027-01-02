@@ -75,9 +75,13 @@ pub struct Status {
     #[cfg(feature = "machine")]
     pub update: Option<crate::firmware::Update>,
     #[cfg(feature = "machine")]
-    pub daily_updates: bool,
+    pub startup_updates: bool,
     #[cfg(feature = "machine")]
-    pub update_available: bool,
+    pub offer: Option<crate::firmware::release::Offer>,
+    #[cfg(feature = "machine")]
+    pub checking: bool,
+    #[cfg(feature = "machine")]
+    pub check_error: Option<String>,
     pub connected: bool,
     pub read_only: bool,
     pub busy: bool,

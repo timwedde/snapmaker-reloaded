@@ -468,6 +468,13 @@ struct Jog {
 }
 
 pub struct State {
+    pub toast: Option<Toast>,
+    #[cfg(feature = "machine")]
+    pub startup_pending: bool,
+    #[cfg(feature = "machine")]
+    pub update_selection: Option<(bool, bool)>,
+    #[cfg(feature = "machine")]
+    pub staged_update: bool,
     pub status: Status,
     pub dark: bool,
     pub page: usize,
@@ -551,7 +558,7 @@ pub struct State {
     renamed: Option<PathBuf>,
     previews: Reader<(usize, PathBuf), Result<(Preview, TileRaw, Option<bool>), String>>,
     listing: Reader<(bool, PathBuf), Result<Vec<Entry>, String>>,
-    probe: Reader<Option<PathBuf>, (bool, bool)>,
+    probe: Reader<Option<PathBuf>, StorageProbe>,
     tile_window: std::ops::Range<usize>,
     tile_req: mpsc::Sender<TileBatch>,
     tile_rx: Receiver<TileResult>,
@@ -587,6 +594,32 @@ pub(crate) fn library(usb: bool) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(if usb { "USB" } else { "Gcode" }))
 }
 const USB_INTERVAL: Duration = Duration::from_secs(1);
+
+pub struct Toast {
+    pub title: &'static str,
+    pub detail: String,
+    pub review: bool,
+    pub expires: Instant,
+}
+
+impl Toast {
+    pub fn bounds(&self, w: f32, h: f32) -> (f32, f32, f32, f32) {
+        let width = if self.review { 564. } else { 466. };
+        (
+            (w + crate::view::FULL_W) / 2. - width - 20.,
+            (h - crate::view::FULL_H) / 2. + 62.,
+            width,
+            96.,
+        )
+    }
+}
+
+struct StorageProbe {
+    available: bool,
+    valid: bool,
+    #[cfg(feature = "machine")]
+    staged: bool,
+}
 
 fn usb_available() -> bool {
     let root = library(true);
@@ -672,10 +705,12 @@ impl State {
         let listing = Reader::new(wake.clone(), list_files);
         let probe = Reader::new(wake.clone(), |dir: Option<PathBuf>| {
             let available = usb_available();
-            (
+            StorageProbe {
                 available,
-                available && dir.is_none_or(|d| library(true).join(d).is_dir()),
-            )
+                valid: available && dir.is_none_or(|d| library(true).join(d).is_dir()),
+                #[cfg(feature = "machine")]
+                staged: crate::controller::staged_update(),
+            }
         });
         let (writes, written) = writer(wake.clone());
         let service = crate::service::Service::new(wake.clone());
@@ -737,6 +772,13 @@ impl State {
             surface: false,
             mesh_angles: MESH_ANGLES,
             modal: None,
+            toast: None,
+            #[cfg(feature = "machine")]
+            startup_pending: true,
+            #[cfg(feature = "machine")]
+            update_selection: None,
+            #[cfg(feature = "machine")]
+            staged_update: false,
             pair_request: None,
             osk: None,
             hold: None,
@@ -936,6 +978,26 @@ impl State {
         }
     }
 
+    pub fn notify(&mut self, title: &'static str, detail: String, review: bool) {
+        self.toast = Some(Toast {
+            title,
+            detail,
+            review,
+            expires: Instant::now() + Duration::from_secs(if review { 14 } else { 7 }),
+        });
+    }
+
+    pub fn update_available(&self) -> bool {
+        #[cfg(feature = "machine")]
+        return self
+            .status
+            .offer
+            .as_ref()
+            .is_some_and(|o| o.panel || o.controller);
+        #[cfg(not(feature = "machine"))]
+        false
+    }
+
     pub fn navigate(&mut self, page: usize, tx: &mut Tx) {
         if self.status.busy {
             return;
@@ -954,6 +1016,7 @@ impl State {
     pub fn enter_page(&mut self, page: usize) {
         self.cancel_jogs();
         self.exit_batch();
+        self.toast = None;
         self.page = page;
         self.reveal_key_until = None;
         self.tool = self.status.tool;
@@ -1775,14 +1838,22 @@ impl State {
             }
             dirty = true;
         }
-        // Only watch removable storage while browsing. A running job owns its snapshot.
-        if self.page == 0
+        // The System page also watches for USB and staged controller releases.
+        if (self.page == 0 || (self.page == 4 && self.settings_cat == 5))
             && self.status.phase == Phase::Idle
             && !self.status.busy
             && !self.changing_files
         {
             let now = Instant::now();
-            if let Some((available, valid)) = self.probe.take() {
+            if let Some(probe) = self.probe.take() {
+                let StorageProbe {
+                    available, valid, ..
+                } = probe;
+                #[cfg(feature = "machine")]
+                {
+                    dirty |= self.staged_update != probe.staged;
+                    self.staged_update = probe.staged;
+                }
                 dirty |= self.usb_available != available;
                 self.usb_available = available;
                 if self.usb && !valid {
@@ -1886,6 +1957,8 @@ impl State {
         let previous = self.status.phase;
         let previous_error = self.status.error.clone();
         #[cfg(feature = "machine")]
+        let previous_offer = self.status.offer.clone();
+        #[cfg(feature = "machine")]
         {
             let next = self.updates.lock().unwrap();
             // Keep raw sensor readings current, including across safety thresholds.
@@ -1958,6 +2031,62 @@ impl State {
         }
         dirty |= self.poll_remote(tx);
         dirty |= self.poll_wifi(tx);
+        #[cfg(feature = "machine")]
+        {
+            if self.startup_pending
+                && self.status.startup_updates
+                && self.status.ready()
+                && !self.status.checking
+                && self.status.phase == Phase::Idle
+                && self.status.error.is_none()
+                && self.wifi.status.connected.is_some()
+                && self.status.firmware.is_some()
+            {
+                self.startup_pending = false;
+                self.send(Command::Software(
+                    crate::controller::software::Action::Startup,
+                ));
+                dirty = true;
+            }
+            if !self.status.checking
+                && (previous_offer != self.status.offer
+                    || self.status.check_error.is_some() && self.update_selection.is_some())
+            {
+                if let Some(offer) = &self.status.offer
+                    && self.update_available()
+                    && self.status.check_error.is_none()
+                {
+                    if self.update_selection.is_some() && self.page == 4 && self.settings_cat == 5 {
+                        self.update_selection = Some((offer.panel, offer.controller));
+                    } else {
+                        self.update_selection = None;
+                        let mut versions = Vec::new();
+                        if offer.panel {
+                            versions
+                                .push(format!("Panel {}", offer.panel_version().unwrap_or("—")));
+                        }
+                        if offer.controller {
+                            versions.push(format!("Controller {}", offer.controller_version()));
+                        }
+                        self.notify("Updates available", versions.join(" · "), true);
+                    }
+                } else {
+                    self.update_selection = None;
+                    if self.toast.as_ref().is_some_and(|t| t.review) {
+                        self.toast = None;
+                    }
+                }
+            }
+        }
+        if let Some(toast) = &self.toast {
+            let remaining = toast.expires.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                self.toast = None;
+                dirty = true;
+            } else {
+                tx.wake_after(remaining);
+            }
+        }
         dirty |= self.poll_camera(tx);
         dirty |= self.poll_standby(tx);
         // Bridge the tap and the controller's acknowledgement of the save.
@@ -2694,4 +2823,82 @@ fn wifi_keyboard_retry_and_forget_preserve_other_networks() {
     assert!(rt.state.wifi.status.connected.is_none());
     assert!(rt.state.wifi.status.networks.contains(&original));
     assert!(rt.state.wifi.status.networks.contains(&target));
+}
+
+#[cfg(all(test, feature = "machine"))]
+#[test]
+fn startup_check_waits_for_wifi_and_idle_and_only_runs_once() {
+    let (commands, rx) = mpsc::channel();
+    let updates = Arc::new(Mutex::new(Status {
+        connected: true,
+        startup_updates: true,
+        firmware: Some("V3.0.0".into()),
+        ..Status::default()
+    }));
+    let mut panel = State::init(|| {}, commands, updates.clone());
+    let mut tx = Tx::default();
+    panel.poll(0., &mut tx);
+    assert!(rx.try_recv().is_err());
+    panel.wifi.status.connected = Some(crate::wifi::Network {
+        ssid: "Workshop".into(),
+        security: "WPA2".into(),
+        id: 1,
+        bars: 4,
+    });
+    updates.lock().unwrap().busy = true;
+    panel.poll(0., &mut tx);
+    assert!(rx.try_recv().is_err());
+    updates.lock().unwrap().busy = false;
+    panel.poll(0., &mut tx);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Command::Software(
+            crate::controller::software::Action::Startup
+        ))
+    ));
+    updates.lock().unwrap().busy = false;
+    panel.poll(0., &mut tx);
+    assert!(rx.try_recv().is_err());
+}
+
+#[cfg(all(test, feature = "machine"))]
+#[test]
+fn review_to_stage_requires_explicit_component_selection() {
+    use crate::controller::software::Action;
+    use rune::{Env, Runtime, TouchPhase};
+    let (commands, rx) = mpsc::channel();
+    let updates = Arc::new(Mutex::new(Status {
+        connected: true,
+        firmware: Some("V3.0.0".into()),
+        offer: Some(crate::firmware::release::sample_offer()),
+        ..Status::default()
+    }));
+    let mut panel = State::init(|| {}, commands, updates);
+    panel.poll(0., &mut Tx::default());
+    let mut rt = Runtime::new(panel, view::view, (1280., 800.), Env::new(true, 1.));
+    rt.frame(0.);
+    let mut time = 0.;
+    let mut tap = |rt: &mut Runtime<State>, x, y| {
+        for phase in [TouchPhase::Started, TouchPhase::Ended] {
+            time += 0.04;
+            rt.touch(1, phase, x, y, time);
+            rt.frame(0.016);
+        }
+    };
+    tap(&mut rt, 1120., 128.);
+    assert_eq!((rt.state.page, rt.state.settings_cat), (4, 5));
+    assert_eq!(rt.state.update_selection, Some((true, true)));
+    // Desktop machine builds omit Android's startup video row.
+    tap(&mut rt, 510., 175.);
+    assert_eq!(rt.state.update_selection, Some((false, true)));
+    assert!(rx.try_recv().is_err());
+    tap(&mut rt, 1110., 380.);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Command::Software(Action::Stage {
+            panel: false,
+            controller: true,
+            ..
+        }))
+    ));
 }

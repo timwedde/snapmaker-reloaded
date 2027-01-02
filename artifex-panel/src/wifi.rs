@@ -323,6 +323,8 @@ impl State {
             .then_some(self.settings_cat);
             let joining = self.wifi.status.joining;
             let remote = self.remote_enabled && self.standby_seconds.is_none();
+            #[cfg(feature = "machine")]
+            let remote = remote || (self.startup_pending && self.status.startup_updates);
             let changed = self.wifi.tick(visible, remote, tx);
             if changed && joining && !self.wifi.status.joining && self.modal == Some(Modal::Wifi) {
                 if self.wifi.status.error.is_empty() {

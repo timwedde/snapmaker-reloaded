@@ -89,7 +89,7 @@ pub(super) fn dialog(s: &State, t: Theme) -> Option<El> {
                 !s.status.busy,
             ));
         }
-        return Some(msg.child(label("Tap outside to dismiss", 17., 600., t.dim)));
+        return Some(msg);
     }
 
     if let Some(pair) = &s.pair_request {

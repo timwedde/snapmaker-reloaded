@@ -289,6 +289,14 @@ impl State {
             return;
         }
         if let Action::Uploaded { path } = action {
+            self.notify(
+                "File received",
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                false,
+            );
             self.uploaded = Some((dir, path));
             self.files_revision = self.files_revision.wrapping_add(1);
             self.play(crate::sound::Sound::SlicerUpload);
@@ -355,21 +363,43 @@ impl State {
                 operation,
                 issued,
                 phase,
-            } => match self.control(operation, issued, phase) {
-                Ok(Some(command)) => {
-                    self.play(crate::sound::Sound::RemoteAction);
-                    command
-                }
-                Ok(None) => {
-                    self.play(crate::sound::Sound::RemoteAction);
+            } => {
+                use crate::service::Control::*;
+                let detail = match &operation {
+                    Home {} => "Home axes",
+                    Jog { .. } => "Jog axis",
+                    Switch { .. } => "Switch nozzle",
+                    Target { .. } => "Set temperature",
+                    Feed { unload: true, .. } => "Unload filament",
+                    Feed { .. } => "Load filament",
+                    LiveZ { .. } => "Adjust Z offset",
+                    Light { .. } => "Enclosure light",
+                    AutoStandby { .. } => "Auto standby",
+                    MachineName { .. } => "Machine name",
+                    PanelTheme { .. } => "Panel theme",
+                    JogSpeed { .. } => "Jog speed",
+                    IdleTimeout { .. } => "Idle timeout",
+                    StandbyDefault { .. } => "Standby after printing",
+                    StandbyDelay { .. } => "Standby delay",
+                    StandbyNow {} => "Enter standby",
+                    WakeNow {} => "Wake printer",
+                    StartupVideo { .. } => "Startup video",
+                };
+                let result = match self.control(operation, issued, phase) {
+                    Ok(result) => result,
+                    Err(e) => {
+                        let _ = reply.send(Err(e.into()));
+                        return;
+                    }
+                };
+                self.play(crate::sound::Sound::RemoteAction);
+                self.notify("Remote command received", detail.into(), false);
+                let Some(command) = result else {
                     let _ = reply.send(Ok(()));
                     return;
-                }
-                Err(e) => {
-                    let _ = reply.send(Err(e.into()));
-                    return;
-                }
-            },
+                };
+                command
+            }
             Action::Start { path, info, whole } if self.idle_for_start() => {
                 self.reset_files();
                 self.usb = false;

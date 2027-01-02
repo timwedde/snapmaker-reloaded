@@ -101,6 +101,18 @@ fn input(rt: &mut Runtime<State>, event: &InputEvent<'_>, sliding: bool) -> Inpu
         if matches!(phase, TouchPhase::Moved | TouchPhase::Cancelled)
             || p.pointer_index() == event.pointer_index()
         {
+            // Dismiss without swallowing the original control's press or hold.
+            if matches!(phase, TouchPhase::Started)
+                && let Some(toast) = &rt.state.toast
+            {
+                let (x, y, w, h) = toast.bounds(1280., 800.);
+                if !(x..=x + w).contains(&p.x()) || !(y..=y + h).contains(&p.y()) {
+                    rt.update(|s, tx| {
+                        s.toast = None;
+                        tx.instant();
+                    });
+                }
+            }
             rt.touch(
                 p.pointer_id() as u64,
                 phase,

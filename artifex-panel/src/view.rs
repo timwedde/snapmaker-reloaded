@@ -552,8 +552,24 @@ fn dock(s: &State, t: Theme) -> El {
         } else {
             KeyStyle::Normal
         };
-        let (_, _, _, ink, _) = style.colors(t, true);
-        let d_rgb = if active { dot_rgb } else { 0x8d8c84 };
+        let (_, _, _, ink, sub) = style.colors(t, true);
+        let updates = i == 4 && s.update_available();
+        let title = label(name, 22., 750., ink);
+        let title = if updates {
+            col()
+                .gap(4.)
+                .child(title)
+                .child(label("Update available", 16., 600., sub))
+        } else {
+            title
+        };
+        let d_rgb = if updates {
+            ORANGE
+        } else if active {
+            dot_rgb
+        } else {
+            0x8d8c84
+        };
         let item = key_box(
             t,
             w,
@@ -563,20 +579,21 @@ fn dock(s: &State, t: Theme) -> El {
             row()
                 .padding(20.)
                 .center_y()
-                .child(label(name, 22., 750., ink))
+                .child(title)
                 .child(spacer())
                 .child(dot(d_rgb)),
         );
-        bar = bar.child(
-            item.key(format!("dock-{i}"))
-                .role("button")
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    if !s.status.busy && s.page != i {
-                        s.play(crate::sound::Sound::Tap);
-                    }
-                    s.navigate(i, tx);
-                }),
-        );
+        bar = bar.child(item.key(format!("dock-{i}")).role("button").on_press(
+            move |s: &mut State, tx: &mut Tx| {
+                if !s.status.busy && s.page != i {
+                    s.play(crate::sound::Sound::Tap);
+                }
+                if updates && s.page != 4 && !s.status.busy {
+                    s.settings_cat = 5;
+                }
+                s.navigate(i, tx);
+            },
+        ));
     }
     bar
 }
@@ -678,6 +695,75 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if s.camera.full && s.camera.connected && s.visible_error().is_none() && s.pair_request.is_none() && s.osk.is_none() {
         return root.child(camera::fullscreen(s, t, w, h));
+    }
+    if let Some(toast) = &s.toast
+        && s.modal.is_none()
+        && s.osk.is_none()
+        && s.visible_error().is_none()
+        && s.pair_request.is_none()
+        && s.calibration_page.is_none()
+        && !s.batch_mode
+        && !s.print_options
+        && (!toast.review || phase == Phase::Idle)
+        && matches!(
+            phase,
+            Phase::Idle | Phase::Printing | Phase::Paused | Phase::Heating
+        )
+    {
+        let review = toast.review;
+        let (x, y, width, height) = toast.bounds(w, h);
+        let glyph = if review {
+            "M12 20V4 M5 11L12 4L19 11"
+        } else {
+            "M4 12L9 17L20 6"
+        };
+        let mut card = row()
+            .key("notification")
+            .absolute(x, y)
+            .size(width, height)
+            .center_y()
+            .gap(18.)
+            .padding(22.)
+            .radius(17.)
+            .fill(c(0x1b1d21))
+            .border(2., c(0x414348))
+            .shadow(10., 24., c(0).alpha(0.5))
+            .child(
+                row()
+                    .size(42., 42.)
+                    .radius(21.)
+                    .center()
+                    .fill(c(if review { ORANGE } else { GREEN }))
+                    .child(icon(glyph, 26., 0x111111)),
+            )
+            .child(
+                col()
+                    .gap(5.)
+                    .child(label(toast.title, 23., 700., WHITE))
+                    .child(
+                        mono(&toast.detail, 16., 700., 0xb8bbc2)
+                            .w(348.)
+                            .max_lines(1),
+                    ),
+            );
+        if review {
+            card = card
+                .child(spacer())
+                .child(label("Review ›", 21., 700., 0xff763e));
+        }
+        root = root.child(card.on_press(move |s: &mut State, tx: &mut Tx| {
+            if review && (s.status.busy || s.status.phase != Phase::Idle) {
+                return;
+            }
+            s.toast = None;
+            #[cfg(feature = "machine")]
+            if review && let Some(offer) = &s.status.offer {
+                s.update_selection = Some((offer.panel, offer.controller));
+                s.settings_cat = 5;
+                s.navigate(4, tx);
+            }
+            tx.instant();
+        }));
     }
     if let Some(osk) = keyboard::keyboard(s, t) {
         root = root

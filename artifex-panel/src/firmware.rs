@@ -240,9 +240,7 @@ fn validate(bundle: &[u8], version: &str, name: &str) -> Result<(), String> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Update {
-    Menu,
     Working(&'static str),
-    Offer(release::Offer),
     Review {
         product: crate::flash::Product,
         target: String,
