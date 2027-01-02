@@ -244,7 +244,7 @@
 {#if panel && status}
   <header class="row spread">
     <div class="row brand">
-      <Icon name="layers" size={31}/>
+      <img src="/favicon.svg" width="31" height="31" alt=""/>
       <h1>{displayMachineName}</h1>
     </div>
     <nav aria-label="Printer" style:--tab-count={visibleTabs.length}>
@@ -303,7 +303,7 @@
     <div class="pair stack">
       <div class="screen pairing">
         <div class="stack">
-          <Icon name="layers" size={36}/>
+          <img src="/favicon.svg" width="36" height="36" alt=""/>
           <strong>Artisan<br/>Panel</strong>
           <span class="label">Remote access</span>
         </div>

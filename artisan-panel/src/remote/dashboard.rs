@@ -63,6 +63,15 @@ const CSS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/web/dist/assets/app
 pub(super) fn routes() -> Router<Api> {
     Router::new()
         .route("/", get(index))
+        .route(
+            "/favicon.svg",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "image/svg+xml")],
+                    include_str!(concat!(env!("OUT_DIR"), "/web/dist/favicon.svg")),
+                )
+            }),
+        )
         .route("/access/session", post(session))
         .route("/licenses.txt", get(async || LICENSES))
         .route(

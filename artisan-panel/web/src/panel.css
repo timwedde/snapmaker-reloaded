@@ -434,7 +434,7 @@ i.error { background: var(--red); border-radius: 2px; }
 /* Shell header & pairing */
 header { margin-bottom: 22px; }
 header .brand { gap: 12px; }
-.brand svg, .pair .screen svg { color: var(--orange); }
+.pair .screen svg { color: var(--orange); }
 .brand h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 0.08em; }
 .connection { display: flex; align-items: center; gap: 8px; margin-right: 8px; }
 .connection i.live { background: var(--green); }
@@ -507,7 +507,7 @@ dialog::backdrop {
   h2 { font-size: 21px; }
   header { margin-bottom: 18px; }
   .label { font-size: 11px; }
-  .brand svg { width: 25px; }
+  .brand img { width: 25px; height: 25px; }
   .row { gap: 8px; }
   .screen { padding: 16px; border-radius: 17px; }
   .pair { padding: 0 4px; gap: 18px; }

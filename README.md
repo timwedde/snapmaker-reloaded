@@ -3,6 +3,7 @@
 Independent community firmware and Android touchscreen for the Snapmaker Artisan A400. This project is unaffiliated with Snapmaker.
 
 - [Touchscreen](touchscreen/) supports 3D printing, CNC, laser workflows, calibration, file management and remote connections. The simulator runs without a machine.
+- [Artisan Panel](artisan-panel/) is an alternative FDM touchscreen with a built-in web dashboard.
 - [Controller](controller/) contains the A400 Marlin application and bootloader.
 
 ## Run the simulator

@@ -6,6 +6,7 @@ The first Snapmaker Reloaded release pairs touchscreen 1.0.0 with controller V3.
 
 ### Added
 
+- Give Artisan Panel a shared launcher icon, dashboard favicon, and matching artwork on the pairing screen and dashboard header.
 - Add tactile UI and machine notification sound design to Artisan Panel (preloaded via Android `SoundPool`) covering key taps, swipe ticks, toggles, hold locks, print milestones, calibration, slicer uploads, pairing prompts, remote actions, and faults, with persisted `Sounds` (`Off | Alerts | All`) and stepped `Sound volume` controls in Settings → General.
 - Add Approve-on-Screen pairing between the web dashboard and Rune touchscreen (replacing manual API key entry on the browser sign-in screen) plus one-click API key copy in Settings → Remote access for OrcaSlicer and Home Assistant.
 - Automatically detect and apply the local IANA timezone on startup and Wi-Fi network changes in Artisan Panel so print finish times match local time without manual setup.
